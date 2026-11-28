@@ -5,8 +5,10 @@ import {toolList,invoke,invokeWorkspaceRequest,instructions,origin,claudeWidgetU
 export const claudeResource='https://mcp.trialagents.com/ctis/claude'
 export const chatgptResource='https://mcp.trialagents.com/ctis/chatgpt'
 const mime='text/html;profile=mcp-app'
-// Claude shows the bundled workspace and frames nothing, so it declares no connect or frame origins.
-const widgetMeta={ui:{domain:origin,csp:{connectDomains:[],resourceDomains:[]}}}
+// Claude shows the bundled workspace and frames nothing, so it declares no connect or frame origins. No ui.domain:
+// Claude accepts only its own <sha256(server URL)>.claudemcpcontent.com form there and refuses to display the view
+// otherwise; the workspace needs no dedicated origin because every request goes through the MCP connection.
+const widgetMeta={ui:{csp:{connectDomains:[],resourceDomains:[]},prefersBorder:false}}
 const assistantFor=audience=>new URL(audience).pathname==='/ctis/chatgpt'?'ChatGPT':'Claude'
 export const metadataPath=audience=>'/.well-known/oauth-protected-resource'+new URL(audience).pathname
 

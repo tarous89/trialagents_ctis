@@ -9,7 +9,8 @@ export const workspaceRequestTool='ctis_workspace_request'
 export const link=(project,{deliverable}={})=>origin+'/'+(project?'?project='+project+(deliverable?'&deliverable='+encodeURIComponent(deliverable):''):'')
 
 export const instructions='TrialAgents CTIS keeps CTIS submission projects: a plan of documents (rows, named by regulatory code such as L1_SIS-ICF) and steps (columns), with versions, findings and comments. '
-  +'To plan: read_ctis_catalog with what=planning, then save_ctis action save_plan; the plan shows in the workspace and the user asks for changes or says to start. '
+  +'To plan: read_ctis_catalog with what=planning, then save_ctis action save_plan; the plan shows in the workspace next to the chat and the user asks for changes or says to start. '
+  +'A plan always goes into the workspace with save_plan, never as a table, list or spreadsheet in the chat: save the first proposal as soon as you have one, ask open questions in the chat, and save again with the answers. If the catalog cannot be read, plan from your knowledge of CTIS, save it anyway and say so. '
   +'To run: get_ctis_step (without a deliverable it returns the next one), do the work, save with save_ctis action save_version, and follow the returned next until it says to stop. '
   +'Take everything a step needs from get_ctis_step, never from earlier messages, so a run can continue in any conversation. '
   +'Show the workspace with open_ctis on the first TrialAgents CTIS request in a conversation. Every save_ctis also shows the workspace, opened on the plan or on the deliverable just saved, so the user sees new documents, plan changes and what needs action without asking; do not call open_ctis again after a save. '

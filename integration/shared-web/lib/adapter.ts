@@ -7,12 +7,16 @@ import {authenticatedUser} from '@/app/lib/auth';
 import {introspectAccessToken} from '@/app/lib/oauth-server';
 import {ctisResource,oauthIssuer,OAUTH_SCOPE} from '@/app/lib/oauth-config';
 import {ctis} from './app/server/store.mjs';
+import {postgresStore} from './app/server/pg.mjs';
 import {ctisApi} from './app/server/api.mjs';
 import {stripeBilling} from './app/server/billing.mjs';
 import {ctisHttp,protectedResource} from './mcp/http.mjs';
 
 type Query=(s:string,p?:unknown[])=>Promise<unknown[]>;
-export const db={transaction:async <T>(fn:(q:Query)=>Promise<T>)=>getSql().begin(async t=>fn((s,p)=>t.unsafe(s,(p??[]) as never[]) as Promise<unknown[]>)) as Promise<T>};
+// JSON goes to and comes from Postgres as text, whatever the shared client's serializers are (app/server/pg.mjs).
+// Created on first use: the build loads these routes without a database.
+let store:ReturnType<typeof postgresStore>|undefined;
+export const db={transaction:<T>(fn:(q:Query)=>Promise<T>)=>(store??=postgresStore(getSql())).transaction(fn)};
 const billing=stripeBilling({stripeRequest,stripeMode,priceId:(mode:string)=>(mode==='test'?process.env.CTIS_TEAM_PRICE_TEST:process.env.CTIS_TEAM_PRICE_LIVE)||null});
 export const runCtis=ctis(db,{billing});
 export const ctisWebhook=(event:unknown)=>billing.webhook(db,event);

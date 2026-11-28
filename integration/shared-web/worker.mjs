@@ -5,9 +5,11 @@ import postgres from 'postgres'
 import {deliverMail} from '../app/lib/ctis/app/server/mail.mjs'
 import {publishCatalog} from '../app/lib/ctis/app/server/catalog.mjs'
 import {loadCatalogDir} from '../app/lib/ctis/app/server/catalog-files.mjs'
+import {postgresStore} from '../app/lib/ctis/app/server/pg.mjs'
 
 const sql=postgres(process.env.DATABASE_URL,{max:1})
-const db={transaction:fn=>sql.begin(tx=>fn((s,p)=>tx.unsafe(s,p??[])))}
+// JSON is sent and read as text (pg.mjs); without it the catalog was stored double-encoded.
+const db=postgresStore(sql)
 const lib=new URL('../app/lib/ctis/',import.meta.url)
 try{
   await sql.begin(async tx=>{

@@ -204,3 +204,14 @@ CREATE TABLE IF NOT EXISTS ctis.redaction (
  PRIMARY KEY(project_id,document_id,n),
  FOREIGN KEY(project_id,document_id) REFERENCES ctis.document ON DELETE CASCADE
 );
+
+-- Repair JSON stored double-encoded (a JSON string holding an object or array), written by the production database
+-- client before app/server/pg.mjs: every jsonb column of the ctis schema. Rows already correct are not touched.
+DO $$
+DECLARE c record;
+BEGIN
+  FOR c IN SELECT table_name,column_name FROM information_schema.columns WHERE table_schema='ctis' AND data_type='jsonb' LOOP
+    EXECUTE format('UPDATE ctis.%I SET %I=(%I #>> ''{}'')::jsonb WHERE jsonb_typeof(%I)=''string'' AND left(ltrim(%I #>> ''{}''),1) IN (''{'',''['')',
+      c.table_name,c.column_name,c.column_name,c.column_name,c.column_name);
+  END LOOP;
+END $$;
