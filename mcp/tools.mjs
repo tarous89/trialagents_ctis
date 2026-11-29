@@ -14,7 +14,7 @@ export const instructions='TrialAgents CTIS keeps CTIS submission projects: a pl
   +'To run: get_ctis_step (without a deliverable it returns the next one), do the work, save with save_ctis action save_version, and follow the returned next until it says to stop. '
   +'Take everything a step needs from get_ctis_step, never from earlier messages, so a run can continue in any conversation. '
   +'Show the workspace with open_ctis on the first TrialAgents CTIS request in a conversation. Every save_ctis also shows the workspace, opened on the plan or on the deliverable just saved, so the user sees new documents, plan changes and what needs action without asking; do not call open_ctis again after a save. '
-  +'When the user gives you a source (the protocol, IB, a sponsor template), record it at once with save_ctis action record_resource: with file_base64 if you can read the file\'s bytes, with text if it is short enough to send, otherwise by name and version, and ask the user to upload the file on the Sources page so every step can search and quote it. '
+  +'Whenever the user shares a document (the protocol, IB, a sponsor template), you must record it at once with save_ctis action record_resource, before planning or drafting from it: always its name, type and version; with file_base64 if you can read the file\'s bytes, or text if it is short enough to send; otherwise ask the user to upload the file on the Sources page so every step can search and quote it. Projects and plans do not need a source. '
   +'Supplied documents (most of Part I, and certificates or CVs in Part II) are not drafted: record the sponsor\'s file with save_ctis action supply_document, then run their Checklist. '
   +'Redacted documents for publication are made only from an approved final version, and only when the user asks or clicks Redact: get_ctis_step with redaction, then save_ctis action save_redaction. '
   +'People approve documents, use Ignore and continue and share in the TrialAgents CTIS app; you cannot. '
@@ -170,7 +170,7 @@ const handlers={
     switch(a.action){
       case 'create_project':{
         const r=await run({...base,op:'project.create',input:pick(a,projectFields)})
-        return {...r,open:{view:'plan',project:r.project.id},url:link(r.project.id),next_hint:'Read the planning checklists with read_ctis_catalog (what: planning), plan the documents with the user, then save_ctis action save_plan with project '+r.project.id+' and revision 0.'}
+        return {...r,open:{view:'plan',project:r.project.id},url:link(r.project.id),next_hint:'If the user has shared any document (protocol, synopsis, IB, template), record each one now with save_ctis action record_resource and project '+r.project.id+': name, type and version at least, with its text or file if you have it. Then read the planning checklists with read_ctis_catalog (what: planning) and save the proposed plan with save_ctis action save_plan (revision 0).'}
       }
       case 'update_project':needs(a,['project','revision']);return {...await run({...base,op:'project.update',project:a.project,revision:a.revision,input:pick(a,projectFields)}),open:{view:'plan',project:a.project},url:link(a.project)}
       case 'save_plan':{
