@@ -115,7 +115,7 @@ documents:
   - bg
   - en
   per: site
-  national_notes: 'CTIS title: M2_DoI_<investigator>_<site>. Signed at CTIS submission: yes
+  national_notes: 'CTIS title: M2_DoI_<investigator>_<site>. Signed at CTIS submission: no. Signature not required: CTR Q&A v7.4 §1.4 point 8 (October 2026) says member states cannot require signatures on investigator CVs or declarations of interests; this newer EU source replaces the earlier national guidance.
 
     Interests that may influence impartiality, declared by the principal investigator, who signs the declaration.
 

@@ -109,7 +109,7 @@ documents:
   languages:
   - en
   per: site
-  national_notes: 'CTIS title: M1_CV_<investigator>_<site>. Signed at CTIS submission: yes
+  national_notes: 'CTIS title: M1_CV_<investigator>_<site>. Signed at CTIS submission: no. Signature not required: CTR Q&A v7.4 §1.4 point 8 (October 2026) says member states cannot require signatures on investigator CVs or declarations of interests; this newer EU source replaces the earlier national guidance.
 
     English CV of the Principal Investigator at each Estonian site, with the most recent Good Clinical Practice training and the year the certificate was issued. The GCP certificate itself is not submitted when this information is in the CV. Personal details come from the investigator.
 

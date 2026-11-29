@@ -35,7 +35,7 @@ test('Plan: Part I and each country, statuses, final column, filters',async()=>{
   assert.match(body,/Part II · Spain/)
   // Supplied Part I documents and the Redacted documents column.
   assert.match(body,/Protocol[\s\S]*Provided by sponsor[\s\S]*Supplied[\s\S]*Approved v1[\s\S]*Redacted v1/)
-  assert.match(body,/Held outside/);assert.doesNotMatch(body,/Awaiting file/);assert.match(body,/After approval/)
+  assert.match(body,/Held outside/);assert.doesNotMatch(body,/Awaiting file/);assert.match(body,/Redacted version needed, after approval/)
   assert.match(await text('#matrix thead'),/Submission notes/i)
   assert.ok(await page.locator('[data-redact]').count()>=1,'approved synopsis offers Redact')
   await page.selectOption('[data-filter="country"]','ES')
@@ -79,7 +79,7 @@ test('Edit steps adds a column; Download all holds the approved final document',
   assert.deepEqual(heads.slice(2,7).map(h=>h.trim().toLowerCase()),['draft','source qc','checklist','team review','style'],'a new step goes before Style')
   // The approval belonged to the old last step of the protocol; its new last step must be run and approved again.
   assert.match(await page.locator('#matrix .docline >> nth=0').innerText(),/Waiting/)
-  assert.match(await page.locator('#matrix .docline >> nth=0').innerText(),/After approval/,'its redacted version waits for the new approval')
+  assert.match(await page.locator('#matrix .docline >> nth=0').innerText(),/Redacted version needed, after approval/,'its redacted version waits for the new approval')
 })
 
 test('Sources: upload a file and correct details',async()=>{

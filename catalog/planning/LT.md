@@ -138,11 +138,11 @@ documents:
   languages:
   - lt
   per: site
-  national_notes: 'CTIS title: M2_DoI_<investigator>_<site>. Signed at CTIS submission: yes
+  national_notes: 'CTIS title: M2_DoI_<investigator>_<site>. Signed at CTIS submission: no. Signature not required: CTR Q&A v7.4 §1.4 point 8 (October 2026) says member states cannot require signatures on investigator CVs or declarations of interests; this newer EU source replaces the earlier national guidance.
 
     Completed declaration of interest for each principal investigator, signed. Interests are declared by the investigator; the assistant fills only the trial title and EU trial number.
 
-    Completed by: investigator (signs before upload)
+    Completed by: investigator
 
     CTIS II dalis, M skyrius. Privalomas dokumentas kiekvienam pagrindiniam tyrėjui ir centrui, lietuvių kalba. Lietuvos nacionaliniame II dalies sąraše aiškiai reikalaujama, kad kiekviena interesų deklaracija būtų pasirašyta: tyrėjas ją pasirašo ir nurodo datą prieš įkeliant į CTIS. Interesus deklaruoja pats tyrėjas; asistentas įrašo tik tyrimo pavadinimą ir ES tyrimo numerį, parašo nepildo ir neimituoja.
 

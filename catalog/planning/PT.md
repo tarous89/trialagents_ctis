@@ -98,7 +98,7 @@ documents:
   - en
   - pt
   per: site
-  national_notes: 'CTIS title: M1_CV_<investigator>_<site>. Signed at CTIS submission: yes
+  national_notes: 'CTIS title: M1_CV_<investigator>_<site>. Signed at CTIS submission: no. Signature not required: CTR Q&A v7.4 §1.4 point 8 (October 2026) says member states cannot require signatures on investigator CVs or declarations of interests; this newer EU source replaces the earlier national guidance.
 
     Current CV of the principal investigator at each Portuguese site: relevant education, clinical-trial experience and ability to conduct the protocol. GCP information may be given in the CV (MedEthicsEU Portugal overview).
 
@@ -114,7 +114,7 @@ documents:
   - en
   - pt
   per: site
-  national_notes: 'CTIS title: M2_DoI_<investigator>_<site>. Signed at CTIS submission: yes
+  national_notes: 'CTIS title: M2_DoI_<investigator>_<site>. Signed at CTIS submission: no. Signature not required: CTR Q&A v7.4 §1.4 point 8 (October 2026) says member states cannot require signatures on investigator CVs or declarations of interests; this newer EU source replaces the earlier national guidance.
 
     Completed by: investigator
 

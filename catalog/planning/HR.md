@@ -124,7 +124,7 @@ documents:
   languages:
   - hr
   per: site
-  national_notes: 'CTIS title: M1_CV_<investigator>_<site>. Signed at CTIS submission: yes
+  national_notes: 'CTIS title: M1_CV_<investigator>_<site>. Signed at CTIS submission: no. Signature not required: CTR Q&A v7.4 §1.4 point 8 (October 2026) says member states cannot require signatures on investigator CVs or declarations of interests; this newer EU source replaces the earlier national guidance.
 
     Current CV for each principal investigator in the HALMED format, in Croatian, identifying relevant trial experience and active recruiting studies. The signed GCP training certificate required with it is HR-M-GCP.
 
@@ -152,7 +152,7 @@ documents:
   - en
   - hr
   per: site
-  national_notes: 'CTIS title: M2_DoI_<investigator>_<site>. Signed at CTIS submission: yes
+  national_notes: 'CTIS title: M2_DoI_<investigator>_<site>. Signed at CTIS submission: no. Signature not required: CTR Q&A v7.4 §1.4 point 8 (October 2026) says member states cannot require signatures on investigator CVs or declarations of interests; this newer EU source replaces the earlier national guidance.
 
     Investigator declaration of interest on the EudraLex template, uploaded under Suitability of the investigator.
 

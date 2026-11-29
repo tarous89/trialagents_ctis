@@ -1442,3 +1442,4 @@ main#app{min-height:0;margin-block:0;align-self:stretch;overflow-y:auto;overflow
 .ctis .flag.SI,.flag.SI.ctis{background:linear-gradient(#fff 0.0% 33.33%,#005da4 33.33% 66.67%,#ed1c24 66.67% 100.0%)}
 .ctis .flag.ES,.flag.ES.ctis{background:linear-gradient(#bb3e44 0 25%,#f5c851 25% 75%,#bb3e44 75%)}
 .ctis .flag.SE,.flag.SE.ctis{background:linear-gradient(90deg,transparent 31%,#fecc00 31% 47%,transparent 47%),linear-gradient(transparent 37%,#fecc00 37% 63%,transparent 63%),#006aa7}
+.ctis .subnote.redact{background:#efe9fb;color:#5b3a99;border-color:#d8cbf2}

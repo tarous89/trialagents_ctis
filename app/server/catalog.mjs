@@ -158,17 +158,19 @@ export async function buildCatalog(files){
 // What a planning row says the submission needs from others, from its national notes ("Completed by: …",
 // "Signed at CTIS submission: yes|no"), as one short note for the plan's Submission notes column, or null.
 export function submissionNote(row){
-  const n=row?.national_notes??'',by=(/Completed by: ([^\n]*)/.exec(n)?.[1]??'').toLowerCase(),signed=/Signed at CTIS submission: yes/i.test(n)
+  const n=row?.national_notes??'',raw=(/Completed by: ([^\n]*)/.exec(n)?.[1]??'').trim(),by=raw.toLowerCase()
+  const signed=/Signed at CTIS submission: yes/i.test(n)
+  // Who signs, when the country names a signatory ("signed by the head of the institution", "(… signs)").
+  const signer=(/signed by (?:the )?([^;,)]+)/i.exec(raw)?.[1]??/\(([^()]*?) signs\)/i.exec(raw)?.[1]??'').trim().replace(/\s+or\s*$/,'')
   const each=row.per==='site'||row.per==='population'?'each ':'the '
-  const sign=signed?' and signed':''
-  // Site documents first: a site statement may name the PI as its signatory, but it is still the site's document.
-  if(/^assistant;.*site/.test(by))return {who:'site',text:'Site fields filled in'+sign+' by '+each+'site'}
-  if(/^site\b/.test(by))return {who:'site',text:'Filled in'+sign+' by '+each+'site'}
-  if(/investigator/.test(by))return {who:'investigator',text:'Filled in'+sign+' by each PI'}
-  if(/insurer|indemnity|guarantor/.test(by))return {who:'insurer',text:'Certificate from the insurer'+(signed?', signed':'')}
-  if(/training provider/.test(by))return {who:'training',text:'Certificate from the training provider'}
-  if(/^sponsor/.test(by))return {who:'sponsor',text:signed?'Details and signature from the sponsor':'Details from the sponsor'}
-  if(signed)return {who:'signature',text:'Signed before submission'}
+  const signedBy=who=>signed?(signer?'; signed by the '+signer.replace(/^the /,''):'; signed by '+who):''
+  if(/^assistant\b.*\bsite\b/.test(by)&&/^assistant;/.test(by))return {who:'site',text:'Site fields filled in by '+each+'site'+signedBy(each+'site')}
+  if(/^site\b/.test(by))return {who:'site',text:'Filled in by '+each+'site'+signedBy(each+'site')}
+  if(/training provider/.test(by))return {who:'training',text:(signed?'Signed certificate':'Certificate')+' from the training provider'}
+  if(/investigator/.test(by))return {who:'investigator',text:signed?'Filled in and signed by each PI':'Filled in by each PI'}
+  if(/insurer|indemnity|guarantor/.test(by))return {who:'insurer',text:(signed?'Signed certificate':'Certificate')+' from the insurer'}
+  if(/^sponsor/.test(by))return {who:'sponsor',text:signed?'Details from the sponsor; signed by the sponsor':'Details from the sponsor'}
+  if(signed)return {who:'signature',text:signer?'Signed by the '+signer.replace(/^the /,'')+(row.per==='site'?' at each site':''):'Signed by the sponsor before submission'}
   return null
 }
 

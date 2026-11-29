@@ -194,14 +194,20 @@ test('the full catalog with all imported countries builds without errors', async
 })
 
 
-test('submission notes come from the country rows: who fills in, and whether it is signed',async()=>{
+test('submission notes come from the country rows: who fills in, and who signs where a signature is required',async()=>{
   const {submissionNote}=await import('../app/server/catalog.mjs')
   const row=(by,signed,per='site')=>({per,national_notes:'CTIS title: X. Signed at CTIS submission: '+signed+'\n\nCompleted by: '+by})
-  assert.deepEqual(submissionNote(row('investigator','no')),{who:'investigator',text:'Filled in by each PI'})
-  assert.deepEqual(submissionNote(row('assistant; site fields and signature left empty for the site','yes')),{who:'site',text:'Site fields filled in and signed by each site'})
-  assert.deepEqual(submissionNote(row('site (national NREC-CT form)','-')),{who:'site',text:'Filled in by each site'})
-  assert.deepEqual(submissionNote(row('insurer','yes','trial')),{who:'insurer',text:'Certificate from the insurer, signed'})
-  assert.deepEqual(submissionNote(row('site (department head, clinic director or principal investigator)','yes')),{who:'site',text:'Filled in and signed by each site'})
-  assert.equal(submissionNote(row('assistant','no','trial')),null)
-  assert.deepEqual(submissionNote(row('assistant','yes','trial')),{who:'signature',text:'Signed before submission'})
+  const t=(...a)=>submissionNote(row(...a))?.text??null
+  assert.equal(t('investigator','no'),'Filled in by each PI')
+  assert.equal(t('principal investigator','yes'),'Filled in and signed by each PI')
+  assert.equal(t('assistant; site fields and signature left empty for the site','yes'),'Site fields filled in by each site; signed by each site')
+  assert.equal(t('assistant; site fields left empty for the site; signed by the head of institution or delegate','yes'),'Site fields filled in by each site; signed by the head of institution or delegate')
+  assert.equal(t('assistant; site fields left empty for the site','no'),'Site fields filled in by each site')
+  assert.equal(t('site (department head, clinic director or principal investigator signs)','yes'),'Filled in by each site; signed by the department head, clinic director or principal investigator')
+  assert.equal(t('site (national NREC-CT form)','-'),'Filled in by each site')
+  assert.equal(t('assistant (trial-specific content); signed by the head of the institution or delegate','yes'),'Signed by the head of the institution or delegate at each site')
+  assert.equal(t('assistant; signed by the sponsor','yes','trial'),'Signed by the sponsor')
+  assert.equal(t('insurer','yes','trial'),'Signed certificate from the insurer')
+  assert.equal(t('investigator / authorised training provider','yes'),'Signed certificate from the training provider')
+  assert.equal(t('assistant','no','trial'),null)
 })

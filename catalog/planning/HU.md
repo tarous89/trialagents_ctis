@@ -142,7 +142,7 @@ documents:
   languages:
   - hu
   per: trial
-  national_notes: 'CTIS title: M1_CV_<investigator>_<site>. Signed at CTIS submission: yes
+  national_notes: 'CTIS title: M1_CV_<investigator>_<site>. Signed at CTIS submission: no. Signature not required: CTR Q&A v7.4 §1.4 point 8 (October 2026) says member states cannot require signatures on investigator CVs or declarations of interests; this newer EU source replaces the earlier national guidance.
 
     Hungary-adapted CV for the principal investigator and, per the current ETT-KFEB page, for each co-investigator. May document GCP qualification in full (see HU-M-GCP). Personal details come from the investigator.
 
@@ -155,7 +155,7 @@ documents:
   languages:
   - hu
   per: site
-  national_notes: 'CTIS title: M2_DoI_<investigator>_<site>. Signed at CTIS submission: yes
+  national_notes: 'CTIS title: M2_DoI_<investigator>_<site>. Signed at CTIS submission: no. Signature not required: CTR Q&A v7.4 §1.4 point 8 (October 2026) says member states cannot require signatures on investigator CVs or declarations of interests; this newer EU source replaces the earlier national guidance.
 
     Completed by: investigator
 

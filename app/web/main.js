@@ -76,6 +76,10 @@ async function projectsPage(){
     +(shared.length?'<section class="panel"><h2>Shared with you</h2><div class="scroll"><table><thead><tr><th>Project</th><th>Shared by</th><th>Access</th><th>Since</th></tr></thead><tbody>'+shared.map(sharedRow).join('')+'</tbody></table></div></section>':'')
 }
 
+// Action needed: open findings or comments, a final document to approve, a redacted version to make, or input from others.
+const actionNeeded=d=>d.cells.some(c=>c.status==='action_required'&&!c.continued)||d.final.status==='awaiting_approval'
+  ||['ready','outdated'].includes(d.redaction?.status)||!!d.submission_note
+
 // Archived projects: hidden by default, shown on request, each with Restore.
 function archivedBlock(archived){
   if(!archived.length)return ''
@@ -126,12 +130,12 @@ function duplicateDialog(p){
 // ---------- document plan ----------
 async function planPage(){
   const plan=state.plan=await call('project.read',{project:state.project}),p=plan.project,owner=plan.role==='owner'
-  const f=state.filters[p.id]??={part:'',country:'',language:'',input:''}
+  const f=state.filters[p.id]??={part:'',country:'',language:'',action:''}
   const head='<div class="pl planhead"><div class="title"><div class="titleblock"><span class="eyebrow">'+E(p.code)+'</span><h1>'+E(p.name)+'</h1><div class="facts">'
     +[p.sponsor&&'<span>'+E(p.sponsor)+'</span>',p.countries.length&&'<span class="ccodes">'+p.countries.map(ctry).join('')+'</span>',
       plan.resources&&'<span><button type="button" class="link" data-tab="sources" data-filter-project="'+p.id+'">'+plural(plan.resources.filter(r=>r.category==='source').length,'source')+'</button><span class="sepdot">·</span><button type="button" class="link" data-tab="templates" data-filter-project="'+p.id+'">'+plural(plan.resources.filter(r=>r.category==='template').length,'template')+'</button></span>'].filter(Boolean).join('<b>·</b>')
     +'</div></div><div class="planbuttons">'+(owner?'<button type="button" data-edit-project="'+p.id+'">Project details</button>':'<span class="tag">'+(plan.role==='editor'?'Can edit':'Shared with you')+'</span>')+'</div></div></div>'
-  const docs=plan.documents.filter(d=>(!f.part||d.part===f.part)&&(!f.country||d.country===f.country)&&(!f.language||d.language===f.language)&&(!f.input||!!d.submission_note))
+  const docs=plan.documents.filter(d=>(!f.part||d.part===f.part)&&(!f.country||d.country===f.country)&&(!f.language||d.language===f.language)&&(!f.action||actionNeeded(d)))
   // No plan yet: the same table with the default steps and no rows; it fills in as the plan is agreed in the chat.
   const empty=!plan.documents.length
   const steps=plan.steps.length?plan.steps:[{id:'DR',name:'Draft'},{id:'QC',name:'Source QC'},{id:'ST',name:'Style'}]
@@ -152,11 +156,13 @@ async function planPage(){
     const redact='<button type="button" class="btn sm redactbtn" data-redact="'+d.id+'"'+assistantOnly()+(assistantOnly()?'':' title="Ask '+E(window.ctisHost?.name??'the assistant')+' to prepare the redacted version for publication"')+'>Redact</button>'
     const file=(state,label)=>'<a class="fn redfile" href="'+redactedUrl(plan.project.id,d.id,r.n)+'" title="Download the redacted version"><span class="'+state+'">'+label+'</span><span class="fnametxt">'+E(name).replace(/_/g,'_<wbr>')+'</span></a>'
     const note=d.submission_note?'<span class="subnote '+E(d.submission_note.who)+'" title="What the submission needs from others, from the country checklist">'+E(d.submission_note.text)+'</span>':''
+    // Published documents need a redacted version for publication, made from the approved final document.
+    const need=t=>'<span class="subnote redact" title="CTIS publishes this document: upload a redacted version for publication with the full one">'+t+'</span>'
     const inner={not_published:note?'':'<span class="muted">—</span>',
-      after_approval:'<span class="redwait" title="The redacted version is made from the approved final document">After approval</span>',
-      ready:redact,
+      after_approval:need('Redacted version needed, after approval'),
+      ready:need('Redacted version needed')+redact,
       done:file('finalstate isready','Redacted v'+r.version),
-      outdated:file('state action','Out of date <span class="vtag">v'+r.version+'</span>')+redact}[r.status]
+      outdated:need('Redacted version out of date')+file('state action','Redacted <span class="vtag">v'+r.version+'</span>')+redact}[r.status]
     return '<td class="lastcol redcol">'+note+inner+'</td>'
   }
   const groups=[];for(const d of docs){const k=d.part==='I'?'I':'II|'+d.country;let g=groups.find(x=>x.k===k);if(!g)groups.push(g={k,part:d.part,country:d.country,docs:[]});g.docs.push(d)}
@@ -179,8 +185,8 @@ async function planPage(){
     +(empty?'':'<div class="filterbar"><div class="filters"><span class="ficon">'+icon('filter')+'</span><select data-filter="part" aria-label="Filter by submission part">'+options([['','All parts'],['I','Part I'],['II','Part II']],f.part)+'</select>'
     +'<select data-filter="country" aria-label="Filter by country">'+options([['','All countries'],...countries.map(c=>[c,countryName(c)])],f.country)+'</select>'
     +'<select data-filter="language" aria-label="Filter by language">'+options([['','All languages'],...langs.map(l=>[l,languageName(l)])],f.language)+'</select>'
-    +'<select data-filter="input" aria-label="Filter by input needed from others">'+options([['','All documents'],['others','Needs input from others']],f.input)+'</select>'
-    +(f.part||f.country||f.language||f.input?'<button class="textbtn" data-clear-filters>Clear</button>':'')+'</div></div>')
+    +'<select data-filter="action" aria-label="Filter by action needed">'+options([['','All documents'],['yes','Action needed']],f.action)+'</select>'
+    +(f.part||f.country||f.language||f.action?'<button class="textbtn" data-clear-filters>Clear</button>':'')+'</div></div>')
     +'<div class="scroll" tabindex="0" aria-label="Submission plan table"><table id="matrix" style="min-width:'+(240+119+steps.length*160+440)+'px"><colgroup><col style="width:240px"><col style="width:119px">'+steps.map(()=>'<col style="width:160px">').join('')+'<col style="width:220px"><col style="width:220px"></colgroup>'
     +'<thead><tr class="tablehead"><th scope="col">Document</th><th scope="col">Language</th>'+steps.map(s=>'<th scope="col"><span class="thlabel">'+E(s.name)+(s.paused?' <small>(paused)</small>':'')+'</span></th>').join('')+'<th scope="col" class="lastcol finalcol"><span class="lasttitle">'+icon('pin')+' Final document</span></th><th scope="col" class="lastcol redcol"><span class="lasttitle" title="What others must fill in or sign, and the redacted version for publication">Submission notes</span></th></tr></thead>'
     +(body||(empty?emptyPlanRow(p,cols):'<tbody><tr><td colspan="'+cols+'" class="empty">No documents match these filters. <button class="textbtn" data-clear-filters>Clear filters</button></td></tr></tbody>'))+'</table></div>'
@@ -260,7 +266,7 @@ document.addEventListener('click',async e=>{
     if(d.editProject)return projectDrawer(d.editProject)
     if(d.duplicateProject){const {projects}=await call('project.list');return duplicateDialog(projects.find(p=>p.id===d.duplicateProject)??state.plan.project)}
     if(d.editSteps!==undefined)return stepsDialog()
-    if(d.clearFilters!==undefined){state.filters[state.project]={part:'',country:'',language:'',input:''};return render()}
+    if(d.clearFilters!==undefined){state.filters[state.project]={part:'',country:'',language:'',action:''};return render()}
     if(d.close!==undefined)return closeModal()
     if(d.closeDrawer!==undefined)return closeDrawer()
     if(await registryEvents(b,state)||await settingsEvents(b,state))return

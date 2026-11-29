@@ -128,7 +128,7 @@ documents:
   languages:
   - cs
   per: site
-  national_notes: 'CTIS title: M1_CV_<investigator>_<site>. Signed at CTIS submission: yes
+  national_notes: 'CTIS title: M1_CV_<investigator>_<site>. Signed at CTIS submission: no. Signature not required: CTR Q&A v7.4 §1.4 point 8 (October 2026) says member states cannot require signatures on investigator CVs or declarations of interests; this newer EU source replaces the earlier national guidance.
 
     Current CV of the principal investigator on SÚKL Template No. 2, completed in Czech. If GCP training is documented only in the CV, it gives the month, year and training provider.
 
@@ -156,7 +156,7 @@ documents:
   languages:
   - cs
   per: site
-  national_notes: 'CTIS title: M2_DoI_<investigator>_<site>. Signed at CTIS submission: yes
+  national_notes: 'CTIS title: M2_DoI_<investigator>_<site>. Signed at CTIS submission: no. Signature not required: CTR Q&A v7.4 §1.4 point 8 (October 2026) says member states cannot require signatures on investigator CVs or declarations of interests; this newer EU source replaces the earlier national guidance.
 
     Completed by: investigator
 
