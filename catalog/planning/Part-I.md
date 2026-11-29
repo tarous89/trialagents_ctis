@@ -142,7 +142,7 @@ documents:
   required: conditional
   condition: 'Every member state in the plan except Ireland (Q&A v7.4 Annex II). Finland: Finnish, and Swedish too if Swedish-speaking participants are recruited. Belgium: French, Dutch and German. Luxembourg: at least two national languages. English-only labelling for a product administered by a physician or qualified healthcare personnel according to the protocol (not handed to the participant) is accepted in HR, EE, FR, HU, IS, LV, LT, NL, NO, RO, SI, ES and SE; in AT where they are healthcare professionals with sufficient English, stated in the protocol; in BE, BG and DK when the product is also administered at the trial site; BG, DE and GR require the physician to be a member of the investigating team; CY, GR and PT decide case by case outside public health emergencies; CZ, IT and LU accept it only in emergencies; FI, PL and SK always need their language.'
   provided_by: either
-  national_notes: 'CTIS title: J1_Label IMP_<PRODUCT>_<LANGUAGE>. Variant = member state code. Adapted from the English label (based_on) unless the sponsor supplies it; Annex VI content unchanged.'
+  national_notes: 'CTIS title: J1_Label IMP_<PRODUCT>_<LANGUAGE>. Variant = member state code; country EU or that member state. Adapted from the English label (based_on) unless the sponsor supplies it; Annex VI content unchanged.'
 - code: J2_label-AxMP
   name: Labelling of the auxiliary medicinal product
   required: conditional

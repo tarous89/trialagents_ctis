@@ -259,7 +259,9 @@ const ops={
     const docIds=new Set()
     for(const d of documents){
       check(!docIds.has(d.id),'Document '+d.id+' appears twice');docIds.add(d.id)
-      check(d.part==='I'?d.country==='EU':d.country!=='EU',d.id+': Part I documents use country EU; Part II documents use a member state code')
+      // Part I is shared (EU), except its national-language versions (a label, cover letter or synopsis in a member
+      // state's language), which may carry that member state's code. Part II is always one member state.
+      check(d.part==='I'||d.country!=='EU',d.id+': Part II documents use a member state code, not EU')
     }
     // Populations and reference documents: a document's population is one of the plan's populations,
     // and it may be adapted from another document of the plan (no cycles).

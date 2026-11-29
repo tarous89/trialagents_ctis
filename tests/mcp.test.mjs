@@ -94,6 +94,12 @@ test('Claude runs a submission over MCP: plan, loop, block, resume in a new conv
     assert.deepEqual(plan.open,{view:'plan',project},'after saving a plan, the workspace opens on it')
     assert.doesNotMatch(plan.next_hint,/open_ctis/,'no second call: the save shows the workspace itself')
     await fails('save_ctis',{action:'save_plan',request_id:randomUUID(),project,revision:0,documents:[],steps:[{type:'draft'}]})
+    // Part I national-language versions (a German IMP label) may carry the member state; Part II may never be EU.
+    const other=(await save({action:'create_project',code:'EX-102',name:'EX-102 labels'})).project.id
+    const doc=(id,part,country,code)=>({id,name:code,part,country,language:country==='DE'?'de':'en',code,filename:'EX102_'+code+'_'+country})
+    assert.match(await fails('save_ctis',{action:'save_plan',request_id:randomUUID(),project:other,revision:0,documents:[doc('D01','II','EU','K1_recruitment-arrangements')],steps:[{type:'draft'}]}),/D01: Part II documents use a member state code/)
+    const labels=await save({action:'save_plan',project:other,revision:0,documents:[doc('D01','I','EU','J1_label-IMP'),{...doc('D02','I','DE','J1_label-IMP'),variant:'DE',based_on:'D01'}],steps:[{type:'draft'}]})
+    assert.deepEqual(labels.documents.map(d=>d.country),['EU','DE'])
   })
 
   await t.test('the loop: each step’s context comes from the server; findings block; the loop moves on',async()=>{
