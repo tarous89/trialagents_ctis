@@ -21,7 +21,7 @@ export const instructions='TrialAgents CTIS keeps CTIS submission projects: a pl
   +'Take everything a step needs from get_ctis_step, never from earlier messages, so a run can continue in any conversation. '
   +'For a new submission, create the project at once without asking: take the study code and name from the user or the protocol, or use a provisional code (for example DRAFT-1) the user can change later. Every save_ctis also shows the workspace, opened on the plan or on the deliverable just saved, so the user sees new documents, plan changes and what needs action without asking; do not call open_ctis again after a save. '
   +'Whenever the user shares a document (the protocol, IB, a sponsor template), you must record it at once with save_ctis action record_resource, before planning or drafting from it: always its name, type and version; with file_base64 if you can read the file\'s bytes, or text if it is short enough to send; otherwise ask the user to upload the file on the Sources page so every step can search and quote it. Projects and plans do not need a source. '
-  +'Supplied documents (most of Part I, and certificates or CVs in Part II) are not drafted: record the sponsor\'s file with save_ctis action supply_document, then run their Checklist. '
+  +'Supplied documents (most of Part I, and certificates or CVs in Part II) are not drafted: record the sponsor\'s file with save_ctis action supply_document, then run their Checklist. A file the user shares that is one of the plan\'s supplied documents (the protocol, the IB, …) is that document: record it as a source and also supply it (resource). A sponsor-redacted file (for example …_redacted.pdf) is the document\'s redacted version: supply it as redacted_resource, so no redaction is needed; if it is the only file, add held_outside: true for the full version. '
   +'Where a document\'s content template is a required national template, its deviation statement is made after the final document is approved, when the user asks or clicks Create in the workspace: get_ctis_step with deviation, then save_ctis action save_deviation. '
   +'Redacted documents for publication are made only from an approved final version, and only when the user asks or clicks Redact: get_ctis_step with redaction, then save_ctis action save_redaction. '
   +'When you name a document to the user, use its number as the workspace shows it and its name (#12 German IMP label, #4 Source QC), never its ID (D12, D04-QC); IDs are only for tool calls. '
@@ -91,7 +91,10 @@ const schemas={
     resource:uuid.optional().describe('supply_document: a stored source of the project that holds the file.'),
     file_base64:s.optional().describe('supply_document, record_resource: the file the user gave you (PDF, Word or text), base64, up to 25 MB. Only if you can read the file\'s bytes; otherwise ask the user to upload it in the workspace.'),
     file_name:s.optional().describe('supply_document, record_resource: the file name, with its extension.'),
-    held_outside:z.boolean().optional().describe('supply_document: true when the user confirms the final file is ready but kept outside TrialAgents CTIS.'),
+    held_outside:z.boolean().optional().describe('supply_document: true when the user confirms the final file is ready but kept outside TrialAgents CTIS (also when they gave only its redacted version).'),
+    redacted_resource:uuid.optional().describe('supply_document: a stored source that is the sponsor\'s own redacted version of this document, for publication (for example a file named …_redacted.pdf). Recorded as its redacted version, so no redaction is needed.'),
+    redacted_file_base64:s.optional().describe('supply_document: the sponsor\'s redacted version as a file the user gave you, base64; with redacted_file_name.'),
+    redacted_file_name:s.optional().describe('supply_document: the redacted file\'s name, with its extension.'),
     sponsor_version:s.optional().describe('supply_document: the version written in the document, for example 3.0.'),
     terms:z.array(z.strictObject({text:s.describe('The exact text as it appears in the document.'),category:z.enum(redactionCategories),reason:s.optional()})).optional()
       .describe('save_redaction: every text to redact, each spelling separately, with its category (see the redaction guide).'),
@@ -141,6 +144,15 @@ const pick=(o,keys)=>Object.fromEntries(keys.filter(k=>o[k]!==undefined).map(k=>
 const projectFields=['code','name','sponsor','phase','submission_type','eu_ct_number','countries']
 const needs=(a,keys)=>{const missing=keys.filter(k=>a[k]===undefined);if(missing.length)throw Object.assign(new Error((a.what?'read_ctis '+a.what:'save_ctis '+a.action)+' needs '+missing.join(', ')),{status:400})}
 
+// Stored sources that look like supplied documents of the plan (project.read and plan.save mark them).
+function suggestionText(documents){
+  const lines=(documents??[]).flatMap(d=>[
+    d.suggested_source?d.id+' ('+d.name+') ← source '+d.suggested_source.resource+' "'+(d.suggested_source.file||d.suggested_source.name)+'"'+(d.suggested_source.redacted?' (a redacted version)':''):null,
+    d.suggested_redacted&&d.suggested_redacted.resource!==d.suggested_source?.resource?d.id+' ('+d.name+') redacted version ← source '+d.suggested_redacted.resource+' "'+(d.suggested_redacted.file||d.suggested_redacted.name)+'"':null].filter(Boolean))
+  if(!lines.length)return ''
+  return 'Already recorded sources look like supplied documents of the plan: '+lines.join('; ')+'. Unless the user says otherwise, record each with save_ctis action supply_document: the full file as resource; a redacted file as redacted_resource (and, if it is the only file, with held_outside: true for the full version). Tell the user what you matched. '
+}
+
 function nextText(result){
   const n=result?.next
   if(!n)return null
@@ -166,7 +178,7 @@ const handlers={
   async read_ctis(a,run){
     switch(a.what){
       case 'projects':return run({op:'project.list',input:{}})
-      case 'project':{needs(a,['project']);const r=await run({op:'project.read',project:a.project,input:{}});return {...r,url:link(a.project),next_hint:nextText(r)}}
+      case 'project':{needs(a,['project']);const r=await run({op:'project.read',project:a.project,input:{}});return {...r,url:link(a.project),next_hint:suggestionText(r.documents)+(nextText(r)??'')}}
       case 'deliverable':needs(a,['project','deliverable']);return {...await run({op:'deliverable.read',project:a.project,input:pick(a,['deliverable','n'])}),url:link(a.project,{deliverable:a.deliverable})}
       case 'logs':needs(a,['project']);return run({op:'logs',project:a.project,input:{limit:50}})
       case 'planning':return run({op:'catalog.planning',input:pick(a,['countries','submission_type'])})
@@ -200,14 +212,15 @@ const handlers={
           steps:r.steps.map(x=>x.id+' '+x.name),url:link(a.project),
           ...(r.language_check?.length?{language_check:r.language_check}:{}),
           next_hint:(r.language_check?.length?'Languages to confirm: the country checklists list '+r.language_check.map(g=>g.country+' '+g.code+(g.variant?' '+g.variant:'')+': '+g.missing.join(', ')).join('; ')+' as well. Add a document per language the sites need (for example by region in Belgium), or tell the user why it is not needed. ':'')
-            +'The plan is saved and the workspace shows it. Summarise it in a few lines and ask the open questions, each with the answer you assumed; save again with the answers. When the user says to start, call get_ctis_step with project '+a.project+'.'}
+            +suggestionText(r.documents)+'The plan is saved and the workspace shows it. Summarise it in a few lines and ask the open questions, each with the answer you assumed; save again with the answers. When the user says to start, call get_ctis_step with project '+a.project+'.'}
       }
       case 'record_resource':{
         if(a.file_base64&&!a.file_name)throw Object.assign(new Error('save_ctis record_resource with file_base64 needs file_name'),{status:400})
         const r=await run({...base,op:'resource.record',project:a.project,input:{...pick(a,['category','name','type','version','doc_date','notes','link','attach_to_project','text']),
           ...(a.file_base64?{file:{name:a.file_name,content_base64:a.file_base64}}:{})}})
+        const plan=a.project&&r.stored?await run({op:'project.read',project:a.project,input:{}}).catch(()=>null):null
         return {...r,open:a.project?{view:'plan',project:a.project}:{view:'projects'},url:link(a.project),
-          next_hint:r.stored?'Stored: the steps can search and quote it with read_ctis (what: sources).':'Recorded by name and version only. Ask the user to upload the file on the Sources page of the workspace (or the app) so the steps can search and quote it.'}
+          next_hint:(plan?suggestionText(plan.documents):'')+(r.stored?'Stored: the steps can search and quote it with read_ctis (what: sources).':'Recorded by name and version only. Ask the user to upload the file on the Sources page of the workspace (or the app) so the steps can search and quote it.')}
       }
       case 'save_version':{
         needs(a,['project','deliverable','base'])
@@ -218,7 +231,9 @@ const handlers={
         needs(a,['project','document'])
         const file=a.file_base64?{name:a.file_name??'document',content_base64:a.file_base64}:undefined
         if(a.file_base64&&!a.file_name)throw Object.assign(new Error('save_ctis supply_document with file_base64 needs file_name'),{status:400})
-        const r=await run({...base,op:'document.supply',project:a.project,input:{document:a.document,...(file?{file}:{}),...pick(a,['resource','held_outside','sponsor_version','note'])}})
+        if(a.redacted_file_base64&&!a.redacted_file_name)throw Object.assign(new Error('save_ctis supply_document with redacted_file_base64 needs redacted_file_name'),{status:400})
+        const redacted_file=a.redacted_file_base64?{name:a.redacted_file_name,content_base64:a.redacted_file_base64}:undefined
+        const r=await run({...base,op:'document.supply',project:a.project,input:{document:a.document,...(file?{file}:{}),...(redacted_file?{redacted_file}:{}),...pick(a,['resource','held_outside','sponsor_version','note','redacted_resource'])}})
         return {...r,open:{view:'plan',project:a.project,deliverable:r.deliverable},url:link(a.project,{deliverable:r.deliverable}),next_hint:nextText(r)}
       }
       case 'save_redaction':{

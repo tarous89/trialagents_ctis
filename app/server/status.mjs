@@ -100,9 +100,14 @@ export const needsRedaction=d=>d.redact??publishedByDefault(d.code)
 export function redactionStatus(board,documentId){
   const d=board.documents.find(x=>x.id===documentId)
   if(!d||!needsRedaction(d))return {status:'not_published'}
+  const r=board.redactions?.get(documentId)
+  // The sponsor's own redacted version, given with the supplied file: done while that supplied file is current.
+  if(r?.method==='supplied'){
+    const base={n:r.n,version:r.version_n,file:r.file_name??null,mime:r.file_mime??null,supplied:true}
+    return board.current.get(cell(documentId,r.step_id))?.n===r.version_n?{status:'done',...base}:{status:'outdated',...base}
+  }
   const f=finalStatus(board,documentId)
   if(f.status!==APPROVED)return {status:'after_approval'}
-  const r=board.redactions?.get(documentId)
   if(!r)return {status:'ready',version:f.version}
   const base={n:r.n,version:r.version_n,file:r.file_name??null,mime:r.file_mime??null}
   return r.step_id===f.step&&r.version_n===f.version?{status:'done',...base}:{status:'outdated',...base,final:f.version}
@@ -157,4 +162,24 @@ export function nextStep(board){
     else summary.waiting.push(d.id)
   }
   return {stop:true,summary}
+}
+
+// Stored sources that look like a plan document's own file (the protocol, the IB, …), by the source's type, name and
+// file name. A suggestion only: a person or the assistant confirms it by supplying the document with that source.
+const looksLike={
+  'D1_protocol':/\bprotocol\b(?!.*synopsis)/i,'D1_protocol-synopsis':/synopsis/i,'E1_IB':/investigator.?s brochure|\bIB\b/i,
+  'E2_SmPC':/\bsmpc\b|summary of product characteristics/i,'G1_IMPD-Q':/\bimpd\b.*(quality|\bq\b)/i,'G1_IMPD-SE':/\bimpd\b.*(safety|efficacy|\bs-?e\b)/i,
+  'F1_MIA':/manufactur\w* (and import )?authori[sz]ation|\bMIA\b/i,'F2_QP-GMP-declaration':/\bQP\b|qualified person/i,
+  'I1_scientific-advice':/scientific advice/i,'I2_PIP':/\bPIP\b|paediatric investigation plan/i,'D3_DSMB-charter':/\bDSMB\b|\bDMC\b|data (safety )?monitoring (board|committee)/i,
+  'H1_AxMPD':/\baxmpd\b|auxiliary medicinal product dossier/i,'O1_insurance-certificate':/insurance/i
+}
+export const isRedactedName=t=>/redact/i.test(t??'')
+export function sourceMatches(d,r){
+  const text=[r.type,r.name,r.file_name].filter(Boolean).join(' · ')
+  const re=looksLike[d.code]
+  // The CTIS title or filename carries the code (D1_Protocol_…, E1_IB_…); the document's own words must fit too.
+  const [prefix,rest='']=String(d.code).split(/_(.*)/s),words=rest.split('-').map(w=>w.replace(/[^A-Za-z0-9]/g,'')).filter(Boolean)
+  const coded=new RegExp('(^|[^A-Za-z0-9])'+prefix+'_'+words.join('[-_ ]+'),'i')
+  if(r.file_name&&coded.test(r.file_name)&&(!re||re.test(text)))return true
+  return !!re&&re.test(text)
 }

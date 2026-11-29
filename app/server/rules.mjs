@@ -97,8 +97,13 @@ export const inputs={
   // A supplied document's file: uploaded here, a stored source, or confirmed as held outside TrialAgents CTIS.
   'document.supply':z.strictObject({document:documentId,resource:uuid.optional(),
     file:z.strictObject({name:text(255).min(1),mime:text(200).default(''),content_base64:z.string().min(1).max(36_000_000)}).optional(),
-    held_outside:z.boolean().default(false),sponsor_version:text(50).default(''),note:text(1000).default('')})
-    .refine(v=>[!!v.resource,!!v.file,v.held_outside].filter(Boolean).length===1,'give one of resource, file or held_outside'),
+    held_outside:z.boolean().default(false),sponsor_version:text(50).default(''),note:text(1000).default(''),
+    // The sponsor's own redacted version for publication, given with (or after) the full file.
+    redacted_resource:uuid.optional(),
+    redacted_file:z.strictObject({name:text(255).min(1),mime:text(200).default(''),content_base64:z.string().min(1).max(36_000_000)}).optional()})
+    .refine(v=>[!!v.resource,!!v.file,v.held_outside].filter(Boolean).length<=1,'give at most one of resource, file or held_outside')
+    .refine(v=>!(v.redacted_resource&&v.redacted_file),'give the redacted version once: redacted_resource or redacted_file')
+    .refine(v=>v.resource||v.file||v.held_outside||v.redacted_resource||v.redacted_file,'give the file (resource, file or held_outside), its redacted version, or both'),
   'redaction.context':z.strictObject({document:documentId}),
   'redaction.save':z.strictObject({document:documentId,
     terms:z.array(z.strictObject({text:text(500).min(2),category:z.enum(redactionCategories),reason:text(300).default('')})).max(300),

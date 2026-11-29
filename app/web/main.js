@@ -160,7 +160,7 @@ async function planPage(){
   // Redacted documents for publication: made from the approved final version only (docs/TECHNICAL.md §12).
   const redacted=d=>{
     const r=d.redaction??{status:'not_published'},ext=r.mime==='application/pdf'?'.pdf':r.mime?.includes('word')?'.docx':'.txt'
-    const name=d.filename+'_redacted_v'+r.version+ext
+    const name=r.supplied&&r.file?r.file:d.filename+'_redacted_v'+r.version+ext
     const redact='<button type="button" class="btn sm redactbtn" data-redact="'+d.id+'"'+assistantOnly()+(assistantOnly()?'':' title="Ask '+E(window.ctisHost?.name??'the assistant')+' to prepare the redacted version for publication"')+'>Redact</button>'
     const file=(state,label)=>'<a class="fn redfile" href="'+redactedUrl(plan.project.id,d.id,r.n)+'" title="Download the redacted version"><span class="'+state+'">'+label+'</span><span class="fnametxt">'+E(name).replace(/_/g,'_<wbr>')+'</span></a>'
     const note=d.submission_note?'<span class="subnote '+E(d.submission_note.who)+'" title="What the submission needs from others, from the country checklist">'+E(d.submission_note.text)+'</span>':''
@@ -169,7 +169,7 @@ async function planPage(){
     const inner={not_published:note?'':'<span class="muted">—</span>',
       after_approval:need('Redaction of the final document needed'),
       ready:need('Redaction of the final document needed')+redact,
-      done:file('finalstate isready','Redacted v'+r.version),
+      done:file('finalstate isready',r.supplied?'Redacted version supplied':'Redacted v'+r.version),
       outdated:need('Redaction out of date: the final document changed')+file('state action','Redacted <span class="vtag">v'+r.version+'</span>')+redact}[r.status]
     // Deviation statement: only where the document uses a required national template; made from the final document.
     const dv=d.deviation,dvName=dv?d.filename+'_deviations_v'+dv.version:''
@@ -188,7 +188,17 @@ async function planPage(){
   const planInfo=[pops.length?'Populations: '+pops.map(p=>E(p.label)).join(', '):'',part1?'Part I: '+part1:'',
     pl.reference_package?'Reference package: '+E(countryName(pl.reference_package.country))+' · '+E(languageName(pl.reference_package.language)):'',
     pl.format_choice?(pl.format_choice==='sponsor_format'?'Sponsor format kept':'Country format'):''].filter(Boolean)
-  const docNotes=d=>[d.supplied?'<small class="docnote" title="Provided by the sponsor; checked, not drafted">Provided by sponsor</small>':'',d.population?'<small class="docnote" title="Population">'+E(popLabel(d.population))+'</small>':'',
+  // A stored source that looks like this document's file (or its sponsor-redacted version): one click uses it.
+  const canUse=plan.role==='owner'||plan.role==='editor'
+  const useSource=d=>{
+    if(!canUse)return ''
+    const s=d.suggested_source,r=d.suggested_redacted,label=x=>E(x.file||x.name)
+    if(s&&!s.redacted)return '<button type="button" class="docnote suggest" data-use-source="'+d.id+'" data-resource="'+s.resource+'"'+(r?' data-redacted-resource="'+r.resource+'"':'')+' title="Use the stored source '+label(s)+' as this document'+(r?', and '+label(r)+' as its redacted version':'')+'">Use '+label(s)+'</button>'
+    if(s?.redacted)return '<button type="button" class="docnote suggest" data-use-source="'+d.id+'" data-redacted-resource="'+s.resource+'" title="Use '+label(s)+' as this document\'s redacted version; the full version is kept by the sponsor">Use '+label(s)+' (redacted)</button>'
+    if(r)return '<button type="button" class="docnote suggest" data-use-source="'+d.id+'" data-redacted-resource="'+r.resource+'" title="Use '+label(r)+' as this document\'s redacted version">Use '+label(r)+' as redacted version</button>'
+    return ''
+  }
+  const docNotes=d=>[d.supplied?'<small class="docnote" title="Provided by the sponsor; checked, not drafted">Provided by sponsor</small>':'',useSource(d),d.population?'<small class="docnote" title="Population">'+E(popLabel(d.population))+'</small>':'',
     d.reference?'<small class="docnote'+(d.reference.approved?'':' warn')+'" title="'+(d.reference.approved?'Drafted from the approved version of '+E(docNo(d.reference.document)):E(docNo(d.reference.document))+' is not approved yet')+'">Adapted from '+E(docNo(d.reference.document))+(d.reference.approved?'':' · not approved yet')+'</small>':''].join('')
   const body=groups.map(g=>'<tbody><tr class="subrow"><th scope="rowgroup" class="grouptitle" colspan="'+(cols-2)+'"><span class="groupline"><span class="flag '+(g.part==='I'?'EU':g.country)+'">'+(g.part==='I'?'EU':'')+'</span>'+(g.part==='I'?'Part I':'Part II · '+E(countryName(g.country)))+(g.docs.some(d=>d.reference_package)?' · <span class="refpkg" title="Completed and approved first; the other packages are adapted from it">Reference package</span>':'')+'<span class="groupcount">/ '+g.docs.length+'</span></span></th><td class="lastcol finalcol"></td><td class="lastcol redcol"></td></tr>'
     +g.docs.map(d=>'<tr class="docline"><td class="numcell">'+E(docNo(d.id))+'</td><td class="doccell"><span class="docname plain" title="'+E(d.code+(d.variant?' · '+d.variant:''))+'">'+E(d.name)+'</span>'+docNotes(d)+'</td><td><span class="outlang">'+E(languageName(d.language))+'</span><span class="variant">'+E(d.variant)+'</span></td>'+d.cells.map(c=>cell(d,c)).join('')+final(d)+redacted(d)+'</tr>').join('')+'</tbody>').join('')
@@ -281,6 +291,12 @@ document.addEventListener('click',async e=>{
     if(d.continuePlan!==undefined)return askAssistant('Continue the TrialAgents CTIS plan for '+state.plan.project.code+' (project '+state.plan.project.id+').')
     // Inside an assistant, links open through the host; Word files download through it.
     if(host!=='browser'&&b.tagName==='A'){e.preventDefault();return hostLink(b.getAttribute('href'))}
+    if(d.useSource){
+      const input={document:d.useSource,...(d.resource?{resource:d.resource}:{}),...(d.redactedResource?{redacted_resource:d.redactedResource}:{})}
+      // Only a redacted file and no full one yet: the full version is kept by the sponsor.
+      if(!d.resource&&d.redactedResource&&state.plan?.documents.find(x=>x.id===d.useSource)?.awaiting_file)input.held_outside=true
+      return write('document.supply',{project:state.project,input}).then(()=>{toast('Source used for '+docNo(d.useSource));render()}).catch(e=>toast(e.message))
+    }
     if(d.archiveProject)return write('project.archive',{project:d.archiveProject}).then(()=>{toast('Project archived. Restore it from Show archived projects.');render()})
     if(d.restoreProject)return write('project.restore',{project:d.restoreProject}).then(()=>{toast('Project restored');render()})
     if(d.toggleArchived!==undefined){state.showArchived=!state.showArchived;return render()}

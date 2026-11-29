@@ -198,12 +198,15 @@ ALTER TABLE ctis.version ADD COLUMN IF NOT EXISTS supplied jsonb;
 CREATE TABLE IF NOT EXISTS ctis.redaction (
  project_id uuid NOT NULL, document_id text NOT NULL, n integer NOT NULL CHECK(n>0),
  step_id text NOT NULL, version_n integer NOT NULL, file_id uuid REFERENCES ctis.file, content jsonb,
- method text NOT NULL CHECK(method IN ('docx','pdf_pages_as_images','text')), terms jsonb NOT NULL DEFAULT '[]',
+ method text NOT NULL CHECK(method IN ('docx','pdf_pages_as_images','text','supplied')), terms jsonb NOT NULL DEFAULT '[]',
  pages jsonb NOT NULL DEFAULT '[]', warnings jsonb NOT NULL DEFAULT '[]', note text NOT NULL DEFAULT '',
  actor text NOT NULL, actor_name text NOT NULL, source text NOT NULL, created_at timestamptz NOT NULL DEFAULT now(),
  PRIMARY KEY(project_id,document_id,n),
  FOREIGN KEY(project_id,document_id) REFERENCES ctis.document ON DELETE CASCADE
 );
+-- 'supplied': the sponsor's own redacted version, given with the supplied document (not made by TrialAgents).
+ALTER TABLE ctis.redaction DROP CONSTRAINT IF EXISTS redaction_method_check;
+ALTER TABLE ctis.redaction ADD CONSTRAINT redaction_method_check CHECK(method IN ('docx','pdf_pages_as_images','text','supplied'));
 
 -- Repair JSON stored double-encoded (a JSON string holding an object or array), written by the production database
 -- client before app/server/pg.mjs: every jsonb column of the ctis schema. Rows already correct are not touched.

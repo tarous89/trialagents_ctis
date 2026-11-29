@@ -11,7 +11,7 @@ export async function loadBoard(q,project){
     q("SELECT document_id,step_id,count(*)::int AS open FROM ctis.thread WHERE project_id=$1 AND status='open' GROUP BY 1,2",[id]),
     q('SELECT document_id,step_id,version_n FROM ctis.continued WHERE project_id=$1',[id]),
     q('SELECT document_id,step_id,version_n FROM ctis.approval WHERE project_id=$1 ORDER BY id',[id]),
-    q(`SELECT DISTINCT ON (r.document_id) r.document_id,r.n,r.step_id,r.version_n,f.name AS file_name,f.mime AS file_mime
+    q(`SELECT DISTINCT ON (r.document_id) r.document_id,r.n,r.step_id,r.version_n,r.method,f.name AS file_name,f.mime AS file_mime
       FROM ctis.redaction r LEFT JOIN ctis.file f ON f.id=r.file_id WHERE r.project_id=$1 ORDER BY r.document_id,r.n DESC`,[id]),
     // The kind of file each version has (PDF or Word), for final document names.
     q('SELECT v.document_id,v.step_id,v.n,f.mime FROM ctis.version v JOIN ctis.file f ON f.id=v.file_id WHERE v.project_id=$1',[id]),

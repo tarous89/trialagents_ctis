@@ -167,3 +167,41 @@ test('through the MCP tools: supply_document, get_ctis_step with redaction, save
   const red=await call('save_ctis',{action:'save_redaction',request_id:randomUUID(),project:p,document:'D01',terms:[{text:'Jane Doe',category:'name'}]})
   assert.equal(red.found[0].count,1);assert.match(red.next_hint,/Redacted documents column/)
 })
+
+test('a shared file that is a plan document is recognised: the full file and the sponsor-redacted version',async()=>{
+  const {invoke}=await import('../mcp/tools.mjs')
+  const call=async(name,args)=>{const r=await invoke(name,args,req=>run(owner,req,'Claude'));assert.ok(!r.isError,r.content?.[0]?.text);return r.structuredContent.result}
+  const p=(await call('save_ctis',{action:'create_project',request_id:randomUUID(),code:'EX-3',name:'EX-3',countries:['DE']})).project.id
+  const b64=t=>Buffer.from(t).toString('base64')
+  // The user shared only the redacted protocol, before the plan existed.
+  const red=await call('save_ctis',{action:'record_resource',request_id:randomUUID(),project:p,category:'source',name:'EX-3 protocol (redacted)',type:'Protocol',version:'3.0',
+    file_name:'D1_Protocol_2025-521792-31_EX3_redacted.txt',file_base64:b64('Protocol EX-3. Objectives: reduce LDL-C. Sponsor contact: [redacted].')})
+  assert.equal(red.stored,true)
+  const plan=await call('save_ctis',{action:'save_plan',request_id:randomUUID(),project:p,revision:0,steps:[{type:'draft'},{type:'checklist'}],
+    documents:[{id:'D01',name:'Protocol',part:'I',country:'EU',language:'en',code:'D1_protocol',filename:'EX3_D1_protocol_EU_en',supplied:true},
+      {id:'D02',name:'Investigator’s brochure',part:'I',country:'EU',language:'en',code:'E1_IB',filename:'EX3_E1_IB_EU_en',supplied:true}]}).catch(async e=>{throw e})
+  assert.match(plan.next_hint,/D01 \(Protocol\) ← source .* \(a redacted version\)/,'the plan save points at the stored redacted protocol')
+  assert.doesNotMatch(plan.next_hint,/D02 \(Investigator/,'nothing matches the IB')
+  let read=await run(owner,{op:'project.read',project:p,input:{}})
+  const d1=read.documents.find(d=>d.id==='D01')
+  assert.equal(d1.awaiting_file,true);assert.equal(d1.suggested_source.redacted,true)
+  // Supplied as the redacted version, the full version held by the sponsor: no longer waiting, no redaction needed.
+  const s=await call('save_ctis',{action:'supply_document',request_id:randomUUID(),project:p,document:'D01',held_outside:true,redacted_resource:d1.suggested_source.resource})
+  assert.equal(s.redacted.file,'D1_Protocol_2025-521792-31_EX3_redacted.txt')
+  read=await run(owner,{op:'project.read',project:p,input:{}})
+  const after=read.documents.find(d=>d.id==='D01')
+  assert.ok(!after.awaiting_file,'no longer waiting for its file');assert.ok(!after.suggested_source)
+  assert.equal(after.redaction.status,'done');assert.equal(after.redaction.supplied,true)
+  const file=await run(owner,{op:'redaction.file',project:p,input:{document:'D01'}})
+  assert.match(Buffer.from(file.content_base64,'base64').toString(),/\[redacted\]/)
+  // A full IB shared later is recognised by its type and supplied from the stored source.
+  const ib=await call('save_ctis',{action:'record_resource',request_id:randomUUID(),project:p,category:'source',name:'IB edition 7',type:'Investigator’s brochure',version:'7',
+    file_name:'IB_v7.txt',file_base64:b64('Investigator brochure edition 7.')})
+  assert.match(ib.next_hint,/D02 \(Investigator’s brochure\) ← source/)
+  await call('save_ctis',{action:'supply_document',request_id:randomUUID(),project:p,document:'D02',resource:ib.resource})
+  read=await run(owner,{op:'project.read',project:p,input:{}})
+  assert.ok(!read.documents.find(d=>d.id==='D02').awaiting_file)
+  // A redacted version for a document CTIS does not publish is refused.
+  const r=await invoke('save_ctis',{action:'supply_document',request_id:randomUUID(),project:p,document:'D02',redacted_resource:d1.suggested_source.resource},req=>run(owner,req,'Claude'))
+  assert.ok(r.isError);assert.match(r.content[0].text,/not published/)
+})

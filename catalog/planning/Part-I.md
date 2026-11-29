@@ -3,8 +3,8 @@ id: Part-I
 name: Part I planning checklist (all member states)
 part: I
 country: EU
-version: '1.0'
-effective: '2026-11-28'
+version: '1.1'
+effective: '2026-11-29'
 use_when: Part I documents of any CTIS application, and the national-language versions of Part I documents some member states require.
 reference: https://health.ec.europa.eu/medicinal-products/eudralex/eudralex-volume-10_en
 checked: '2026-11-28'
@@ -29,6 +29,14 @@ documents:
   languages: [en]
   provided_by: sponsor
   national_notes: 'CTIS title: D1_Protocol_<EU CT number> (D1_Master protocol_<EU CT number>_<protocol ID> for a master protocol). Published: needs a redacted version for publication. Greece also needs the protocol in Greek.'
+- code: D1_protocol
+  name: Protocol in Greek
+  variants: [GR]
+  required: conditional
+  condition: The plan includes Greece (Q&A v7.4 Annex II). Confirm with the sponsor whether Greece's current guidance still asks for the full protocol in Greek.
+  languages: [el]
+  provided_by: either
+  national_notes: 'Variant GR, country GR, language el. A full Greek translation of the English protocol version submitted (based_on the English protocol, stored as a source with its file). Published: needs a redacted version for publication.'
 - code: D1_protocol-synopsis
   name: Protocol synopsis
   required: always
@@ -147,10 +155,10 @@ documents:
   name: Labelling of the auxiliary medicinal product
   required: conditional
   condition: An auxiliary medicinal product that is not authorised, or whose labelling differs from its authorisation (CTR Annex VI).
-  provided_by: sponsor
+  provided_by: either
   national_notes: 'CTIS title: J2_Label AxMP_<PRODUCT>_<LANGUAGE>. National languages as for J1.'
 ---
-Part I documents usually exist long before the CTIS submission: the sponsor writes them. TrialAgents does not draft them. It lists them from the protocol or synopsis, checks that each one is ready to submit, and prepares the redacted version of the documents CTIS publishes.
+Most Part I documents exist long before the CTIS submission: the sponsor writes them (protocol, IB or SmPC, IMPD, GMP documents, scientific advice, PIP). TrialAgents lists them from the protocol or synopsis, checks that each one is ready to submit, and prepares the redacted version of the documents CTIS publishes. It drafts the ones with a content template, unless the sponsor supplies them: the cover letter (B1), the protocol synopsis (D1), the IMP and auxiliary product label texts (J1, J2), their national-language versions, the Greek protocol (a translation) and the Czech and Hungarian scientific summaries of the protocol.
 
 **Supplied documents.** Mark every document the sponsor provides as `supplied: true` in the plan. Its first step (Draft) records the sponsor's file ("Supplied"): the user uploads it in the workspace, gives it to the assistant, or confirms it is held outside TrialAgents CTIS. Its steps are normally Draft (Supplied) and Checklist; mark Source QC and Style not applicable. Supplied documents never block other documents.
 

@@ -1454,3 +1454,6 @@ main#app{min-height:0;margin-block:0;align-self:stretch;overflow-y:auto;overflow
 .ctis .docline .numcell,.docline.ctis .numcell{background:#f4f8f5}
 .ctis .docline:hover .numcell,.docline:hover.ctis .numcell{background:#eaf3ed}
 .ctis .numcell+.doccell,.numcell.ctis+.doccell{padding-left:10px!important}
+/* A stored source that looks like this document's file: one click uses it. */
+.ctis .docnote.suggest,.docnote.suggest.ctis{display:inline-block;margin-top:4px;border:1px dashed #9cc7b0;border-radius:5px;background:#f2f9f4;color:#14644e;font:500 .72rem/1.3 inherit;padding:2px 7px;cursor:pointer;text-align:left;max-width:100%;overflow-wrap:anywhere}
+.ctis .docnote.suggest:hover,.docnote.suggest.ctis:hover{background:#e3f2e8;border-style:solid}

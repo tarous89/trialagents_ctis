@@ -4,7 +4,7 @@ import {check,parse,inputs,splitDeliverable,stepTypes,stepNames,uuid} from './ru
 import {redactDocx,redactPdf,redactContent} from './redact.mjs'
 import {projectAccess,requireOwner,requireEdit,requireComment,teamActive} from './access.mjs'
 import {loadBoard,visibleBoard,effectiveResources} from './board.mjs'
-import {cell,documentStatuses,finalStatus,nextStep,canApprove,orderedDocuments,issueCount,referenceOf,inReferencePackage,applicableSteps,redactionStatus,deviationStatus,awaitingFile,needsRedaction,ACTION_REQUIRED,APPROVED} from './status.mjs'
+import {cell,documentStatuses,finalStatus,nextStep,canApprove,orderedDocuments,issueCount,referenceOf,inReferencePackage,applicableSteps,redactionStatus,deviationStatus,awaitingFile,needsRedaction,sourceMatches,isRedactedName,ACTION_REQUIRED,APPROVED} from './status.mjs'
 import {applyChanges} from './content.mjs'
 import {attachUpload,searchPassages,snippet,storeFile,readFile as readStoredFile,extractChunks,kindOf,MAX_FILE_BYTES} from './sources.mjs'
 import {currentCatalog,catalogFile,submissionNote} from './catalog.mjs'
@@ -57,6 +57,24 @@ function summarize(board){
     if(finalStatus(board,d.id,st).status===APPROVED)approved++
   }
   return {documents:board.documents.length,need_action:needAction,approved}
+}
+
+// Stored sources of the project that look like a supplied document's own file, or its sponsor-redacted version, for
+// documents still waiting for them. Shown in the plan and given to the assistant; a person or the assistant confirms.
+async function withSourceSuggestions(c,view,board){
+  if(!c.access.canSeeResources||!(c.access.owner||c.access.projectRole==='editor'))return view
+  const sources=await c.q(`SELECT r.id,r.name,r.type,r.version,f.name AS file_name FROM ctis.resource r JOIN ctis.project_resource pr ON pr.resource_id=r.id
+    LEFT JOIN ctis.file f ON f.id=r.file_id WHERE pr.project_id=$1 AND r.category='source' AND r.file_id IS NOT NULL ORDER BY r.created_at DESC`,[c.access.project.id])
+  if(!sources.length)return view
+  const used=new Set([...board.current.values()].map(v=>v.supplied?.resource).filter(Boolean))
+  for(const d of view.documents){
+    if(!d.supplied)continue
+    const fits=sources.filter(r=>!used.has(r.id)&&sourceMatches(d,r)).map(r=>({resource:r.id,name:r.name,file:r.file_name,version:r.version,redacted:isRedactedName(r.name)||isRedactedName(r.file_name)}))
+    const full=fits.find(f=>!f.redacted),red=fits.find(f=>f.redacted)
+    if(d.awaiting_file&&(full||red))d.suggested_source=full??red
+    if(red&&d.published&&!d.redaction?.supplied&&d.redaction?.status!=='done')d.suggested_redacted=red
+  }
+  return view
 }
 
 function planView(c,board,cat=null){
@@ -194,7 +212,8 @@ const ops={
     return {project:projectView(p)}
   }},
   'project.read':{project:true,input:empty,async run(c){
-    const view=planView(c,await loadBoard(c.q,c.access.project),await currentCatalog(c.q))
+    const board=await loadBoard(c.q,c.access.project)
+    const view=await withSourceSuggestions(c,planView(c,board,await currentCatalog(c.q)),board)
     // Sources and templates of the project, for the plan header and Project details (owner and whole-project shares).
     view.resources=c.access.canSeeResources?await c.q(`SELECT r.id,r.category,r.name,r.type,r.version,r.doc_date,r.file_mode FROM ctis.resource r
       JOIN ctis.project_resource pr ON pr.resource_id=r.id WHERE pr.project_id=$1 ORDER BY r.category,r.name`,[c.access.project.id]):null
@@ -309,7 +328,8 @@ const ops={
       added:[...docIds].filter(x=>!was.has(x)),removed:[...was].filter(x=>!docIds.has(x))})
     const project=await one(q,'SELECT * FROM ctis.project WHERE id=$1',[pid])
     const cat=await currentCatalog(q)
-    return {...planView({...c,access:{...c.access,project}},await loadBoard(q,project),cat),language_check:languageCheck(cat,documents,project)}
+    const c2={...c,access:{...c.access,project}},board=await loadBoard(q,project)
+    return {...await withSourceSuggestions(c2,planView(c2,board,cat),board),language_check:languageCheck(cat,documents,project)}
   }},
 
   'step.context':{project:true,async run(c){
@@ -484,40 +504,61 @@ const ops={
     check(d.supplied,i.document+' is not marked as supplied in the plan. Save the plan with supplied: true for it first.',409)
     const first=applicableSteps(board,d.id)[0];check(first,i.document+' has no step that applies',409)
     requireEdit(c.access,d.id,first.id)
-    const owner=c.access.project.owner_id
-    let fileId=null,chunks=[],name='',kind=null,resource=null
-    if(i.file){
-      const buffer=Buffer.from(i.file.content_base64,'base64');kind=kindOf(i.file.name,i.file.mime);name=i.file.name
+    const owner=c.access.project.owner_id,key=cell(d.id,first.id)
+    const wantsRedacted=!!(i.redacted_resource||i.redacted_file),givesFull=!!(i.resource||i.file||i.held_outside)
+    if(wantsRedacted)check(needsRedaction(d),d.id+' is not published in CTIS, so it needs no redacted version.',409)
+    if(!givesFull)check(board.current.get(key)?.supplied,'Give '+d.id+'\'s full file too (file or resource), or held_outside: true if the sponsor keeps the full version outside TrialAgents CTIS. The redacted version is recorded with it.',409)
+    // A stored source of this project: its file, kind and text.
+    async function fromResource(id){
+      const ok=await one(q,`SELECT 1 FROM ctis.project_resource WHERE project_id=$1 AND resource_id=$2 UNION SELECT 1 FROM ctis.document_resource_override WHERE project_id=$1 AND resource_id=$2 AND op='add'`,[pid,id])
+      check(ok,'That source is not used in this project',404)
+      const r=await one(q,'SELECT r.name,r.file_id,f.name AS file_name,f.mime FROM ctis.resource r LEFT JOIN ctis.file f ON f.id=r.file_id WHERE r.id=$1',[id])
+      check(r.file_id,'That source has no stored file. Ask the user to upload it in the workspace.',409)
+      return {fileId:r.file_id,name:r.file_name,kind:kindOf(r.file_name,r.mime)}
+    }
+    async function fromUpload(file){
+      const buffer=Buffer.from(file.content_base64,'base64'),kind=kindOf(file.name,file.mime)
       check(kind,'Upload a PDF, Word (.docx) or text file')
       check(buffer.length<=MAX_FILE_BYTES,'Files can be up to 25 MB',413)
-      try{chunks=await extractChunks(buffer,kind)}catch{check(false,'The file could not be read. Check that it is not password protected or damaged.')}
-      fileId=await storeFile(q,{ownerId:owner,name,mime:mimeOfKind[kind],buffer})
-    }else if(i.resource){
-      const ok=await one(q,`SELECT 1 FROM ctis.project_resource WHERE project_id=$1 AND resource_id=$2 UNION SELECT 1 FROM ctis.document_resource_override WHERE project_id=$1 AND resource_id=$2 AND op='add'`,[pid,i.resource])
-      check(ok,'That source is not used in this project',404)
-      const r=await one(q,'SELECT r.name,r.file_id,f.name AS file_name,f.mime FROM ctis.resource r LEFT JOIN ctis.file f ON f.id=r.file_id WHERE r.id=$1',[i.resource])
-      check(r.file_id,'That source has no stored file. Ask the user to upload it in the workspace.',409)
-      fileId=r.file_id;name=r.file_name;kind=kindOf(r.file_name,r.mime);resource=i.resource
-      chunks=await q('SELECT locator,text FROM ctis.resource_text WHERE resource_id=$1 ORDER BY chunk',[i.resource])
+      let chunks=[];try{chunks=await extractChunks(buffer,kind)}catch{check(false,'The file could not be read. Check that it is not password protected or damaged.')}
+      return {fileId:await storeFile(q,{ownerId:owner,name:file.name,mime:mimeOfKind[kind],buffer}),name:file.name,kind,chunks}
     }
-    const when=new Date().toISOString().slice(0,10)
-    const content=i.held_outside
-      ?{title:d.name,sections:[{id:'S01',heading:'Held outside TrialAgents CTIS',blocks:[{type:'note',tone:'info',
-        text:'The final file is held by the sponsor outside TrialAgents CTIS'+(i.sponsor_version?' (version '+i.sponsor_version+')':'')+'. Confirmed as ready by '+person(c.user)+' ('+c.source+') on '+when+'.'}]}]}
-      :suppliedContent(d.name,chunks)
-    if(!content.sections.length)content.sections.push({id:'S01',heading:'',blocks:[{type:'note',tone:'warning',text:'No text was found in '+name+' (it may be a scan). The file is stored, but its text cannot be checked or redacted.'}]})
-    const supplied={name:i.held_outside?'':name,kind:kind??null,held_outside:i.held_outside,sponsor_version:i.sponsor_version,...(resource?{resource}:{})}
-    const key=cell(d.id,first.id),n=(board.current.get(key)?.n||0)+1
-    await q(`INSERT INTO ctis.version(project_id,document_id,step_id,n,content,claims,file_id,basis,resources,catalog,note,actor,actor_name,source,supplied)
-      VALUES($1,$2,$3,$4,$5,'[]',$6,NULL,$7,'[]',$8,$9,$10,$11,$12)`,
-      [pid,d.id,first.id,n,json(content),fileId,json(await effectiveResources(q,pid,d.id)),i.note||(i.held_outside?'Held outside TrialAgents CTIS':'Supplied: '+name),c.user.id,person(c.user),c.source,json(supplied)])
-    // A new file supersedes the findings on the previous one.
-    await q("UPDATE ctis.thread SET status='resolved',resolved_by='system',resolved_at=now() WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND kind='finding' AND status='open'",[pid,d.id,first.id])
+    let n=board.current.get(key)?.n||0,supplied=board.current.get(key)?.supplied??null,chunks=[],name='',kind=null
+    if(givesFull){
+      let fileId=null,resource=null
+      if(i.file){const u=await fromUpload(i.file);fileId=u.fileId;name=u.name;kind=u.kind;chunks=u.chunks}
+      else if(i.resource){const r=await fromResource(i.resource);fileId=r.fileId;name=r.name;kind=r.kind;resource=i.resource
+        chunks=await q('SELECT locator,text FROM ctis.resource_text WHERE resource_id=$1 ORDER BY chunk',[i.resource])}
+      const when=new Date().toISOString().slice(0,10)
+      const content=i.held_outside
+        ?{title:d.name,sections:[{id:'S01',heading:'Held outside TrialAgents CTIS',blocks:[{type:'note',tone:'info',
+          text:'The final file is held by the sponsor outside TrialAgents CTIS'+(i.sponsor_version?' (version '+i.sponsor_version+')':'')+'. Confirmed as ready by '+person(c.user)+' ('+c.source+') on '+when+'.'}]}]}
+        :suppliedContent(d.name,chunks)
+      if(!content.sections.length)content.sections.push({id:'S01',heading:'',blocks:[{type:'note',tone:'warning',text:'No text was found in '+name+' (it may be a scan). The file is stored, but its text cannot be checked or redacted.'}]})
+      supplied={name:i.held_outside?'':name,kind:kind??null,held_outside:i.held_outside,sponsor_version:i.sponsor_version,...(resource?{resource}:{})}
+      n=n+1
+      await q(`INSERT INTO ctis.version(project_id,document_id,step_id,n,content,claims,file_id,basis,resources,catalog,note,actor,actor_name,source,supplied)
+        VALUES($1,$2,$3,$4,$5,'[]',$6,NULL,$7,'[]',$8,$9,$10,$11,$12)`,
+        [pid,d.id,first.id,n,json(content),fileId,json(await effectiveResources(q,pid,d.id)),i.note||(i.held_outside?'Held outside TrialAgents CTIS':'Supplied: '+name),c.user.id,person(c.user),c.source,json(supplied)])
+      // A new file supersedes the findings on the previous one.
+      await q("UPDATE ctis.thread SET status='resolved',resolved_by='system',resolved_at=now() WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND kind='finding' AND status='open'",[pid,d.id,first.id])
+      await audit(c,'document.supplied',d.id+'-'+first.id,{n,file:name||null,held_outside:i.held_outside,resource})
+    }
+    // The sponsor's own redacted version: recorded as this document's redacted version for the supplied file n.
+    let redacted=null
+    if(wantsRedacted){
+      const r=i.redacted_file?await fromUpload(i.redacted_file):await fromResource(i.redacted_resource)
+      const rn=(await one(q,'SELECT coalesce(max(n),0)+1 AS n FROM ctis.redaction WHERE project_id=$1 AND document_id=$2',[pid,d.id])).n
+      await q(`INSERT INTO ctis.redaction(project_id,document_id,n,step_id,version_n,file_id,content,method,terms,pages,warnings,note,actor,actor_name,source)
+        VALUES($1,$2,$3,$4,$5,$6,NULL,'supplied','[]','[]','[]',$7,$8,$9,$10)`,
+        [pid,d.id,rn,first.id,n,r.fileId,'Redacted version supplied: '+r.name,c.user.id,person(c.user),c.source])
+      await audit(c,'document.redaction_supplied',d.id,{n:rn,for_version:n,file:r.name,resource:i.redacted_resource??null})
+      redacted={n:rn,file:r.name}
+    }
     await touch(c)
-    await audit(c,'document.supplied',d.id+'-'+first.id,{n,file:name||null,held_outside:i.held_outside,resource})
     const after=await loadBoard(q,c.access.project)
-    return {deliverable:d.id+'-'+first.id,n,supplied,passages:chunks.length,
-      note:kind==='pdf'&&!chunks.length&&!i.held_outside?'No text was found: the PDF may be a scan. It is stored, but cannot be checked or redacted; ask for the Word version.':null,
+    return {deliverable:d.id+'-'+first.id,n,supplied,...(redacted?{redacted}:{}),passages:chunks.length,
+      note:givesFull&&kind==='pdf'&&!chunks.length&&!i.held_outside?'No text was found: the PDF may be a scan. It is stored, but cannot be checked or redacted; ask for the Word version.':null,
       next:c.access.owner||c.access.projectRole==='editor'?nextStep(after):null}
   }},
 
