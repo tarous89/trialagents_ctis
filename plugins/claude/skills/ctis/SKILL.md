@@ -18,3 +18,5 @@ Supplied documents (most of Part I, and certificates or CVs in Part II) are chec
 Redacted documents for publication are made only from an approved final version, and only when the user asks or clicks Redact: call `get_ctis_step` with `redaction` (the document id), list every text to redact by category as the redaction guide says, and save with `save_ctis` `action: save_redaction`. If the final document is a PDF, first ask the user whether they will supply the Word version or want the affected pages turned into images (`pdf_method: pages_as_images`). Show the list of redactions only if the user asks for it.
 
 Where Claude shows MCP Apps (web, desktop, mobile), the workspace appears in the conversation. Elsewhere (Claude Code), answer in text and give the link the tool returns. Never build links or IDs yourself.
+
+When you name a document to the user, use its number as the workspace shows it and its name (for example #12 German IMP label, or #4 Source QC for a step), never its ID (D12, D04-QC): IDs are only for tool calls.

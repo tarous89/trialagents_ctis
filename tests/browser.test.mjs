@@ -76,7 +76,9 @@ test('Edit steps adds a column; Download all holds the approved final document',
   await page.click('[data-edit-steps]');await page.selectOption('#addstep','team');await page.click('[data-step-add]');await page.click('[data-steps-save]')
   await page.waitForFunction(()=>/team review/i.test(document.querySelector('#matrix thead').innerText))
   const heads=await page.locator('#matrix thead th').allInnerTexts()
-  assert.deepEqual(heads.slice(2,7).map(h=>h.trim().toLowerCase()),['draft','source qc','checklist','team review','style'],'a new step goes before Style')
+  assert.deepEqual(heads.slice(0,3).map(h=>h.trim().toLowerCase()),['#','document','language'],'the number column comes first')
+  assert.deepEqual(heads.slice(3,8).map(h=>h.trim().toLowerCase()),['draft','source qc','checklist','team review','style'],'a new step goes before Style')
+  assert.match(await page.locator('#matrix .docline .numcell >> nth=0').innerText(),/^#\d+$/,'documents are numbered #1, #2, …')
   // The approval belonged to the old last step of the protocol; its new last step must be run and approved again.
   assert.match(await page.locator('#matrix .docline >> nth=0').innerText(),/Waiting/)
   assert.match(await page.locator('#matrix .docline >> nth=0').innerText(),/Redaction of the final document needed/,'its redacted version waits for the new approval')

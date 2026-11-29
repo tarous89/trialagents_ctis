@@ -5,16 +5,20 @@ import {App} from '@modelcontextprotocol/ext-apps'
 import {nav} from './nav.js'
 
 export const appOrigin='https://ctis.trialagents.com'
-const app=new App({name:'TrialAgents CTIS',version:'0.1.0'},{tools:{},availableDisplayModes:['inline','fullscreen']},{autoResize:false})
-let target=null
-// As Intel's workspace: once connected, ask Claude to show the workspace in its panel next to the chat
-// (fullscreen display mode). Asked once; if Claude declines, the view stays inline at a fixed height.
-let displayRequested=false
+// As Intel's workspace: the view offers only the panel next to the chat (fullscreen), so Claude opens it there.
+const app=new App({name:'TrialAgents CTIS',version:'0.2.0'},{tools:{},availableDisplayModes:['fullscreen']},{autoResize:false})
+let target=null,mounted=false,gotTarget
+// Where to start: the tool result that opened this view. It arrives just after the handshake; wait for it briefly so
+// the first screen is the plan it points to, never the project list in between.
+const firstTarget=new Promise(r=>{gotTarget=r;setTimeout(()=>r(null),2500)})
+// As Intel's workspace: once the content is on screen, ask Claude (once) for the panel next to the chat. If Claude
+// declines, the view stays inline at a fixed height.
+let displayRequested=false,displayPending=false
 async function showNextToChat(ctx){
   if(ctx?.displayMode==='fullscreen'){displayRequested=true;return}
-  if(displayRequested||!ctx?.availableDisplayModes?.includes('fullscreen'))return
-  displayRequested=true
-  try{await app.requestDisplayMode({mode:'fullscreen'})}catch{/* stays inline */}
+  if(!mounted||displayRequested||displayPending||!ctx?.availableDisplayModes?.includes('fullscreen'))return
+  displayRequested=true;displayPending=true
+  try{await app.requestDisplayMode({mode:'fullscreen'})}catch{/* stays inline */}finally{displayPending=false}
 }
 function fit(ctx){
   const d=ctx?.containerDimensions
@@ -26,7 +30,9 @@ window.ctisHost={
   name:'Claude',
   ready,
   // The tool result that opened this view says where to start.
-  initial:()=>target,
+  initial:async()=>{await firstTarget;return target},
+  // Called by main.js once the first screen is rendered.
+  mounted(){mounted=true;void showNextToChat(app.getHostContext())},
   async request(request){
     await ready
     const r=await app.callServerTool({name:'ctis_workspace_request',arguments:{request}})
@@ -50,8 +56,11 @@ app.ontoolresult=result=>{
   // open_ctis returns the view itself; every save_ctis result says where to open in "open".
   const r=result.structuredContent?.result,next=r?.open??(r?.view?r:null)
   if(!next?.view)return
+  const first=!target
   target={view:next.view,project:next.project??null,deliverable:next.deliverable??null}
-  if(nav.state)void nav.go(target.view,{project:target.project,deliverable:target.deliverable})
+  gotTarget(target)
+  // The first result is picked up by main.js's start; later ones (a save shown in the same view) navigate.
+  if(!first&&nav.state)void nav.go(target.view,{project:target.project,deliverable:target.deliverable})
 }
 app.onhostcontextchanged=ctx=>{fit(ctx);void showNextToChat(ctx)}
 app.onteardown=async()=>({})

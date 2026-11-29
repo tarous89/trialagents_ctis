@@ -14,7 +14,7 @@ documents:
   name: Cover letter
   required: always
   languages: [en]
-  provided_by: sponsor
+  provided_by: either
   national_notes: 'CTIS title: B1_Cover letter_<EU CT number> (B1_Cover letter_SM_<EU CT number> for a substantial modification). Uploaded in the Form section. Not published. Some member states also need it in their language (see the national-language row).'
 - code: B1_cover-letter
   name: Cover letter in a national language
@@ -33,7 +33,7 @@ documents:
   name: Protocol synopsis
   required: always
   languages: [en]
-  provided_by: sponsor
+  provided_by: either
   national_notes: 'CTIS title: D1_Protocol synopsis_<EU CT number>. Published: needs a redacted version for publication. Must match the protocol version submitted.'
 - code: D1_protocol-synopsis
   name: Protocol synopsis in a national language
@@ -134,7 +134,7 @@ documents:
   name: Labelling of the investigational medicinal product
   required: always
   languages: [en]
-  provided_by: sponsor
+  provided_by: either
   national_notes: 'CTIS title: J1_Label IMP_<PRODUCT>_<LANGUAGE>. Content of the labelling per CTR Annex VI. Not published. National-language versions: see the next row.'
 - code: J1_label-IMP
   name: Labelling of the investigational medicinal product in a national language

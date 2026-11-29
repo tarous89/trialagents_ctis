@@ -1,6 +1,6 @@
 // The deliverable dialog: the document, its review threads, versions, sources, and the workflow actions.
 import {call,write,downloadUrl} from './api.js'
-import {E,$,icon,host,statusLabel,statusClass,categories,tone,languageName,fmtDate,fmtTime,initials,inline,plural,toast,modal,closeModal,drawer,closeDrawer,field,options,assistantOnly,formData,askAssistant} from './ui.js'
+import {E,$,icon,host,statusLabel,statusClass,categories,tone,languageName,fmtDate,fmtTime,initials,inline,plural,toast,modal,closeModal,drawer,closeDrawer,field,options,assistantOnly,formData,askAssistant,docNo,deliverableLabel} from './ui.js'
 
 let ctx=null // {project, code, data, n, history, compose, quote, section, onChange}
 
@@ -35,20 +35,20 @@ const supplyStep=()=>!!(ctx.data.document.supplied&&ctx.data.first_step)
 function paper(){
   const {data}=ctx,v=data.version,doc=data.document
   if(!v&&supplyStep()){
-    return '<article class="paper stepbrief"><div class="paperKicker"><span class="frag">'+E(doc.code||doc.id)+'</span><span>'+E(languageName(doc.language))+'</span></div><h2>'+E(doc.name)+'</h2>'
+    return '<article class="paper stepbrief"><div class="paperKicker"><span class="frag">'+E(docNo(doc.id))+' · '+E(doc.code||doc.id)+'</span><span>'+E(languageName(doc.language))+'</span></div><h2>'+E(doc.name)+'</h2>'
       +'<p>Provided by the sponsor. TrialAgents CTIS checks it and prepares its redacted version when needed; it does not draft it.</p>'
       +'<p>Give the final file to '+E(window.ctisHost?.name??'Claude or ChatGPT')+' in the chat, or add it under Sources and ask the assistant to use it. If the file stays outside TrialAgents CTIS, tell the assistant it is ready.</p></article>'
   }
   if(!v){
     const s=data.status
-    return '<article class="paper stepbrief"><div class="paperKicker"><span class="frag">'+E(doc.code||doc.id)+'</span><span>'+E(languageName(doc.language))+'</span></div><h2>'+E(doc.name)+'</h2>'
+    return '<article class="paper stepbrief"><div class="paperKicker"><span class="frag">'+E(docNo(doc.id))+' · '+E(doc.code||doc.id)+'</span><span>'+E(languageName(doc.language))+'</span></div><h2>'+E(doc.name)+'</h2>'
       +'<p>This step has not run yet.</p>'+(s.blockedBy?'<p>It waits for <button type="button" class="link" data-goto="'+doc.id+'-'+s.blockedBy+'">'+doc.id+'-'+s.blockedBy+'</button>, which needs action.</p>':'<p>The assistant runs it when the plan reaches it, or when you ask in Claude or ChatGPT.</p>')+'</article>'
   }
   const open=data.threads.filter(t=>t.status==='open')
   const markers=id=>open.filter(t=>t.anchor?.section===id).map(t=>'<button type="button" class="marker" style="'+tone(t.category)+'" data-focus-thread="'+t.number+'" aria-label="Open thread '+t.number+'">#'+t.number+'</button>').join('')
   const claims=id=>v.claims.filter(c=>c.section===id).length
   const sup=v.supplied
-  return '<article class="paper" aria-label="Full document"><div class="paperKicker"><span class="frag">'+E(doc.code||doc.id)+'</span> <span>'+E(languageName(doc.language))+' · v'+v.n+(ctx.n&&ctx.n!==data.versions.at(-1)?.n?' (earlier version)':'')+'</span></div>'
+  return '<article class="paper" aria-label="Full document"><div class="paperKicker"><span class="frag">'+E(docNo(doc.id))+' · '+E(doc.code||doc.id)+'</span> <span>'+E(languageName(doc.language))+' · v'+v.n+(ctx.n&&ctx.n!==data.versions.at(-1)?.n?' (earlier version)':'')+'</span></div>'
     +(sup?'<div class="noteBox info">'+(sup.held_outside?'Held outside TrialAgents CTIS':'Supplied file: '+E(sup.name))+(sup.sponsor_version?' · version '+E(sup.sponsor_version):'')+(sup.held_outside?'':'. The text below is read from the file, for checking.')+'</div>':'')
     +'<h2>'+inline(v.content.title||doc.name)+'</h2>'
     +v.content.sections.map(s=>'<section class="para'+(ctx.section===s.id?' activePara':'')+'" data-section="'+E(s.id)+'" tabindex="0">'+(s.heading?'<h3>'+inline(s.heading)+'</h3>':'')
@@ -81,7 +81,7 @@ function sidebar(){
   return '<div class="railTop"><h3>Review</h3>'+(canComment&&data.version?'<button type="button" class="actionIcon" data-new-thread aria-label="Comment on the entire deliverable" data-tip="Comment on the entire deliverable">'+icon('message')+'</button>':'')+'</div>'
     +'<div id="source-slot">'+evidence()+'</div>'
     +(data.status.sourceChanged?'<div class="notice">'+icon('redo')+' The input of this step changed after it ran. Ask the assistant to run it again.</div>':'')
-    +past.map(p=>'<div class="notice">Moved on past '+E(p.deliverable)+(p.open.length?': '+p.open.map(o=>'#'+o.number+' '+E(categories[o.category].label.toLowerCase())).join(', '):'')+' (asked in the chat).</div>').join('')
+    +past.map(p=>'<div class="notice">Moved on past '+E(deliverableLabel(p.deliverable))+(p.open.length?': '+p.open.map(o=>'#'+o.number+' '+E(categories[o.category].label.toLowerCase())).join(', '):'')+' (asked in the chat).</div>').join('')
     +'<div class="railTitle"><h4>Threads <span>'+data.threads.filter(t=>t.status==='open').length+'</span></h4></div>'
     +(ctx.compose&&!ctx.compose.reply?composer('New comment'):'')
     +(threads.map(card).join('')||'<p class="nothreads">'+(data.version?'Highlight text to comment on it.':'Comments open once the step has run.')+'</p>')

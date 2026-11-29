@@ -12,6 +12,9 @@ export const memberStates={AT:'Austria',BE:'Belgium',BG:'Bulgaria',HR:'Croatia',
 export const countryName=c=>c==='EU'?'Shared':memberStates[c]??c
 export const languages={bg:'Bulgarian',cs:'Czech',da:'Danish',de:'German',el:'Greek',en:'English',es:'Spanish',et:'Estonian',fi:'Finnish',fr:'French',ga:'Irish',hr:'Croatian',hu:'Hungarian',is:'Icelandic',it:'Italian',lt:'Lithuanian',lv:'Latvian',mt:'Maltese',nl:'Dutch',no:'Norwegian',pl:'Polish',pt:'Portuguese',ro:'Romanian',sk:'Slovak',sl:'Slovenian',sv:'Swedish'}
 export const languageName=l=>languages[l]??l
+// Documents are shown by number (#1, #2, …); their IDs (D01, D02, …) stay for links and the assistant.
+export const docNo=id=>{const m=/^D0*(\d+)$/.exec(String(id??''));return m?'#'+m[1]:String(id??'')}
+export const deliverableLabel=code=>String(code??'').replace(/^D0*(\d+)-([A-Z0-9]+)$/,'#$1 · $2')
 export const ctry=c=>'<span class="ctry" title="'+E(countryName(c))+'">'+E(c)+'</span>'
 export const fmtDate=d=>{if(!d)return '—';const x=new Date(d);return isNaN(x)?E(d):x.toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})}
 export const fmtTime=d=>{if(!d)return '—';const x=new Date(d);return isNaN(x)?E(d):x.toLocaleString('en-GB',{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'})}

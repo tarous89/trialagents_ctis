@@ -18,7 +18,7 @@
 .ctis .paper .tlStep{flex:1;min-width:90px;background:#dcedfc;border-radius:6px;padding:8px;text-align:center}
 .ctis .paper .tlStep strong{display:block;color:#034b8a}
 .ctis .paper .tlStep small{display:block;color:#3d4d60}
-.ctis .paper .tlArrow{align-self:center;color:#034b8a;font-weight:700}
+.ctis .paper .tlArrow{align-self:center;color:#034b8a;font-weight:600}
 .ctis .paper .pagebreak{border:0;border-top:1px dashed #c9d3dd;margin:16px 0}
 .ctis .para{cursor:pointer}
 .ctis .claimtag{display:inline-flex;align-items:center;gap:3px;font-size:.75rem;color:#536478;margin-left:6px}

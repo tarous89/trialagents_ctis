@@ -1,7 +1,7 @@
 // TrialAgents CTIS browser app: navigation, Projects and the document plan.
 import {call,write,exportUrl,redactedUrl,deviationUrl} from './api.js'
 import {E,$,all,icon,railIcon,host,ctry,countryName,languageName,fmtDate,plural,statusLabel,statusClass,finalLabel,categories,tone,
-  toast,modal,closeModal,drawer,closeDrawer,field,options,formData,memberStates,assistantOnly,initials,askAssistant} from './ui.js'
+  toast,modal,closeModal,drawer,closeDrawer,field,options,formData,memberStates,assistantOnly,initials,askAssistant,docNo,deliverableLabel} from './ui.js'
 import {marks,pencil,dupIcon} from './icons.js'
 import {openDeliverable} from './reader.js'
 import {registryPage,registryEvents,registrySubmit} from './registry.js'
@@ -38,18 +38,26 @@ function shell(){
     +(a?'<button type="button" class="rail-account" data-tab="settings" title="Your profile and sign-in"><span class="avatar-rail">'+E(initials(a.name))+'</span><span><strong>'+E(a.name)+'</strong><small>'+E(a.email)+'</small></span></button>':'')
 }
 
+// Only the latest render writes the page: a slower earlier one (for example the project list while a save's result
+// opens the plan) must not replace it when it finishes.
+let renderSeq=0
 export async function render(){
+  const seq=++renderSeq,current=()=>seq===renderSeq
   shell()
   const page=$('#page')
   try{
     // The plan lives in its own .ctis container, outside the .pl page styles (as in the prototype).
-    if(state.view==='plan')page.innerHTML='<div id="planpage" class="ctis">'+await planPage()+'</div>'
-    else if(state.view==='sources'||state.view==='templates')page.innerHTML=await registryPage(state.view==='sources'?'source':'template',state)
-    else if(state.view==='settings'){page.innerHTML=await settingsPage(state);mountAccountFrame()}
-    else page.innerHTML=await projectsPage()
+    const view=state.view
+    const html=view==='plan'?'<div id="planpage" class="ctis">'+await planPage()+'</div>'
+      :view==='sources'||view==='templates'?await registryPage(view==='sources'?'source':'template',state)
+      :view==='settings'?await settingsPage(state):await projectsPage()
+    if(!current())return
+    page.innerHTML=html
+    if(view==='settings')mountAccountFrame()
     page.className=state.view==='plan'?'':'pl'
     if(state.view==='plan'&&state.deliverable)openDeliverable(state.project,state.deliverable,{onChange:()=>render(),onClose:()=>go('plan',{project:state.project,replace:true})})
   }catch(e){
+    if(!current())return
     page.innerHTML='<section class="panel empty-panel"><h2>'+(e.status===404?'Not found':e.status===401?'Sign in':'Something went wrong')+'</h2><p>'+E(e.message)+'</p><p><button type="button" class="link" data-tab="projects">Back to projects</button></p></section>'
   }
 }
@@ -173,7 +181,7 @@ async function planPage(){
     return '<td class="lastcol redcol">'+note+inner.replace('<span class="muted">—</span>',dev?'':'<span class="muted">—</span>')+dev+'</td>'
   }
   const groups=[];for(const d of docs){const k=d.part==='I'?'I':'II|'+d.country;let g=groups.find(x=>x.k===k);if(!g)groups.push(g={k,part:d.part,country:d.country,docs:[]});g.docs.push(d)}
-  const total=plan.documents.length,cols=steps.length+4
+  const total=plan.documents.length,cols=steps.length+5
   // Planning choices and populations (saved with the plan by the assistant).
   const pl=plan.project.planning??{},pops=pl.populations??[],popLabel=id=>pops.find(p=>p.id===id)?.label??id
   const part1={in_plan:'in this plan',completed_outside:'completed outside TrialAgents',later:'left for later'}[pl.part1_scope]
@@ -181,21 +189,21 @@ async function planPage(){
     pl.reference_package?'Reference package: '+E(countryName(pl.reference_package.country))+' · '+E(languageName(pl.reference_package.language)):'',
     pl.format_choice?(pl.format_choice==='sponsor_format'?'Sponsor format kept':'Country format'):''].filter(Boolean)
   const docNotes=d=>[d.supplied?'<small class="docnote" title="Provided by the sponsor; checked, not drafted">Provided by sponsor</small>':'',d.population?'<small class="docnote" title="Population">'+E(popLabel(d.population))+'</small>':'',
-    d.reference?'<small class="docnote'+(d.reference.approved?'':' warn')+'" title="'+(d.reference.approved?'Drafted from the approved version of '+E(d.reference.document):E(d.reference.document)+' is not approved yet')+'">Adapted from '+E(d.reference.document)+(d.reference.approved?'':' · not approved yet')+'</small>':''].join('')
+    d.reference?'<small class="docnote'+(d.reference.approved?'':' warn')+'" title="'+(d.reference.approved?'Drafted from the approved version of '+E(docNo(d.reference.document)):E(docNo(d.reference.document))+' is not approved yet')+'">Adapted from '+E(docNo(d.reference.document))+(d.reference.approved?'':' · not approved yet')+'</small>':''].join('')
   const body=groups.map(g=>'<tbody><tr class="subrow"><th scope="rowgroup" class="grouptitle" colspan="'+(cols-2)+'"><span class="groupline"><span class="flag '+(g.part==='I'?'EU':g.country)+'">'+(g.part==='I'?'EU':'')+'</span>'+(g.part==='I'?'Part I':'Part II · '+E(countryName(g.country)))+(g.docs.some(d=>d.reference_package)?' · <span class="refpkg" title="Completed and approved first; the other packages are adapted from it">Reference package</span>':'')+'<span class="groupcount">/ '+g.docs.length+'</span></span></th><td class="lastcol finalcol"></td><td class="lastcol redcol"></td></tr>'
-    +g.docs.map(d=>'<tr class="docline"><td class="doccell"><span class="docname plain" title="'+E(d.code+(d.variant?' · '+d.variant:''))+'">'+E(d.name)+'</span>'+docNotes(d)+'</td><td><span class="outlang">'+E(languageName(d.language))+'</span><span class="variant">'+E(d.variant)+'</span></td>'+d.cells.map(c=>cell(d,c)).join('')+final(d)+redacted(d)+'</tr>').join('')+'</tbody>').join('')
+    +g.docs.map(d=>'<tr class="docline"><td class="numcell">'+E(docNo(d.id))+'</td><td class="doccell"><span class="docname plain" title="'+E(d.code+(d.variant?' · '+d.variant:''))+'">'+E(d.name)+'</span>'+docNotes(d)+'</td><td><span class="outlang">'+E(languageName(d.language))+'</span><span class="variant">'+E(d.variant)+'</span></td>'+d.cells.map(c=>cell(d,c)).join('')+final(d)+redacted(d)+'</tr>').join('')+'</tbody>').join('')
   const countries=[...new Set(plan.documents.map(d=>d.country))],langs=[...new Set(plan.documents.map(d=>d.language))]
   return head+'<section class="sheet"><div class="sheethead"><div><h2>Document plan</h2><p id="tally">'+(empty?'No documents yet':plural(total,'document')+' · '+plural(steps.length,'step'))+(plan.summary.need_action?' · '+plan.summary.need_action+' need action':'')+'</p>'+(planInfo.length?'<p class="planinfo">'+planInfo.join(' · ')+'</p>':'')+'</div><div class="tools">'
     +(owner&&!empty?'<button class="btn" data-edit-steps title="Choose which steps run for every document">'+icon('sliders')+'Edit steps</button>':'')
-    +(host!=='browser'&&plan.next?.deliverable?'<button class="btn" data-continue-plan title="Ask '+E(window.ctisHost?.name??'the assistant')+' to run the plan from '+E(plan.next.deliverable)+'">'+icon('play')+'Continue ('+E(plan.next.deliverable)+')</button>':'')
+    +(host!=='browser'&&plan.next?.deliverable?'<button class="btn" data-continue-plan title="Ask '+E(window.ctisHost?.name??'the assistant')+' to run the plan from '+E(deliverableLabel(plan.next.deliverable))+'">'+icon('play')+'Continue ('+E(deliverableLabel(plan.next.deliverable))+')</button>':'')
     +(empty?'':'<a class="btn primary" href="'+exportUrl(p.id)+'" title="Download every approved final document as one ZIP file">'+icon('download')+'Download all</a>')+'</div></div>'
     +(empty?'':'<div class="filterbar"><div class="filters"><span class="ficon">'+icon('filter')+'</span><select data-filter="part" aria-label="Filter by submission part">'+options([['','All parts'],['I','Part I'],['II','Part II']],f.part)+'</select>'
     +'<select data-filter="country" aria-label="Filter by country">'+options([['','All countries'],...countries.map(c=>[c,countryName(c)])],f.country)+'</select>'
     +'<select data-filter="language" aria-label="Filter by language">'+options([['','All languages'],...langs.map(l=>[l,languageName(l)])],f.language)+'</select>'
     +'<select data-filter="action" aria-label="Filter by action needed">'+options([['','All documents'],['yes','Action needed']],f.action)+'</select>'
     +(f.part||f.country||f.language||f.action?'<button class="textbtn" data-clear-filters>Clear</button>':'')+'</div></div>')
-    +'<div class="scroll" tabindex="0" aria-label="Submission plan table"><table id="matrix" style="min-width:'+(240+119+steps.length*160+440)+'px"><colgroup><col style="width:240px"><col style="width:119px">'+steps.map(()=>'<col style="width:160px">').join('')+'<col style="width:220px"><col style="width:220px"></colgroup>'
-    +'<thead><tr class="tablehead"><th scope="col">Document</th><th scope="col">Language</th>'+steps.map(s=>'<th scope="col"><span class="thlabel">'+E(s.name)+(s.paused?' <small>(paused)</small>':'')+'</span></th>').join('')+'<th scope="col" class="lastcol finalcol"><span class="lasttitle">'+icon('pin')+' Final document</span></th><th scope="col" class="lastcol redcol"><span class="lasttitle" title="What others must fill in or sign, and the redacted version for publication">Submission notes</span></th></tr></thead>'
+    +'<div class="scroll" tabindex="0" aria-label="Submission plan table"><table id="matrix" style="min-width:'+(52+240+119+steps.length*160+440)+'px"><colgroup><col style="width:52px"><col style="width:240px"><col style="width:119px">'+steps.map(()=>'<col style="width:160px">').join('')+'<col style="width:220px"><col style="width:220px"></colgroup>'
+    +'<thead><tr class="tablehead"><th scope="col" class="numcell" title="Document number">#</th><th scope="col">Document</th><th scope="col">Language</th>'+steps.map(s=>'<th scope="col"><span class="thlabel">'+E(s.name)+(s.paused?' <small>(paused)</small>':'')+'</span></th>').join('')+'<th scope="col" class="lastcol finalcol"><span class="lasttitle">'+icon('pin')+' Final document</span></th><th scope="col" class="lastcol redcol"><span class="lasttitle" title="What others must fill in or sign, and the redacted version for publication">Submission notes</span></th></tr></thead>'
     +(body||(empty?emptyPlanRow(p,cols):'<tbody><tr><td colspan="'+cols+'" class="empty">No documents match these filters. <button class="textbtn" data-clear-filters>Clear filters</button></td></tr></tbody>'))+'</table></div>'
     +(empty?'':'<footer class="sheetfoot"><span>'+docs.length+' of '+total+' documents</span><span>'+icon('pin')+' Final document pinned</span></footer>')+'</section>'
 }
@@ -308,7 +316,8 @@ function setSidebar(show){
   Object.assign(nav,{state,render,go})
   if(host!=='browser')setSidebar(false)
   if(host==='browser')readUrl()
-  else{try{await window.ctisHost.ready}catch{};const t=window.ctisHost.initial();if(t)Object.assign(state,{view:t.view,project:t.project,deliverable:t.deliverable})}
+  else{try{await window.ctisHost.ready}catch{};const t=await window.ctisHost.initial();if(t)Object.assign(state,{view:t.view,project:t.project,deliverable:t.deliverable})}
   try{state.account=await call('account.read')}catch(e){if(e.status===401){if(host==='browser'){location.replace('/auth?mode=login&ctis=1');return}$('#page').innerHTML='<section class="panel empty-panel"><h2>Sign in to TrialAgents CTIS</h2><p><a class="primary btn" href="'+(host==='browser'?'':'https://ctis.trialagents.com')+'/auth?mode=login&ctis=1">Sign in</a></p></section>';return}}
-  render()
+  await render()
+  window.ctisHost?.mounted?.()
 })()
