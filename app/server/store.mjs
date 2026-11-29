@@ -390,6 +390,8 @@ const ops={
       ;({content,touched}=applyChanges(old.content,i.changes))
       claims=[...old.claims.filter(x=>!touched.has(x.section)),...(i.claims??[])]
     }
+    // TrialAgents AI raises only what a person must act on (catalog/workflow/findings.md); comments are for people.
+    check(!i.findings.some(f=>f.category==='comment'),'Findings are only for what a person must act on: missing, conflict or decision. Fix everything else in the document and say what you corrected in note.')
     const ids=new Set(content.sections.map(s=>s.id))
     for(const x of [...claims,...i.findings])check(!x.section||ids.has(x.section),'Unknown section '+x.section)
     const n=curN+1

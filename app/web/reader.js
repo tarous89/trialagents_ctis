@@ -82,19 +82,10 @@ function sidebar(){
     +'<div id="source-slot">'+evidence()+'</div>'
     +(data.status.sourceChanged?'<div class="notice">'+icon('redo')+' The input of this step changed after it ran. Ask the assistant to run it again.</div>':'')
     +past.map(p=>'<div class="notice">Moved on past '+E(p.deliverable)+(p.open.length?': '+p.open.map(o=>'#'+o.number+' '+E(categories[o.category].label.toLowerCase())).join(', '):'')+' (asked in the chat).</div>').join('')
-    +checksCard(data.version)
     +'<div class="railTitle"><h4>Threads <span>'+data.threads.filter(t=>t.status==='open').length+'</span></h4></div>'
     +(ctx.compose&&!ctx.compose.reply?composer('New comment'):'')
     +(threads.map(card).join('')||'<p class="nothreads">'+(data.version?'Highlight text to comment on it.':'Comments open once the step has run.')+'</p>')
     +(data.threads.some(t=>t.status==='resolved')?'<button type="button" class="textbtn mt" data-history>'+(ctx.history?'Show open threads':'Show resolved threads')+'</button>':'')
-}
-// Checklist results of this version (Checklist and Source QC steps), apart from the document text.
-const checkLabel={passed:'Passed',fixed:'Fixed',finding:'Needs a person',not_applicable:'Not applicable'}
-function checksCard(v){
-  const list=v?.checks??[];if(!list.length)return ''
-  const count=k=>list.filter(c=>c.result===k).length
-  return '<details class="checkscard"><summary>'+icon('check')+' Checklist: '+[['passed','passed'],['fixed','fixed'],['finding','need a person'],['not_applicable','not applicable']].filter(([k])=>count(k)).map(([k,l])=>count(k)+' '+l).join(' · ')+'</summary><ul>'
-    +list.map(c=>'<li class="'+E(c.result)+'"><b>'+E(c.id)+'</b> '+E(checkLabel[c.result]??c.result)+(c.note?' · '+E(c.note):'')+'</li>').join('')+'</ul></details>'
 }
 const composer=label=>'<form class="railform" id="threadform"><label class="field" for="thread-text">'+E(label)+'</label>'+(ctx.compose?.quote?'<q class="selectedquote">'+E(ctx.compose.quote)+'</q>':'')
   +'<textarea id="thread-text" name="text" required maxlength="4000" rows="3"></textarea><div class="rowbtns"><button class="btn primary sm">'+(ctx.compose?.reply?'Reply':'Comment')+'</button><button type="button" class="btn sm" data-cancel-compose>Cancel</button></div><output></output></form>'

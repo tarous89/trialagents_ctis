@@ -1444,8 +1444,3 @@ main#app{min-height:0;margin-block:0;align-self:stretch;overflow-y:auto;overflow
 .ctis .flag.SE,.flag.SE.ctis{background:linear-gradient(90deg,transparent 31%,#fecc00 31% 47%,transparent 47%),linear-gradient(transparent 37%,#fecc00 37% 63%,transparent 63%),#006aa7}
 .ctis .subnote.redact{background:#efe9fb;color:#5b3a99;border-color:#d8cbf2}
 .ctis .subnote.deviation{background:#e6f4f1;color:#14644e;border-color:#bfe0d6}
-.ctis .checkscard{margin:0 0 14px;border:1px solid #dde5e1;border-radius:10px;background:#fbfcfb;font-size:.82rem}
-.ctis .checkscard summary{cursor:pointer;padding:9px 12px;font-weight:600;color:#1c2b3a;display:flex;gap:6px;align-items:center}
-.ctis .checkscard ul{list-style:none;margin:0;padding:0 12px 10px;max-height:260px;overflow:auto}
-.ctis .checkscard li{padding:4px 0;border-top:1px solid #eef2f0;color:#3d4d60}
-.ctis .checkscard li.finding b{color:#a05a00}.ctis .checkscard li.fixed b{color:#14644e}

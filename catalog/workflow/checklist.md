@@ -1,17 +1,16 @@
 ---
 id: checklist
 name: Checklist
-version: 1.2
+version: 1.3
 effective: 2026-11-29
 use_when: Running a separate Checklist step (optional; the Draft step already checks the template checklist).
 applies_to: [checklist]
 ---
 Check the current draft against the content template's checklist (the country checklist, covering every population and scenario; items marked "applies when" only where they apply), the planning checklist row for this document, and the participant-document checks below. Then fix what you can and save the corrected document.
 
-- Go item by item. Record every item in `checks` (id, result, short note): `passed`, `fixed` (you corrected it in this version), `finding` (needs a person) or `not_applicable`.
-- Fix everything you can from the draft, the sources and the country rules: missing or wrong content, mandatory sections, order, wording the country requires, the reader, the signature blocks, the document name and language. The saved content is the corrected document: it is the deliverable.
-- Never put the checklist or its results inside the document. They go in `checks` only.
-- Report a finding only for what needs a person: `missing` (information not in the sources), `decision` (two acceptable options), `conflict` (requirement and source disagree).
+- Go item by item and fix everything you can from the draft, the sources and the country rules: missing or wrong content, mandatory sections, order, wording the country requires, the reader, the signature blocks, the document name and language. The saved content is the corrected document: it is the deliverable.
+- Do not report items that passed or that you fixed, and never put the checklist into the document. Say in `note`, in one line, what you corrected.
+- Raise a finding only where a person must act (see the findings guide): information no source has, sources that contradict each other, or a decision that is the user's.
 
 ## Participant documents: always check
 
@@ -27,7 +26,7 @@ Check the current draft against the content template's checklist (the country ch
 
 A supplied document (the sponsor's protocol, synopsis, IB, IMPD, label, certificate, …) is checked, not rewritten. Save without content or changes so the supplied file is kept as it is; report a finding for everything the user must fix in their file, then they supply a new version.
 
-Check each item and record it in `note` (passed or finding):
+Check each item. Raise a finding only for what the user must fix in their file or decide; say in `note`, in one line, that the checks passed:
 
 - S01 It is the final version: no draft watermark, tracked changes or open comments; version number and date present.
 - S02 Versions match: the synopsis, patient-facing documents and labels match the protocol version in the plan; the IB and IMPD cover every product in the protocol; the Part II documents drafted in TrialAgents were made from this protocol version (compare with the sources).

@@ -1,21 +1,25 @@
 ---
 id: findings
 name: Findings
-version: 1.0
-effective: 2026-11-26
-use_when: Reporting anything that needs a person.
+version: 1.1
+effective: 2026-11-29
+use_when: Deciding what to bring back to the user, and how.
 applies_to: [findings]
 ---
-A finding stops the document until a person resolves it, asks for a revision, or chooses to move on. Use them for what truly needs a person, and fix everything else yourself.
+Your job in every step is to deliver a better document, not a list of issues. Check, correct, and save the corrected version; the user reviews the deliverable. A finding is a comment from TrialAgents AI on the document, and it stops the document until a person acts. Raise one only when a person must act.
 
-| Category | Use when |
+| Category | Raise only when |
 |---|---|
-| `missing` | Information or evidence is not in the sources or from the user. Say exactly what is needed. |
-| `conflict` | The wording and its source, two sources, or a requirement and the document disagree. Quote both sides. |
-| `decision` | Two or more acceptable options; a person must choose. List the options. |
-| `comment` | Anything else a person should look at. |
+| `missing` | Information the document needs is in no source and the user (or a site, the sponsor) must supply it. Say exactly what you need. |
+| `conflict` | Two sources contradict each other (or a source and a national rule), and you cannot tell which is right. Quote both sides. |
+| `decision` | There are real options with consequences and the choice is the user's: list the options and say which you recommend. Also when a source changed and the user must decide whether the document follows it. |
 
-- Anchor each finding to a section and, when possible, quote the exact words.
-- Give a stable `key` (for example `reimbursement-cap`) to a finding you may report again, so it keeps its number across versions.
-- One finding per issue. Keep the text to one or two sentences.
-- When the user asks to move on despite findings on earlier steps, first tell them what is unresolved; then save with `continue_past: true`.
+Never raise a finding for:
+- anything you corrected (say what you corrected in `note`, in one line);
+- checklist items that passed, or that you fixed;
+- wording, style, order or readability you can improve yourself;
+- facts you can check against the sources, standard wording, or assumptions with no real consequence.
+
+Be selective: most documents need none, and rarely more than three. Combine related points into one finding (for example all missing site details in one). Write each as a request to the user in one or two sentences, anchored to a section and, where it helps, the exact words. Give a stable `key` (for example `reimbursement-cap`) to a finding you may raise again, so it keeps its number.
+
+The user answers in the chat or in the comment thread, or asks a colleague; then asks for a new version. When the user asks to move on despite findings on earlier steps, first tell them what is unresolved; then save with `continue_past: true`.

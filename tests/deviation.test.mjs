@@ -100,3 +100,9 @@ test('the Checklist saves the corrected document and keeps its results apart; th
   const f=await run(owner,r('deviation.file',{document:'D01'}));assert.ok(f.content_base64.length>100)
   const pkg=await run(owner,r('export.package'));assert.ok(pkg.files.some(x=>/_deviations_v1/.test(x.name)))
 })
+
+test('TrialAgents AI raises findings only where a person must act; general comments are refused',async()=>{
+  await assert.rejects(run(owner,w('version.save',{deliverable:'D02-DR',base:0,content:doc('Texte.'),findings:[{category:'comment',text:'Wording could be smoother.'}]}),'Claude'),err(400,/only for what a person must act on/))
+  const ok=await run(owner,w('version.save',{deliverable:'D02-DR',base:0,content:doc('Texte.'),note:'Corrected the visit count.',findings:[{category:'missing',text:'Site phone number for the contact section is in no source: please supply it.',section:'S01'}]}),'Claude')
+  assert.equal(ok.findings.length,1)
+})

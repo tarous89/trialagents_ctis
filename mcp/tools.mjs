@@ -66,7 +66,7 @@ const schemas={
     base:z.int().min(0).optional().describe('save_version: the current version number from get_ctis_step (0 for the first).'),
     content:content.optional().describe('save_version: the full document: {title, sections: [{id, heading, blocks}]}.'),
     changes:changes.optional().describe('save_version when revising: only the changed sections, and section ids to remove.'),
-    claims:z.array(claim).optional(),findings:z.array(finding).optional(),addressed:z.array(addressed).optional(),
+    claims:z.array(claim).optional(),findings:z.array(finding).optional().describe('Only what a person must act on: missing (information only the user can supply), conflict (sources contradict each other), decision (the user must choose). Usually none: fix everything else and say what you corrected in note.'),addressed:z.array(addressed).optional(),
     fill:z.record(s,z.unknown()).optional().describe('save_version for a Style step: a value for each Word slot.'),
     note:s.optional(),continue_past:z.boolean().optional().describe('save_version: true only when the user asked to move on despite unresolved issues on earlier steps.'),
     thread:z.int().positive().optional().describe('reply: the finding or comment number.'),text:s.optional().describe('reply: your reply.'),
@@ -79,7 +79,7 @@ const schemas={
     terms:z.array(z.strictObject({text:s.describe('The exact text as it appears in the document.'),category:z.enum(redactionCategories),reason:s.optional()})).optional()
       .describe('save_redaction: every text to redact, each spelling separately, with its category (see the redaction guide).'),
     deviations:z.array(z.strictObject({section:s.optional(),template_text:s.optional(),change:s,reason:s})).optional().describe('save_deviation: each change to the national template\'s fixed text or structure, with the reason; an empty list states there are none.'),
-    checks:z.array(z.strictObject({id:s,result:z.enum(['passed','fixed','finding','not_applicable']),note:s.optional()})).optional().describe('save_version for Checklist and Source QC steps: the result of every checklist item (C01, S01, …). Kept apart from the document text.'),
+    checks:z.array(z.strictObject({id:s,result:z.enum(['passed','fixed','finding','not_applicable']),note:s.optional()})).optional().describe('Optional. Not shown to the user; findings are only for what a person must act on.'),
     pdf_method:z.enum(['pages_as_images']).optional().describe('save_redaction for a PDF, after the user chose it over supplying the Word version: pages with redactions become images.')
   })
 }
