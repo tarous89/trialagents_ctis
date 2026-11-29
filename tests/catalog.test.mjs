@@ -201,6 +201,7 @@ test('submission notes come from the country rows: who fills in, and whether it 
   assert.deepEqual(submissionNote(row('assistant; site fields and signature left empty for the site','yes')),{who:'site',text:'Site fields filled in and signed by each site'})
   assert.deepEqual(submissionNote(row('site (national NREC-CT form)','-')),{who:'site',text:'Filled in by each site'})
   assert.deepEqual(submissionNote(row('insurer','yes','trial')),{who:'insurer',text:'Certificate from the insurer, signed'})
+  assert.deepEqual(submissionNote(row('site (department head, clinic director or principal investigator)','yes')),{who:'site',text:'Filled in and signed by each site'})
   assert.equal(submissionNote(row('assistant','no','trial')),null)
   assert.deepEqual(submissionNote(row('assistant','yes','trial')),{who:'signature',text:'Signed before submission'})
 })

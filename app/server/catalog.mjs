@@ -161,9 +161,10 @@ export function submissionNote(row){
   const n=row?.national_notes??'',by=(/Completed by: ([^\n]*)/.exec(n)?.[1]??'').toLowerCase(),signed=/Signed at CTIS submission: yes/i.test(n)
   const each=row.per==='site'||row.per==='population'?'each ':'the '
   const sign=signed?' and signed':''
-  if(/investigator/.test(by))return {who:'investigator',text:'Filled in'+sign+' by '+(row.per==='site'?'each PI':'each PI')}
+  // Site documents first: a site statement may name the PI as its signatory, but it is still the site's document.
   if(/^assistant;.*site/.test(by))return {who:'site',text:'Site fields filled in'+sign+' by '+each+'site'}
   if(/^site\b/.test(by))return {who:'site',text:'Filled in'+sign+' by '+each+'site'}
+  if(/investigator/.test(by))return {who:'investigator',text:'Filled in'+sign+' by each PI'}
   if(/insurer|indemnity|guarantor/.test(by))return {who:'insurer',text:'Certificate from the insurer'+(signed?', signed':'')}
   if(/training provider/.test(by))return {who:'training',text:'Certificate from the training provider'}
   if(/^sponsor/.test(by))return {who:'sponsor',text:signed?'Details and signature from the sponsor':'Details from the sponsor'}
