@@ -656,8 +656,6 @@ body{display:flex;flex-direction:column;height:100dvh;overflow:hidden}
 .ctis .grouptitle .groupline,.grouptitle.ctis .groupline{display:flex;align-items:center;gap:7px;font-size:.8rem}
 .ctis .groupcount,.groupcount.ctis{color:#657e70;font-size:.69rem;font-weight:450}
 .ctis .flag,.flag.ctis{display:inline-block;width:15px;height:10px;box-shadow:inset 0 0 0 1px #13243c1a;border-radius:2px;flex:none}
-.ctis .flag.DE,.flag.DE.ctis{background:linear-gradient(#252728 0 33%,#ba4348 33% 67%,#f4c553 67%)}
-.ctis .flag.ES,.flag.ES.ctis{background:linear-gradient(#bb3e44 0 25%,#f5c851 25% 75%,#bb3e44 75%)}
 .ctis .flag.EU,.flag.EU.ctis{background:#dce6f5;color:#3c5984;text-align:center;font:650 7px/10px Inter,sans-serif;letter-spacing:-.03em}
 .ctis .docline td,.docline.ctis td{height:57px;border-bottom:1px solid #e3e9e5;background:white;padding-block:6px}
 .ctis .docline:hover td,.docline:hover.ctis td{background:#f8fbf8}
@@ -1413,3 +1411,34 @@ main#app{min-height:0;margin-block:0;align-self:stretch;overflow-y:auto;overflow
 /* Submission notes: what others must fill in or sign. */
 .ctis .subnote{display:block;width:fit-content;margin:0 0 6px;padding:3px 9px;border-radius:8px;font-size:.78rem;font-weight:600;line-height:1.35;background:#fff1cf;color:#7a4b00;border:1px solid #f1d58f}
 .ctis .subnote.insurer,.ctis .subnote.sponsor,.ctis .subnote.training{background:#e8f0fb;color:#24508a;border-color:#c5d7f0}
+/* Member-state flags, simplified for 15 x 10 px. */
+.ctis .flag.AT,.flag.AT.ctis{background:linear-gradient(#c8102e 0.0% 33.33%,#fff 33.33% 66.67%,#c8102e 66.67% 100.0%)}
+.ctis .flag.BE,.flag.BE.ctis{background:linear-gradient(90deg,#000 0.0% 33.33%,#fdda24 33.33% 66.67%,#ef3340 66.67% 100.0%)}
+.ctis .flag.BG,.flag.BG.ctis{background:linear-gradient(#fff 0.0% 33.33%,#00966e 33.33% 66.67%,#d62612 66.67% 100.0%)}
+.ctis .flag.HR,.flag.HR.ctis{background:linear-gradient(#ff0000 0.0% 33.33%,#fff 33.33% 66.67%,#171796 66.67% 100.0%)}
+.ctis .flag.CY,.flag.CY.ctis{background:radial-gradient(ellipse 30% 22% at 50% 50%,#d57800 98%,transparent),#fff}
+.ctis .flag.CZ,.flag.CZ.ctis{background:linear-gradient(to bottom right,#11457e 50%,transparent 50%) left top/50% 50% no-repeat,linear-gradient(to top right,#11457e 50%,transparent 50%) left bottom/50% 50% no-repeat,linear-gradient(#fff 0.0% 50.0%,#d7141a 50.0% 100.0%)}
+.ctis .flag.DK,.flag.DK.ctis{background:linear-gradient(90deg,transparent 31%,#fff 31% 47%,transparent 47%),linear-gradient(transparent 37%,#fff 37% 63%,transparent 63%),#c8102e}
+.ctis .flag.EE,.flag.EE.ctis{background:linear-gradient(#0072ce 0.0% 33.33%,#000 33.33% 66.67%,#fff 66.67% 100.0%)}
+.ctis .flag.FI,.flag.FI.ctis{background:linear-gradient(90deg,transparent 31%,#002f6c 31% 47%,transparent 47%),linear-gradient(transparent 37%,#002f6c 37% 63%,transparent 63%),#fff}
+.ctis .flag.FR,.flag.FR.ctis{background:linear-gradient(90deg,#002395 0.0% 33.33%,#fff 33.33% 66.67%,#ed2939 66.67% 100.0%)}
+.ctis .flag.DE,.flag.DE.ctis{background:linear-gradient(#252728 0.0% 33.33%,#ba4348 33.33% 66.67%,#f4c553 66.67% 100.0%)}
+.ctis .flag.GR,.flag.GR.ctis{background:linear-gradient(#0d5eaf 0 0) left top/40% 55% no-repeat,repeating-linear-gradient(#0d5eaf 0 11.1%,#fff 11.1% 22.2%)}
+.ctis .flag.HU,.flag.HU.ctis{background:linear-gradient(#ce2939 0.0% 33.33%,#fff 33.33% 66.67%,#477050 66.67% 100.0%)}
+.ctis .flag.IS,.flag.IS.ctis{background:linear-gradient(90deg,transparent 35%,#dc1e35 35% 43%,transparent 43%),linear-gradient(transparent 43%,#dc1e35 43% 57%,transparent 57%),linear-gradient(90deg,transparent 31%,#fff 31% 47%,transparent 47%),linear-gradient(transparent 37%,#fff 37% 63%,transparent 63%),#02529c}
+.ctis .flag.IE,.flag.IE.ctis{background:linear-gradient(90deg,#169b62 0.0% 33.33%,#fff 33.33% 66.67%,#ff883e 66.67% 100.0%)}
+.ctis .flag.IT,.flag.IT.ctis{background:linear-gradient(90deg,#009246 0.0% 33.33%,#fff 33.33% 66.67%,#ce2b37 66.67% 100.0%)}
+.ctis .flag.LV,.flag.LV.ctis{background:linear-gradient(#9e3039 0 40%,#fff 40% 60%,#9e3039 60%)}
+.ctis .flag.LI,.flag.LI.ctis{background:linear-gradient(#002b7f 0.0% 50.0%,#ce1126 50.0% 100.0%)}
+.ctis .flag.LT,.flag.LT.ctis{background:linear-gradient(#fdb913 0.0% 33.33%,#006a44 33.33% 66.67%,#c1272d 66.67% 100.0%)}
+.ctis .flag.LU,.flag.LU.ctis{background:linear-gradient(#ed2939 0.0% 33.33%,#fff 33.33% 66.67%,#00a1de 66.67% 100.0%)}
+.ctis .flag.MT,.flag.MT.ctis{background:linear-gradient(90deg,#fff 0.0% 50.0%,#cf142b 50.0% 100.0%)}
+.ctis .flag.NL,.flag.NL.ctis{background:linear-gradient(#ae1c28 0.0% 33.33%,#fff 33.33% 66.67%,#21468b 66.67% 100.0%)}
+.ctis .flag.NO,.flag.NO.ctis{background:linear-gradient(90deg,transparent 35%,#00205b 35% 43%,transparent 43%),linear-gradient(transparent 43%,#00205b 43% 57%,transparent 57%),linear-gradient(90deg,transparent 31%,#fff 31% 47%,transparent 47%),linear-gradient(transparent 37%,#fff 37% 63%,transparent 63%),#ba0c2f}
+.ctis .flag.PL,.flag.PL.ctis{background:linear-gradient(#fff 0.0% 50.0%,#dc143c 50.0% 100.0%)}
+.ctis .flag.PT,.flag.PT.ctis{background:linear-gradient(90deg,#006600 40%,#ff0000 40%)}
+.ctis .flag.RO,.flag.RO.ctis{background:linear-gradient(90deg,#002b7f 0.0% 33.33%,#fcd116 33.33% 66.67%,#ce1126 66.67% 100.0%)}
+.ctis .flag.SK,.flag.SK.ctis{background:linear-gradient(#fff 0.0% 33.33%,#0b4ea2 33.33% 66.67%,#ee1c25 66.67% 100.0%)}
+.ctis .flag.SI,.flag.SI.ctis{background:linear-gradient(#fff 0.0% 33.33%,#005da4 33.33% 66.67%,#ed1c24 66.67% 100.0%)}
+.ctis .flag.ES,.flag.ES.ctis{background:linear-gradient(#bb3e44 0 25%,#f5c851 25% 75%,#bb3e44 75%)}
+.ctis .flag.SE,.flag.SE.ctis{background:linear-gradient(90deg,transparent 31%,#fecc00 31% 47%,transparent 47%),linear-gradient(transparent 37%,#fecc00 37% 63%,transparent 63%),#006aa7}

@@ -126,12 +126,12 @@ function duplicateDialog(p){
 // ---------- document plan ----------
 async function planPage(){
   const plan=state.plan=await call('project.read',{project:state.project}),p=plan.project,owner=plan.role==='owner'
-  const f=state.filters[p.id]??={part:'',country:'',language:''}
+  const f=state.filters[p.id]??={part:'',country:'',language:'',input:''}
   const head='<div class="pl planhead"><div class="title"><div class="titleblock"><span class="eyebrow">'+E(p.code)+'</span><h1>'+E(p.name)+'</h1><div class="facts">'
     +[p.sponsor&&'<span>'+E(p.sponsor)+'</span>',p.countries.length&&'<span class="ccodes">'+p.countries.map(ctry).join('')+'</span>',
       plan.resources&&'<span><button type="button" class="link" data-tab="sources" data-filter-project="'+p.id+'">'+plural(plan.resources.filter(r=>r.category==='source').length,'source')+'</button><span class="sepdot">·</span><button type="button" class="link" data-tab="templates" data-filter-project="'+p.id+'">'+plural(plan.resources.filter(r=>r.category==='template').length,'template')+'</button></span>'].filter(Boolean).join('<b>·</b>')
     +'</div></div><div class="planbuttons">'+(owner?'<button type="button" data-edit-project="'+p.id+'">Project details</button>':'<span class="tag">'+(plan.role==='editor'?'Can edit':'Shared with you')+'</span>')+'</div></div></div>'
-  const docs=plan.documents.filter(d=>(!f.part||d.part===f.part)&&(!f.country||d.country===f.country)&&(!f.language||d.language===f.language))
+  const docs=plan.documents.filter(d=>(!f.part||d.part===f.part)&&(!f.country||d.country===f.country)&&(!f.language||d.language===f.language)&&(!f.input||!!d.submission_note))
   // No plan yet: the same table with the default steps and no rows; it fills in as the plan is agreed in the chat.
   const empty=!plan.documents.length
   const steps=plan.steps.length?plan.steps:[{id:'DR',name:'Draft'},{id:'QC',name:'Source QC'},{id:'ST',name:'Style'}]
@@ -179,7 +179,8 @@ async function planPage(){
     +(empty?'':'<div class="filterbar"><div class="filters"><span class="ficon">'+icon('filter')+'</span><select data-filter="part" aria-label="Filter by submission part">'+options([['','All parts'],['I','Part I'],['II','Part II']],f.part)+'</select>'
     +'<select data-filter="country" aria-label="Filter by country">'+options([['','All countries'],...countries.map(c=>[c,countryName(c)])],f.country)+'</select>'
     +'<select data-filter="language" aria-label="Filter by language">'+options([['','All languages'],...langs.map(l=>[l,languageName(l)])],f.language)+'</select>'
-    +(f.part||f.country||f.language?'<button class="textbtn" data-clear-filters>Clear</button>':'')+'</div></div>')
+    +'<select data-filter="input" aria-label="Filter by input needed from others">'+options([['','All documents'],['others','Needs input from others']],f.input)+'</select>'
+    +(f.part||f.country||f.language||f.input?'<button class="textbtn" data-clear-filters>Clear</button>':'')+'</div></div>')
     +'<div class="scroll" tabindex="0" aria-label="Submission plan table"><table id="matrix" style="min-width:'+(240+119+steps.length*160+440)+'px"><colgroup><col style="width:240px"><col style="width:119px">'+steps.map(()=>'<col style="width:160px">').join('')+'<col style="width:220px"><col style="width:220px"></colgroup>'
     +'<thead><tr class="tablehead"><th scope="col">Document</th><th scope="col">Language</th>'+steps.map(s=>'<th scope="col"><span class="thlabel">'+E(s.name)+(s.paused?' <small>(paused)</small>':'')+'</span></th>').join('')+'<th scope="col" class="lastcol finalcol"><span class="lasttitle">'+icon('pin')+' Final document</span></th><th scope="col" class="lastcol redcol"><span class="lasttitle" title="What others must fill in or sign, and the redacted version for publication">Submission notes</span></th></tr></thead>'
     +(body||(empty?emptyPlanRow(p,cols):'<tbody><tr><td colspan="'+cols+'" class="empty">No documents match these filters. <button class="textbtn" data-clear-filters>Clear filters</button></td></tr></tbody>'))+'</table></div>'
@@ -259,7 +260,7 @@ document.addEventListener('click',async e=>{
     if(d.editProject)return projectDrawer(d.editProject)
     if(d.duplicateProject){const {projects}=await call('project.list');return duplicateDialog(projects.find(p=>p.id===d.duplicateProject)??state.plan.project)}
     if(d.editSteps!==undefined)return stepsDialog()
-    if(d.clearFilters!==undefined){state.filters[state.project]={part:'',country:'',language:''};return render()}
+    if(d.clearFilters!==undefined){state.filters[state.project]={part:'',country:'',language:'',input:''};return render()}
     if(d.close!==undefined)return closeModal()
     if(d.closeDrawer!==undefined)return closeDrawer()
     if(await registryEvents(b,state)||await settingsEvents(b,state))return
