@@ -3,7 +3,7 @@ import {call,write} from './api.js'
 import {E,icon,host,sectionIcon,fmtDate,fmtTime,initials,toast,options,formData} from './ui.js'
 import {nav} from './nav.js'
 
-const actions={'project.created':'Created project','project.updated':'Changed project details','project.duplicated':'Duplicated project','project.archived':'Archived project',
+const actions={'project.created':'Created project','project.updated':'Changed project details','project.duplicated':'Duplicated project','project.archived':'Archived project','project.restored':'Restored project',
   'plan.saved':'Saved the plan','version.saved':'Saved a version','version.restored':'Restored a version','comment.created':'Commented','thread.replied':'Replied',
   'thread.resolved':'Resolved a thread','thread.reopened':'Reopened a thread','continue.set':'Ignore and continue','continue.undone':'Undid continue',
   'final.approved':'Approved the final document','resource.recorded':'Recorded a source or template','resource.uploaded':'Uploaded a file','resource.updated':'Corrected source details',

@@ -143,7 +143,9 @@ const ops={
         AND a.plan='team' AND (a.paid_until IS NULL OR a.paid_until>now()) ORDER BY p.updated_at DESC`,[c.user.id,c.user.email])
     const out=async(p,extra)=>{const a=await projectAccess(c.q,c.user,p.id,{open:false});return projectView(p,{...extra,...summarize(visibleBoard(await loadBoard(c.q,p),a))})}
     const sources=new Map((await c.q('SELECT project_id,count(*)::int AS n FROM ctis.project_resource WHERE project_id=ANY($1::uuid[]) GROUP BY 1',[own.map(p=>p.id)])).map(r=>[r.project_id,r.n]))
-    return {projects:await Promise.all(own.map(p=>out(p,{resources:sources.get(p.id)||0}))),
+    // Archived projects are hidden from the list; the owner can show and restore them.
+    const archived=await c.q('SELECT id,code,name,sponsor,countries,archived_at FROM ctis.project WHERE owner_id=$1 AND archived_at IS NOT NULL ORDER BY archived_at DESC',[c.user.id])
+    return {archived,projects:await Promise.all(own.map(p=>out(p,{resources:sources.get(p.id)||0}))),
       shared:await Promise.all(shared.map(async p=>{
         const a=await projectAccess(c.q,c.user,p.id,{open:false})
         const names=new Map((await c.q('SELECT id,name FROM ctis.document WHERE project_id=$1',[p.id])).map(d=>[d.id,d.name]))
@@ -179,6 +181,14 @@ const ops={
     await c.q('UPDATE ctis.project SET archived_at=now() WHERE id=$1',[c.access.project.id])
     await audit(c,'project.archived',c.access.project.code)
     return {archived:true}
+  }},
+  'project.restore':{write:true,people:true,input:empty,async run(c){
+    const id=parse(uuid,c.request.project)
+    const p=await one(c.q,'SELECT * FROM ctis.project WHERE id=$1 AND owner_id=$2 FOR UPDATE',[id,c.user.id])
+    check(p,'Project not found',404);check(p.archived_at,'This project is not archived',409)
+    await c.q('UPDATE ctis.project SET archived_at=NULL,updated_at=now() WHERE id=$1',[id])
+    await audit(c,'project.restored',p.code,{},p)
+    return {restored:true,project:id}
   }},
   'project.duplicate':{project:true,write:true,people:true,async run(c){
     requireOwner(c.access)

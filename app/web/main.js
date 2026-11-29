@@ -56,7 +56,7 @@ export async function render(){
 
 // ---------- Projects ----------
 async function projectsPage(){
-  const {projects,shared}=await call('project.list')
+  const {projects,shared,archived=[]}=await call('project.list')
   const docs=projects.reduce((n,p)=>n+p.documents,0),approved=projects.reduce((n,p)=>n+p.approved,0),action=projects.reduce((n,p)=>n+p.need_action,0)
   const track=p=>'<span class="mini-track" aria-hidden="true">'+Array.from({length:10},(_,i)=>'<i class="'+(p.documents&&i<Math.round(10*p.approved/p.documents)?'past':'')+'"></i>').join('')+'</span>'
   const row=p=>'<tr><td><button type="button" class="link" data-project="'+p.id+'">'+E(p.name)+'</button><small class="sub">'+E([p.code,p.sponsor].filter(Boolean).join(' · '))+'</small></td>'
@@ -64,14 +64,26 @@ async function projectsPage(){
     +'<td>'+(p.documents?p.approved+' of '+p.documents+track(p):'<span class="muted">No plan yet</span>')+'</td>'
     +'<td>'+(p.need_action?'<span class="tag warn">'+plural(p.need_action,'document')+'</span>':'<span class="muted">—</span>')+'</td>'
     +'<td>'+p.resources+'</td><td>'+fmtDate(p.updated_at)+'</td>'
-    +'<td><span class="rowactions"><button type="button" class="edit-action" data-edit-project="'+p.id+'" aria-label="Edit '+E(p.name)+'" title="Edit details">'+pencil+'</button><button type="button" class="edit-action" data-duplicate-project="'+p.id+'" aria-label="Duplicate '+E(p.name)+'" title="Duplicate: copies the details, sources, templates and plan, without deliverables">'+dupIcon+'</button></span></td></tr>'
+    +'<td><span class="rowactions"><button type="button" class="edit-action" data-edit-project="'+p.id+'" aria-label="Edit '+E(p.name)+'" title="Edit details">'+pencil+'</button><button type="button" class="edit-action" data-duplicate-project="'+p.id+'" aria-label="Duplicate '+E(p.name)+'" title="Duplicate: copies the details, sources, templates and plan, without deliverables">'+dupIcon+'</button>'
+    +('<button type="button" class="edit-action" data-archive-project="'+p.id+'" aria-label="Archive '+E(p.name)+'" title="Archive: hides the project; restore it any time from Show archived projects">'+icon('archive')+'</button>')+'</span></td></tr>'
   const access=a=>a.map(g=>(g.role==='editor'?'Can edit':'Can comment')+'<small class="sub">'+E(g.scope==='project'?'Whole project':g.scope==='document'?g.document_name??g.document:(g.document_name??g.document)+' · '+g.step)+'</small>').join('')
   const sharedRow=p=>'<tr><td><button type="button" class="link" data-project="'+p.id+'" title="Open what was shared with you">'+E(p.name)+'</button><small class="sub">'+E(p.code)+'</small></td><td>'+E(p.owner_name)+'</td><td>'+access(p.access)+'</td><td>'+fmtDate(p.access[0]?.since)+'</td></tr>'
   return '<div class="title"><h1>Projects</h1><div><button type="button" class="primary" data-new-project title="Projects start in Claude or ChatGPT">＋ New project</button></div></div>'
     +'<div class="strip"><div class="card" style="--c:#3354ac"><small>Active projects</small><strong>'+projects.length+'</strong></div><div class="card" style="--c:#077862"><small>Final documents approved</small><strong>'+approved+' / '+docs+'</strong></div><div class="card" style="--c:#cd6835"><small>Documents needing action</small><strong>'+action+'</strong></div></div>'
     +'<section class="panel"><h2>Projects</h2>'+(projects.length?'<div class="scroll"><table><thead><tr><th>Project</th><th>Countries</th><th>Final documents</th><th>Needs action</th><th>Sources</th><th>Updated</th><th></th></tr></thead><tbody>'+projects.map(row).join('')+'</tbody></table></div>'
       :'<div class="pad"><p>No projects yet. Ask Claude or ChatGPT to prepare a CTIS submission: the assistant plans the documents with the TrialAgents planning checklists and saves the project here.</p><p class="prompt">“Prepare a CTIS initial application for our study in Germany and Spain.”</p></div>')+'</section>'
+    +archivedBlock(archived)
     +(shared.length?'<section class="panel"><h2>Shared with you</h2><div class="scroll"><table><thead><tr><th>Project</th><th>Shared by</th><th>Access</th><th>Since</th></tr></thead><tbody>'+shared.map(sharedRow).join('')+'</tbody></table></div></section>':'')
+}
+
+// Archived projects: hidden by default, shown on request, each with Restore.
+function archivedBlock(archived){
+  if(!archived.length)return ''
+  const open=!!state.showArchived
+  return '<div class="archivedline"><button type="button" class="link" data-toggle-archived>'+(open?'Hide':'Show')+' archived projects ('+archived.length+')</button></div>'
+    +(open?'<section class="panel archived"><h2>Archived projects</h2><div class="scroll"><table><thead><tr><th>Project</th><th>Countries</th><th>Archived</th><th></th></tr></thead><tbody>'
+      +archived.map(p=>'<tr><td><strong>'+E(p.name)+'</strong><small class="sub">'+E([p.code,p.sponsor].filter(Boolean).join(' · '))+'</small></td><td>'+(p.countries.map(ctry).join(' ')||'<span class="muted">—</span>')+'</td><td>'+fmtDate(p.archived_at)+'</td>'
+        +'<td><button type="button" class="btn sm" data-restore-project="'+p.id+'">Restore</button></td></tr>').join('')+'</tbody></table></div></section>':'')
 }
 
 function newProjectDialog(){
@@ -119,27 +131,14 @@ async function planPage(){
     +[p.sponsor&&'<span>'+E(p.sponsor)+'</span>',p.countries.length&&'<span class="ccodes">'+p.countries.map(ctry).join('')+'</span>',
       plan.resources&&'<span><button type="button" class="link" data-tab="sources" data-filter-project="'+p.id+'">'+plural(plan.resources.filter(r=>r.category==='source').length,'source')+'</button><span class="sepdot">·</span><button type="button" class="link" data-tab="templates" data-filter-project="'+p.id+'">'+plural(plan.resources.filter(r=>r.category==='template').length,'template')+'</button></span>'].filter(Boolean).join('<b>·</b>')
     +'</div></div><div class="planbuttons">'+(owner?'<button type="button" data-edit-project="'+p.id+'">Project details</button>':'<span class="tag">'+(plan.role==='editor'?'Can edit':'Shared with you')+'</span>')+'</div></div></div>'
-  if(!plan.documents.length){
-    // No plan yet: what happens next, and one click to ask the assistant (inside Claude or ChatGPT) or copy the prompt.
-    const prompt='Plan the CTIS documents for '+p.code+'.',inAssistant=host!=='browser',sources=plan.resources?.filter(r=>r.category==='source').length??0
-    return head+'<section class="sheet emptyplan"><div class="emptyplan-icon">'+icon('file')+'</div><h2>No submission plan yet</h2>'
-      +'<p class="emptyplan-lead">'+(inAssistant?E(window.ctisHost?.name??'The assistant'):'Claude or ChatGPT')+' proposes the documents from the TrialAgents planning checklists for Part I and each country, and saves the plan here.</p>'
-      +'<ol class="emptyplan-steps">'
-      +'<li><span>1</span><div><strong>Add the protocol</strong><small>'+(sources?plural(sources,'source')+' recorded. ':'')+'Upload it under <button type="button" class="link" data-tab="sources" data-filter-project="'+p.id+'">Sources</button> so every step can search and quote it.</small></div></li>'
-      +'<li><span>2</span><div><strong>Ask for the plan</strong><small>Part I and Part II documents per country, language and population, with their steps.</small></div></li>'
-      +'<li><span>3</span><div><strong>Review it here</strong><small>Ask for changes in the chat, then say when to start drafting.</small></div></li></ol>'
-      +'<div class="emptyplan-prompt"><span>“'+E(prompt)+'”</span>'+(inAssistant
-        ?'<button type="button" class="btn primary" data-ask-plan="'+E(prompt)+'">'+icon('play')+' Ask '+E(window.ctisHost?.name??'the assistant')+'</button>'
-        :'<button type="button" class="btn" data-copy-prompt="'+E(prompt)+'">Copy prompt</button>')+'</div></section>'
-  }
   const docs=plan.documents.filter(d=>(!f.part||d.part===f.part)&&(!f.country||d.country===f.country)&&(!f.language||d.language===f.language))
-  const steps=plan.steps
-  const firstCell=d=>d.cells.find(c=>c.status!=='not_applicable')
+  // No plan yet: the same table with the default steps and no rows; it fills in as the plan is agreed in the chat.
+  const empty=!plan.documents.length
+  const steps=plan.steps.length?plan.steps:[{id:'DR',name:'Draft'},{id:'QC',name:'Source QC'},{id:'ST',name:'Style'}]
   const cell=(d,c)=>{
     if(c.status==='not_applicable')return '<td class="workcell"><span class="state na" title="Not part of the plan for this document">Not applicable</span></td>'
     // Supplied documents: the first step shows the sponsor's file ("Supplied") instead of a draft.
-    const awaiting=d.awaiting_file&&firstCell(d)===c
-    const label=awaiting?'Awaiting file':c.supplied&&c.status!=='waiting'?(c.supplied.held_outside?'Held outside':'Supplied'):c.continued&&c.status==='action_required'?'Continued':statusLabel[c.status]
+    const label=c.supplied&&c.status!=='waiting'?(c.supplied.held_outside?'Held outside':'Supplied'):c.continued&&c.status==='action_required'?'Continued':statusLabel[c.status]
     return '<td class="workcell"><button type="button" class="cellbutton" data-cell="'+c.deliverable+'" title="Open '+c.deliverable+' · '+E(steps.find(s=>s.id===c.step).name)+(c.sourceChanged?' · source changed':'')+'"><span class="state '+(c.continued&&c.status==='action_required'?'ignored':statusClass[c.status])+'">'+label+(c.version&&c.status!=='waiting'?' <span class="vtag">v'+c.version+'</span>':'')+'</span></button></td>'
   }
   const final=d=>{
@@ -173,18 +172,25 @@ async function planPage(){
     +g.docs.map(d=>'<tr class="docline"><td class="doccell"><span class="docname plain" title="'+E(d.code+(d.variant?' · '+d.variant:''))+'">'+E(d.name)+'</span>'+docNotes(d)+'</td><td><span class="outlang">'+E(languageName(d.language))+'</span><span class="variant">'+E(d.variant)+'</span></td>'+d.cells.map(c=>cell(d,c)).join('')+final(d)+redacted(d)+'</tr>').join('')+'</tbody>').join('')
   const countries=[...new Set(plan.documents.map(d=>d.country))],langs=[...new Set(plan.documents.map(d=>d.language))]
   const legend='<details class="legend"><summary>'+icon('info')+' Alert guide</summary><div class="legendPanel"><h3>Review alerts</h3>'+Object.entries(categories).map(([k,a])=>'<div class="legendRow" style="'+tone(k)+'"><i>'+icon(a.icon)+'</i><div><strong>'+a.label+'</strong><small>'+a.who+'</small><p>'+a.description+'</p></div></div>').join('')+'</div></details>'
-  return head+'<section class="sheet"><div class="sheethead"><div><h2>Document plan</h2><p id="tally">'+plural(total,'document')+' · '+plural(steps.length,'step')+(plan.summary.need_action?' · '+plan.summary.need_action+' need action':'')+'</p>'+(planInfo.length?'<p class="planinfo">'+planInfo.join(' · ')+'</p>':'')+'</div><div class="tools">'
-    +(owner?'<button class="btn" data-edit-steps title="Choose which steps run for every document">'+icon('sliders')+'Edit steps</button>':'')
+  return head+'<section class="sheet"><div class="sheethead"><div><h2>Document plan</h2><p id="tally">'+(empty?'No documents yet':plural(total,'document')+' · '+plural(steps.length,'step'))+(plan.summary.need_action?' · '+plan.summary.need_action+' need action':'')+'</p>'+(planInfo.length?'<p class="planinfo">'+planInfo.join(' · ')+'</p>':'')+'</div><div class="tools">'
+    +(owner&&!empty?'<button class="btn" data-edit-steps title="Choose which steps run for every document">'+icon('sliders')+'Edit steps</button>':'')
     +(host!=='browser'&&plan.next?.deliverable?'<button class="btn" data-continue-plan title="Ask '+E(window.ctisHost?.name??'the assistant')+' to run the plan from '+E(plan.next.deliverable)+'">'+icon('play')+'Continue ('+E(plan.next.deliverable)+')</button>':'')
-    +'<a class="btn primary" href="'+exportUrl(p.id)+'" title="Download every approved final document as one ZIP file">'+icon('download')+'Download all</a></div></div>'
-    +'<div class="filterbar"><div class="filters"><span class="ficon">'+icon('filter')+'</span><select data-filter="part" aria-label="Filter by submission part">'+options([['','All parts'],['I','Part I'],['II','Part II']],f.part)+'</select>'
+    +(empty?'':'<a class="btn primary" href="'+exportUrl(p.id)+'" title="Download every approved final document as one ZIP file">'+icon('download')+'Download all</a>')+'</div></div>'
+    +(empty?'':'<div class="filterbar"><div class="filters"><span class="ficon">'+icon('filter')+'</span><select data-filter="part" aria-label="Filter by submission part">'+options([['','All parts'],['I','Part I'],['II','Part II']],f.part)+'</select>'
     +'<select data-filter="country" aria-label="Filter by country">'+options([['','All countries'],...countries.map(c=>[c,countryName(c)])],f.country)+'</select>'
     +'<select data-filter="language" aria-label="Filter by language">'+options([['','All languages'],...langs.map(l=>[l,languageName(l)])],f.language)+'</select>'
-    +(f.part||f.country||f.language?'<button class="textbtn" data-clear-filters>Clear</button>':'')+'</div><div>'+legend+'</div></div>'
+    +(f.part||f.country||f.language?'<button class="textbtn" data-clear-filters>Clear</button>':'')+'</div><div>'+legend+'</div></div>')
     +'<div class="scroll" tabindex="0" aria-label="Submission plan table"><table id="matrix" style="min-width:'+(240+119+steps.length*160+440)+'px"><colgroup><col style="width:240px"><col style="width:119px">'+steps.map(()=>'<col style="width:160px">').join('')+'<col style="width:220px"><col style="width:220px"></colgroup>'
     +'<thead><tr class="tablehead"><th scope="col">Document</th><th scope="col">Language</th>'+steps.map(s=>'<th scope="col"><span class="thlabel">'+E(s.name)+(s.paused?' <small>(paused)</small>':'')+'</span></th>').join('')+'<th scope="col" class="lastcol finalcol"><span class="lasttitle">'+icon('pin')+' Final document</span></th><th scope="col" class="lastcol redcol"><span class="lasttitle" title="The version for publication, made from the approved final document">Redacted documents</span></th></tr></thead>'
-    +(body||'<tbody><tr><td colspan="'+cols+'" class="empty">No documents match these filters. <button class="textbtn" data-clear-filters>Clear filters</button></td></tr></tbody>')+'</table></div>'
-    +'<footer class="sheetfoot"><span>'+docs.length+' of '+total+' documents</span><span>'+icon('pin')+' Final document pinned</span></footer></section>'
+    +(body||(empty?emptyPlanRow(p,cols):'<tbody><tr><td colspan="'+cols+'" class="empty">No documents match these filters. <button class="textbtn" data-clear-filters>Clear filters</button></td></tr></tbody>'))+'</table></div>'
+    +(empty?'':'<footer class="sheetfoot"><span>'+docs.length+' of '+total+' documents</span><span>'+icon('pin')+' Final document pinned</span></footer>')+'</section>'
+}
+
+// The empty plan's only row: where the documents come from, and one click to ask for them.
+function emptyPlanRow(p,cols){
+  const prompt='Plan the CTIS documents for '+p.code+'.',inAssistant=host!=='browser',who=inAssistant?E(window.ctisHost?.name??'the assistant'):'Claude or ChatGPT'
+  return '<tbody><tr><td colspan="'+cols+'" class="emptyplanrow"><div><strong>No documents yet</strong><p>They appear here as you agree the plan with '+who+': Part I and each country, by language and population, with their steps. Share the protocol in the chat or add it under <button type="button" class="link" data-tab="sources" data-filter-project="'+p.id+'">Sources</button>.</p></div>'
+    +(inAssistant?'<button type="button" class="btn primary" data-ask-plan="'+E(prompt)+'">'+icon('play')+' Ask '+who+' for the plan</button>':'<button type="button" class="btn" data-copy-prompt="'+E(prompt)+'" title="'+E(prompt)+'">Copy prompt</button>')+'</td></tr></tbody>'
 }
 
 function stepsDialog(){
@@ -247,6 +253,9 @@ document.addEventListener('click',async e=>{
     if(d.continuePlan!==undefined)return askAssistant('Continue the TrialAgents CTIS plan for '+state.plan.project.code+' (project '+state.plan.project.id+').')
     // Inside an assistant, links open through the host; Word files download through it.
     if(host!=='browser'&&b.tagName==='A'){e.preventDefault();return hostLink(b.getAttribute('href'))}
+    if(d.archiveProject)return write('project.archive',{project:d.archiveProject}).then(()=>{toast('Project archived. Restore it from Show archived projects.');render()})
+    if(d.restoreProject)return write('project.restore',{project:d.restoreProject}).then(()=>{toast('Project restored');render()})
+    if(d.toggleArchived!==undefined){state.showArchived=!state.showArchived;return render()}
     if(d.editProject)return projectDrawer(d.editProject)
     if(d.duplicateProject){const {projects}=await call('project.list');return duplicateDialog(projects.find(p=>p.id===d.duplicateProject)??state.plan.project)}
     if(d.editSteps!==undefined)return stepsDialog()

@@ -1,5 +1,5 @@
 // The deliverable dialog: the document, its review threads, versions, sources, and the workflow actions.
-import {call,write,downloadUrl,fileToBase64} from './api.js'
+import {call,write,downloadUrl} from './api.js'
 import {E,$,icon,host,statusLabel,statusClass,categories,tone,languageName,fmtDate,fmtTime,initials,inline,plural,toast,modal,closeModal,drawer,closeDrawer,field,options,assistantOnly,formData,askAssistant} from './ui.js'
 
 let ctx=null // {project, code, data, n, history, compose, quote, section, onChange}
@@ -32,15 +32,12 @@ function block(b){
 
 // A supplied document's first step: the sponsor's file is uploaded, given to the assistant, or confirmed as held outside.
 const supplyStep=()=>!!(ctx.data.document.supplied&&ctx.data.first_step)
-const canEditDoc=()=>['owner','editor'].includes(ctx.data.role)
-const supplyButtons=again=>canEditDoc()?'<div class="rowbtns"><label class="btn'+(again?'':' primary')+'">'+icon('download')+' '+(again?'Upload a new version':'Upload file')+'<input type="file" accept=".pdf,.docx,.txt,.md" hidden data-supply-upload></label>'
-  +(again?'':'<button type="button" class="btn" data-supply-outside title="The final file is ready, but kept outside TrialAgents CTIS">Held outside TrialAgents CTIS</button>')+'</div><output class="supplyout"></output>':''
 function paper(){
   const {data}=ctx,v=data.version,doc=data.document
   if(!v&&supplyStep()){
     return '<article class="paper stepbrief"><div class="paperKicker"><span class="frag">'+E(doc.code||doc.id)+'</span><span>'+E(languageName(doc.language))+'</span></div><h2>'+E(doc.name)+'</h2>'
       +'<p>Provided by the sponsor. TrialAgents CTIS checks it and prepares its redacted version when needed; it does not draft it.</p>'
-      +'<p>Upload the final file here, give it to '+E(window.ctisHost?.name??'Claude or ChatGPT')+' in the chat, or confirm that it is ready and kept outside TrialAgents CTIS.</p>'+supplyButtons(false)+'</article>'
+      +'<p>Give the final file to '+E(window.ctisHost?.name??'Claude or ChatGPT')+' in the chat, or add it under Sources and ask the assistant to use it. If the file stays outside TrialAgents CTIS, tell the assistant it is ready.</p></article>'
   }
   if(!v){
     const s=data.status
@@ -100,8 +97,7 @@ function bottom(){
   if(latest&&canEdit&&s.status==='action_required')btns.push(s.continued
     ?'<button type="button" class="btn" data-undo-continue title="Stop the next step from running past the open issues">'+icon('rewind')+' Undo continue</button>'
     :'<button type="button" class="btn" data-continue title="Let the next step run. The issues here stay open and still need action.">'+icon('skip')+' Ignore and continue</button>')
-  if(canEdit&&v&&supplyStep()&&latest)btns.push(supplyButtons(true))
-  else if(canEdit&&v)btns.push('<button type="button" class="btn'+(role==='owner'&&data.final.step===data.step.id?'':' primary')+'" data-revise'+assistantOnly()+(assistantOnly()?'':' title="Ask the assistant for a new version using your comments and any changed sources"')+'>'+icon('redo')+' Revise</button>')
+  if(canEdit&&v&&!supplyStep())btns.push('<button type="button" class="btn'+(role==='owner'&&data.final.step===data.step.id?'':' primary')+'" data-revise'+assistantOnly()+(assistantOnly()?'':' title="Ask the assistant for a new version using your comments and any changed sources"')+'>'+icon('redo')+' Revise</button>')
   const isLast=data.final.step===data.step.id
   if(role==='owner'&&latest&&isLast&&(s.status==='done'||(s.status==='action_required'&&s.continued))&&!(data.final.status==='approved'&&data.final.version===v.n))
     btns.push('<button type="button" class="btn primary" data-approve="'+v.n+'" title="Approve v'+v.n+' as the final document">'+icon('check')+' Approve final document</button>')
@@ -183,21 +179,9 @@ document.addEventListener('click',async e=>{
     if(d.docResRemove)return write('document.resources.set',{project:ctx.project,input:{document:ctx.data.document.id,remove:[d.docResRemove]}}).then(async()=>{await load();sourcesDialog()})
     if(d.docResAdd!==undefined)return write('document.resources.set',{project:ctx.project,input:{document:ctx.data.document.id,add:[$('#docresadd').value]}}).then(async()=>{await load();sourcesDialog()})
     if(d.invite!==undefined)return inviteDialog()
-    if(d.supplyOutside!==undefined)return write('document.supply',{project:ctx.project,input:{document:ctx.data.document.id,held_outside:true}}).then(()=>changed('Recorded as held outside TrialAgents CTIS'))
     if(d.revise!==undefined&&host!=='browser')return askAssistant('Revise '+ctx.code+' in TrialAgents CTIS (project '+ctx.project+'), using the open comments and any changed sources.')
     if(b.id==='selection-toolbar'){const sel=getSelection(),node=sel.anchorNode?.parentElement?.closest('.para');ctx.compose={quote:sel.toString().trim().slice(0,2000),section:node?.dataset.section};sel.removeAllRanges();return redraw()}
   }catch(err){toast(err.message)}
-})
-document.addEventListener('change',async e=>{
-  if(!ctx)return
-  const t=e.target;if(!t.matches?.('[data-supply-upload]')||!t.files?.[0])return
-  const file=t.files[0],out=$('.supplyout'),limit=host==='browser'?25:8
-  if(file.size>limit*1024*1024){if(out)out.textContent=host==='browser'?'Files can be up to 25 MB':'Files over 8 MB: upload them in the TrialAgents CTIS app';else toast('File too large');return}
-  try{
-    if(out)out.textContent='Uploading…'
-    await write('document.supply',{project:ctx.project,input:{document:ctx.data.document.id,file:{name:file.name,mime:file.type,content_base64:await fileToBase64(file)}}})
-    await changed('File supplied')
-  }catch(err){if(out)out.textContent=err.message;else toast(err.message)}
 })
 document.addEventListener('mouseup',()=>{
   if(!ctx)return
