@@ -5,17 +5,20 @@ import {z} from 'zod'
 import {content,changes,claim,finding,addressed,redactionCategories} from '../app/server/rules.mjs'
 
 export const origin='https://ctis.trialagents.com'
-export const claudeWidgetUri='ui://trialagents-ctis/claude-workspace-v1.html'
+// Versioned like Intel's and Pipeline's views: a new address whenever the view or its metadata changes, so Claude
+// never keeps an earlier copy. Earlier addresses still read (legacyWidgetUris) for conversations that hold them.
+export const claudeWidgetUri='ui://trialagents-ctis/claude-workspace-v2.html'
+export const legacyWidgetUris=['ui://trialagents-ctis/claude-workspace-v1.html']
 export const workspaceRequestTool='ctis_workspace_request'
 export const link=(project,{deliverable}={})=>origin+'/'+(project?'?project='+project+(deliverable?'&deliverable='+encodeURIComponent(deliverable):''):'')
 
 export const instructions='TrialAgents CTIS keeps CTIS submission projects: a plan of documents (rows, named by regulatory code such as L1_SIS-ICF) and steps (columns), with versions, findings and comments. '
   +'Your first answer in a TrialAgents CTIS conversation shows the workspace: call open_ctis before any other TrialAgents CTIS tool (with the project when the user names one), and pass the workspace_context it returns to every later call; calls without it do not run. '
   +'To plan: read_ctis with what=planning, then save_ctis action save_plan; the plan shows in the workspace next to the chat and the user asks for changes or says to start. '
-  +'A plan always goes into the workspace with save_plan, never as a table, list or spreadsheet in the chat: save the first proposal as soon as you have one, ask open questions in the chat, and save again with the answers. If the catalog cannot be read, plan from your knowledge of CTIS, save it anyway and say so. '
+  +'Draft first, then ask: never open with questions. Always save a rough plan first, assuming what you do not know (the planning guide gives the defaults), so the workspace shows it; then ask the open questions in the chat, each with the answer you assumed, and save again with the answers. A plan always goes into the workspace with save_plan, never as a table, list or spreadsheet in the chat. If the catalog cannot be read, plan from your knowledge of CTIS, save it anyway and say so. '
   +'To run: get_ctis_step (without a deliverable it returns the next one), do the work, save with save_ctis action save_version, and follow the returned next until it says to stop. '
   +'Take everything a step needs from get_ctis_step, never from earlier messages, so a run can continue in any conversation. '
-  +'For a new submission, create the project as soon as you know a study code and a name (ask only for those), so the workspace shows its plan table, empty at first; it fills in as you save the plan. Every save_ctis also shows the workspace, opened on the plan or on the deliverable just saved, so the user sees new documents, plan changes and what needs action without asking; do not call open_ctis again after a save. '
+  +'For a new submission, create the project at once without asking: take the study code and name from the user or the protocol, or use a provisional code (for example DRAFT-1) the user can change later. Every save_ctis also shows the workspace, opened on the plan or on the deliverable just saved, so the user sees new documents, plan changes and what needs action without asking; do not call open_ctis again after a save. '
   +'Whenever the user shares a document (the protocol, IB, a sponsor template), you must record it at once with save_ctis action record_resource, before planning or drafting from it: always its name, type and version; with file_base64 if you can read the file\'s bytes, or text if it is short enough to send; otherwise ask the user to upload the file on the Sources page so every step can search and quote it. Projects and plans do not need a source. '
   +'Supplied documents (most of Part I, and certificates or CVs in Part II) are not drafted: record the sponsor\'s file with save_ctis action supply_document, then run their Checklist. '
   +'Where a document\'s content template is a required national template, its deviation statement is made after the final document is approved, when the user asks or clicks Create in the workspace: get_ctis_step with deviation, then save_ctis action save_deviation. '
@@ -68,7 +71,7 @@ const schemas={
     name:s.optional().describe('create_project, update_project: project name. record_resource: source or template name.'),
     sponsor:s.optional(),phase:s.optional(),submission_type:s.optional(),eu_ct_number:s.optional(),countries:z.array(s).optional(),
     documents:z.array(z.object({}).passthrough()).optional().describe('save_plan: [{id: "D01", name, part: "I"|"II", country: "EU" or member state, language, code (regulatory code), variant, filename, population (id from planning.populations), based_on (the document it is adapted from, for example "D04"), supplied (true: provided by the sponsor, not drafted), redact (only to override whether a redacted version is needed)}] in plan order.'),
-    planning:z.object({}).passthrough().optional().describe('save_plan: {populations: [{id, label, description, reason}], part1_scope: in_plan|completed_outside|later, reference_package: {country, language} or null, format_choice: sponsor_format|country_format, notes}. Agree these with the user first (see the planning guide).'),
+    planning:z.object({}).passthrough().optional().describe('save_plan: {populations: [{id, label, description, reason}], part1_scope: in_plan|completed_outside|later, reference_package: {country, language} or null, format_choice: sponsor_format|country_format, notes}. Assume these in the first draft (the planning guide gives the defaults) and confirm them with the user after saving.'),
     steps:z.array(z.object({}).passthrough()).optional().describe('save_plan: [{type: draft|qc|style|checklist|team|guide|custom, name?, instruction?, paused?}] in order. Default: draft, qc, style.'),
     not_applicable:z.array(z.object({document:s,step:s})).optional().describe('save_plan: cells that do not apply, for example {document: "D01", step: "DR"}.'),
     category:z.enum(['source','template']).optional(),type:s.optional().describe('record_resource: Protocol, Investigator’s brochure, Study manual, Writing template, Checklist, Word layout, SOP or guideline …'),
@@ -184,7 +187,7 @@ const handlers={
     switch(a.action){
       case 'create_project':{
         const r=await run({...base,op:'project.create',input:pick(a,projectFields)})
-        return {...r,open:{view:'plan',project:r.project.id},url:link(r.project.id),next_hint:'If the user has shared any document (protocol, synopsis, IB, template), record each one now with save_ctis action record_resource and project '+r.project.id+': name, type and version at least, with its text or file if you have it. Then read the planning checklists with read_ctis (what: planning) and save the proposed plan with save_ctis action save_plan (revision 0).'}
+        return {...r,open:{view:'plan',project:r.project.id},url:link(r.project.id),next_hint:'If the user has shared any document (protocol, synopsis, IB, template), record each one now with save_ctis action record_resource and project '+r.project.id+': name, type and version at least, with its text or file if you have it. Then read the planning checklists with read_ctis (what: planning) and save a rough draft plan with save_ctis action save_plan (revision 0) straight away, assuming what you do not know; ask the user only after it is saved.'}
       }
       case 'update_project':needs(a,['project','revision']);return {...await run({...base,op:'project.update',project:a.project,revision:a.revision,input:pick(a,projectFields)}),open:{view:'plan',project:a.project},url:link(a.project)}
       case 'save_plan':{
@@ -195,7 +198,7 @@ const handlers={
           steps:r.steps.map(x=>x.id+' '+x.name),url:link(a.project),
           ...(r.language_check?.length?{language_check:r.language_check}:{}),
           next_hint:(r.language_check?.length?'Languages to confirm: the country checklists list '+r.language_check.map(g=>g.country+' '+g.code+(g.variant?' '+g.variant:'')+': '+g.missing.join(', ')).join('; ')+' as well. Add a document per language the sites need (for example by region in Belgium), or tell the user why it is not needed. ':'')
-            +'The plan is saved and the workspace shows it. Summarise it for the user, and when they say to start, call get_ctis_step with project '+a.project+'.'}
+            +'The plan is saved and the workspace shows it. Summarise it in a few lines and ask the open questions, each with the answer you assumed; save again with the answers. When the user says to start, call get_ctis_step with project '+a.project+'.'}
       }
       case 'record_resource':{
         if(a.file_base64&&!a.file_name)throw Object.assign(new Error('save_ctis record_resource with file_base64 needs file_name'),{status:400})

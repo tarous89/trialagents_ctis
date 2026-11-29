@@ -1,7 +1,7 @@
 // Streamable HTTP MCP endpoint, as in Pipeline: one handler per assistant audience, the same tools and store.
 import {createHmac} from 'node:crypto'
 import {Server,createMcpHandler} from '@modelcontextprotocol/server'
-import {toolList,invoke,invokeWorkspaceRequest,instructions,origin,claudeWidgetUri,workspaceRequestTool} from './tools.mjs'
+import {toolList,invoke,invokeWorkspaceRequest,instructions,origin,claudeWidgetUri,legacyWidgetUris,workspaceRequestTool} from './tools.mjs'
 
 export const claudeResource='https://mcp.trialagents.com/ctis/claude'
 export const chatgptResource='https://mcp.trialagents.com/ctis/chatgpt'
@@ -44,8 +44,8 @@ export function ctisHttp({authorize,run,readWidget,audience=claudeResource,versi
       })
       server.setRequestHandler('resources/list',()=>({resources:[{uri:claudeWidgetUri,name:'TrialAgents CTIS workspace',mimeType:mime,_meta:widgetMeta}]}))
       server.setRequestHandler('resources/read',async({params})=>{
-        if(params.uri!==claudeWidgetUri||!readWidget)throw new Error('Unknown TrialAgents CTIS resource')
-        return {contents:[{uri:claudeWidgetUri,mimeType:mime,text:await readWidget(),_meta:widgetMeta}]}
+        if(![claudeWidgetUri,...legacyWidgetUris].includes(params.uri)||!readWidget)throw new Error('Unknown TrialAgents CTIS resource')
+        return {contents:[{uri:params.uri,mimeType:mime,text:await readWidget(),_meta:widgetMeta}]}
       })
       return server
     },{legacy:'stateless',maxRequestBodySize:12_000_000}) // uploads from the workspace view: up to 8 MB files

@@ -7,10 +7,20 @@ import {nav} from './nav.js'
 export const appOrigin='https://ctis.trialagents.com'
 const app=new App({name:'TrialAgents CTIS',version:'0.1.0'},{tools:{},availableDisplayModes:['inline','fullscreen']},{autoResize:false})
 let target=null
-const ready=app.connect().then(()=>{
-  const d=app.getHostContext()?.containerDimensions
-  if(!d?.height)void app.sendSizeChanged({height:Math.min(d?.maxHeight||760,760)}).catch(()=>{})
-})
+// As Intel's workspace: once connected, ask Claude to show the workspace in its panel next to the chat
+// (fullscreen display mode). Asked once; if Claude declines, the view stays inline at a fixed height.
+let displayRequested=false
+async function showNextToChat(ctx){
+  if(ctx?.displayMode==='fullscreen'){displayRequested=true;return}
+  if(displayRequested||!ctx?.availableDisplayModes?.includes('fullscreen'))return
+  displayRequested=true
+  try{await app.requestDisplayMode({mode:'fullscreen'})}catch{/* stays inline */}
+}
+function fit(ctx){
+  const d=ctx?.containerDimensions
+  if(!d?.height&&ctx?.displayMode!=='fullscreen')void app.sendSizeChanged({height:Math.min(d?.maxHeight||760,760)}).catch(()=>{})
+}
+const ready=app.connect().then(()=>{const ctx=app.getHostContext();fit(ctx);void showNextToChat(ctx)})
 
 window.ctisHost={
   name:'Claude',
@@ -43,5 +53,5 @@ app.ontoolresult=result=>{
   target={view:next.view,project:next.project??null,deliverable:next.deliverable??null}
   if(nav.state)void nav.go(target.view,{project:target.project,deliverable:target.deliverable})
 }
-app.onhostcontextchanged=ctx=>{const d=ctx?.containerDimensions;if(!d?.height&&ctx?.displayMode!=='fullscreen')void app.sendSizeChanged({height:Math.min(d?.maxHeight||760,760)}).catch(()=>{})}
+app.onhostcontextchanged=ctx=>{fit(ctx);void showNextToChat(ctx)}
 app.onteardown=async()=>({})

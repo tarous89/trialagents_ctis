@@ -45,8 +45,11 @@ test('Claude runs a submission over MCP: plan, loop, block, resume in a new conv
     const listed=(await rpc('resources/list')).resources[0],read=(await rpc('resources/read',{uri:listed.uri})).contents[0]
     assert.equal(listed.mimeType,'text/html;profile=mcp-app');assert.equal(read.text,'<html><head></head><body>workspace</body></html>')
     for(const meta of [listed._meta,read._meta])assert.deepEqual(meta.ui,{domain:expected,csp:{connectDomains:[],resourceDomains:[]}})
+    assert.equal(listed.uri,'ui://trialagents-ctis/claude-workspace-v2.html','a new address for the changed view')
+    const old=(await rpc('resources/read',{uri:'ui://trialagents-ctis/claude-workspace-v1.html'})).contents[0]
+    assert.equal(old.uri,'ui://trialagents-ctis/claude-workspace-v1.html');assert.equal(old.text,read.text,'conversations holding the old address still get the view')
     const init=await rpc('initialize',{protocolVersion:'2025-11-25',clientInfo:{name:'test',version:'1'},capabilities:{}})
-    assert.equal(init.serverInfo.name,'TrialAgents CTIS');assert.match(init.instructions,/get_ctis_step/)
+    assert.equal(init.serverInfo.name,'TrialAgents CTIS');assert.match(init.instructions,/get_ctis_step/);assert.match(init.instructions,/never open with questions/)
   })
 
   await t.test('four tools, so at most four permission prompts; only save_ctis writes, and it never overwrites or deletes',async()=>{

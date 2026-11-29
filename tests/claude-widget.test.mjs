@@ -47,7 +47,8 @@ test('Claude shows the workspace, works through the app-only tool, and sends ass
 
   const host=await build({stdin:{resolveDir:fileURLToPath(root),contents:`
     import {AppBridge,PostMessageTransport} from '@modelcontextprotocol/ext-apps/app-bridge';
-    const iframe=document.querySelector('iframe'),bridge=new AppBridge(null,{name:'test',version:'1'},{serverTools:{},openLinks:{},message:{text:{}},downloadFile:{}});
+    const iframe=document.querySelector('iframe'),bridge=new AppBridge(null,{name:'test',version:'1'},{serverTools:{},openLinks:{},message:{text:{}},downloadFile:{}},{hostContext:{displayMode:'inline',availableDisplayModes:['inline','fullscreen']}});
+    bridge.onrequestdisplaymode=p=>window.display(p.mode).then(()=>({mode:p.mode}));
     bridge.oncalltool=p=>window.dispatch(p);bridge.onopenlink=p=>window.opened(p.url).then(()=>({}));
     bridge.onmessage=p=>window.sent(p).then(()=>({}));
     bridge.oninitialized=()=>bridge.sendToolResult(${JSON.stringify({content:open.content,structuredContent:open.structuredContent})});
@@ -56,6 +57,7 @@ test('Claude shows the workspace, works through the app-only tool, and sends ass
   const page=await browser.newPage({viewport:{width:1200,height:860}}),links=[],messages=[],calls=[],errors=[],appOrigin=[]
   page.on('pageerror',e=>errors.push(e.message))
   await page.exposeFunction('sent',p=>messages.push(p.content?.[0]?.text))
+  const modes=[];await page.exposeFunction('display',m=>modes.push(m))
   await page.exposeFunction('opened',u=>links.push(u))
   await page.exposeFunction('dispatch',async p=>{calls.push(p.arguments?.request?.op??p.name);return tool(p.name,p.arguments)})
   // Claude's sandbox: nothing from outside origins.
@@ -71,6 +73,8 @@ test('Claude shows the workspace, works through the app-only tool, and sends ass
   const frame=page.frameLocator('iframe')
   await frame.locator('#matrix').waitFor({timeout:10000}).catch(async e=>{throw new Error(JSON.stringify({errors,calls}),{cause:e})})
   assert.match(await frame.locator('#planpage h1').innerText(),/EX-101/)
+  // As Intel's workspace: the view asks Claude, once, to open in the panel next to the chat.
+  assert.deepEqual(modes,['fullscreen'])
   if(process.env.CTIS_SCREENSHOT)await page.screenshot({path:process.env.CTIS_SCREENSHOT})
   // Header: back to the app.
   await frame.locator('[data-open-app]').click()

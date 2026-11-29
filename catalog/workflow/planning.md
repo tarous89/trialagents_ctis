@@ -1,7 +1,7 @@
 ---
 id: planning
 name: Planning a submission
-version: 1.4
+version: 1.5
 effective: 2026-11-29
 use_when: Before saving or changing a project's document plan.
 applies_to: [planning]
@@ -10,9 +10,20 @@ Goal: one plan that lists every document the submission needs, per part, country
 
 Follow the competent authorities' and ethics bodies' own guidance exactly, as given in each country's planning checklist (for example AKEK, BfArM and PEI for Germany). Where two sources disagree, the newer official guidance wins; say so in the plan summary.
 
+## 0. Draft first, then ask
+
+Always save a rough plan before asking anything. Never open with questions: the user refines a plan they can see in the workspace.
+
+1. Take what the user and their documents give you; for everything else assume the defaults below and mark each as an assumption.
+2. Save the draft plan (section 4), so it shows in the workspace.
+3. Then, in the chat, summarise it in a few lines and ask the open questions together, at most five, each with the answer you assumed, so the user can just confirm or correct.
+4. Save again with the answers. Repeat until the user says to start.
+
+Defaults when not given: submission type initial application; the member states the user named (if none, a plan of Part I only, and ask for the countries); each country's main official language; one population, "All study participants", unless the protocol clearly shows more (section 2); Part I in the plan; the first country named as the reference package, in its main language; `country_format`; steps Draft, Source QC, Style. For a new project without a study code, use the protocol's code, or a provisional one (for example `DRAFT-1`) that the user can change.
+
 ## 1. Establish the facts
 
-Read the protocol (and any synopsis, IB, previous submission or sponsor documents the user gives you). Confirm with the user only what you cannot find: submission type, member states and languages, sponsor, study code. Then agree these planning choices with the user, proposing an answer for each:
+Read the protocol (and any synopsis, IB, previous submission or sponsor documents the user gives you). What you cannot find (submission type, member states and languages, sponsor, study code) is assumed as in section 0 and asked after the draft is saved. Propose an answer for each of these planning choices, save it with the draft, and ask the user to confirm them afterwards:
 
 - **Part I:** include it in the plan, completed outside TrialAgents (record its documents as sources), or left for later. Part I never blocks Part II. In the plan, Part I is mostly a readiness check of the sponsor's documents (see section 5).
 - **Starting material:** what already exists (protocol only, or sponsor documents such as an existing participant information). Record existing documents as sources; they are the starting point of a Draft.
@@ -56,4 +67,4 @@ Nothing waits for approval. When the next document is adapted from a reference d
 6. **Supplied documents** (`supplied: true`): only documents written by someone else that TrialAgents cannot draft: most of Part I (protocol, synopsis, IB or SmPC, IMPD, GMP documents, scientific advice) and, in Part II, certificates and statements from third parties (insurance certificate, GCP training certificates, fee or finance statements the sponsor issues). Never mark as supplied a document with a template the assistant can fill: recruitment arrangements (K1), CVs (M1), declarations of interests (M2), site suitability (N1) and similar forms are drafted from their templates, with the parts the PI or site must complete left empty; the plan shows who must fill in or sign them (from the country checklist) in the Submission notes column. Their Draft column shows "Supplied" once the file is recorded; their steps are Draft and Checklist, with Source QC and Style not applicable. Use the planning checklist's `provided_by`: `sponsor` rows are supplied; `either` rows (for example a national-language synopsis or label) are supplied when the sponsor has them, otherwise the assistant prepares them from the approved English document (`based_on`) with all steps.
 7. **Part I from the protocol.** List the Part I rows that apply to this study from the protocol or synopsis: an IB or an SmPC per product, an IMPD per product (simplified where allowed), GMP documents by where the product is made, an AxMPD for auxiliary products, scientific advice and PIP documents if any, the labels, a DSMB charter if there is a committee, and a D4 document for each questionnaire, diary or scale used for a primary or secondary endpoint. Add the national-language versions the member states in the plan require (the Part I checklist lists them per member state). Say which rows you assumed.
 8. **Redacted documents:** the documents CTIS publishes (protocol, synopsis, endpoint patient-facing documents, SmPC, recruitment and subject information documents) get a "Redacted documents" entry automatically, made after their final version is approved. Set `redact: false` for one that will not be published, or `redact: true` for another document the user wants redacted.
-9. Save with `save_ctis` (`save_plan`): the documents (with `population`, `based_on`, `supplied` and `redact` where they apply) and `planning` (`populations`, `part1_scope`, `reference_package`, `format_choice`). The plan opens in the workspace. Summarise it in a few lines: populations, documents per part and country, the order, assumptions, and anything the catalog did not cover. Do not start drafting until the user says to start.
+9. Save with `save_ctis` (`save_plan`): the documents (with `population`, `based_on`, `supplied` and `redact` where they apply) and `planning` (`populations`, `part1_scope`, `reference_package`, `format_choice`). The plan opens in the workspace. Summarise it in a few lines: populations, documents per part and country, the order, assumptions, and anything the catalog did not cover; then ask the open questions (section 0). Save again with the answers. Do not start drafting documents until the user says to start.
