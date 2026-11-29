@@ -7,7 +7,8 @@ import {PGlite} from '@electric-sql/pglite'
 import {ctis} from '../app/server/store.mjs'
 import {publishCatalog} from '../app/server/catalog.mjs'
 import {loadCoreCatalogDir as loadCatalogDir} from '../app/server/catalog-files.mjs'
-import {ctisHttp,protectedResource,claudeResource,metadataPath} from '../mcp/http.mjs'
+import {ctisHttp,protectedResource,claudeResource,metadataPath,claudeDomain} from '../mcp/http.mjs'
+import {createHash} from 'node:crypto'
 
 test('Claude runs a submission over MCP: plan, loop, block, resume in a new conversation, revise',async t=>{
   const pg=new PGlite();t.after(()=>pg.close())
@@ -15,7 +16,7 @@ test('Claude runs a submission over MCP: plan, loop, block, resume in a new conv
   const db={transaction:fn=>pg.transaction(tx=>fn(async(sql,p)=>(await tx.query(sql,p)).rows))}
   await publishCatalog(db,await loadCatalogDir(fileURLToPath(new URL('../catalog',import.meta.url))))
   const store=ctis(db),user={id:'u:alex',email:'alex@example.org',firstName:'Alex',lastName:'Morgan'}
-  const serve=ctisHttp({authorize:(token,aud)=>token==='good'&&aud===claudeResource?user:null,run:store})
+  const serve=ctisHttp({authorize:(token,aud)=>token==='good'&&aud===claudeResource?user:null,run:store,readWidget:async()=>'<html><head></head><body>workspace</body></html>'})
   let id=0
   const post=(method,params,token='good')=>serve(new Request(claudeResource,{method:'POST',
     headers:{authorization:'Bearer '+token,'content-type':'application/json',accept:'application/json, text/event-stream'},
@@ -37,6 +38,12 @@ test('Claude runs a submission over MCP: plan, loop, block, resume in a new conv
     assert.deepEqual(meta.authorization_servers,['https://intel.trialagents.com/oauth/intel'])
     const adapter=await (await import('node:fs/promises')).readFile(new URL('../integration/shared-web/lib/adapter.ts',import.meta.url),'utf8')
     assert.match(adapter,/protectedResource\(oauthIssuer\(\)\+'\/oauth\/intel',ctisResource\(\)\)/,'the host passes the same issuer')
+    // The workspace view: Claude displays it only with its own sandbox domain for this server URL.
+    const expected=createHash('sha256').update('https://mcp.trialagents.com/ctis/claude').digest('hex').slice(0,32)+'.claudemcpcontent.com'
+    assert.equal(claudeDomain(claudeResource),expected)
+    const listed=(await rpc('resources/list')).resources[0],read=(await rpc('resources/read',{uri:listed.uri})).contents[0]
+    assert.equal(listed.mimeType,'text/html;profile=mcp-app');assert.equal(read.text,'<html><head></head><body>workspace</body></html>')
+    for(const meta of [listed._meta,read._meta])assert.deepEqual(meta.ui,{domain:expected,csp:{connectDomains:[],resourceDomains:[]}})
     const init=await rpc('initialize',{protocolVersion:'2025-11-25',clientInfo:{name:'test',version:'1'},capabilities:{}})
     assert.equal(init.serverInfo.name,'TrialAgents CTIS');assert.match(init.instructions,/get_ctis_step/)
   })

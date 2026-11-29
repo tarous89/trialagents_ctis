@@ -156,6 +156,12 @@ test('through the MCP tools: supply_document, get_ctis_step with redaction, save
   assert.deepEqual(s.open,{view:'plan',project:p,deliverable:'D01-DR'})
   await call('save_ctis',{action:'save_version',request_id:randomUUID(),project:p,deliverable:'D01-CL',base:0})
   await run(owner,{op:'approval.create',project:p,input:{deliverable:'D01-CL',n:1},requestId:randomUUID()},'web')
+  // A source the user gave in the chat: recorded with its text, then searchable.
+  const src=await call('save_ctis',{action:'record_resource',request_id:randomUUID(),project:p,category:'source',name:'EX-2 protocol',type:'Protocol',version:'1.0',
+    text:'# Eligibility\nAdults aged 18 years or older with condition Y.\n# Visits\nFollow-up at week 12.'})
+  assert.equal(src.stored,true);assert.ok(src.passages>=2)
+  const found=await call('read_ctis_source',{project:p,query:'follow-up week'})
+  assert.match(found.passages[0].text,/week 12/)
   const ctx=await call('get_ctis_step',{project:p,redaction:'D01'})
   assert.equal(ctx.final.file.kind,'docx');assert.match(JSON.stringify(ctx.content),/Jane Doe/)
   const red=await call('save_ctis',{action:'save_redaction',request_id:randomUUID(),project:p,document:'D01',terms:[{text:'Jane Doe',category:'name'}]})

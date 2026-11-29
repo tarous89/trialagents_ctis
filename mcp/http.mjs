@@ -1,14 +1,16 @@
 // Streamable HTTP MCP endpoint, as in Pipeline: one handler per assistant audience, the same tools and store.
+import {createHash} from 'node:crypto'
 import {Server,createMcpHandler} from '@modelcontextprotocol/server'
 import {toolList,invoke,invokeWorkspaceRequest,instructions,origin,claudeWidgetUri,workspaceRequestTool} from './tools.mjs'
 
 export const claudeResource='https://mcp.trialagents.com/ctis/claude'
 export const chatgptResource='https://mcp.trialagents.com/ctis/chatgpt'
 const mime='text/html;profile=mcp-app'
-// Claude shows the bundled workspace and frames nothing, so it declares no connect or frame origins. No ui.domain:
-// Claude accepts only its own <sha256(server URL)>.claudemcpcontent.com form there and refuses to display the view
-// otherwise; the workspace needs no dedicated origin because every request goes through the MCP connection.
-const widgetMeta={ui:{csp:{connectDomains:[],resourceDomains:[]},prefersBorder:false}}
+// Claude shows the bundled workspace and frames nothing, so it declares no connect or frame origins. Its sandbox
+// domain must be Claude's own form for this server URL: <first 32 hex of sha256(server URL)>.claudemcpcontent.com
+// (as Pipeline's Claude endpoint does); any other value, or none, and Claude does not display the view.
+export const claudeDomain=audience=>createHash('sha256').update(audience).digest('hex').slice(0,32)+'.claudemcpcontent.com'
+const widgetMetaFor=audience=>({ui:{domain:claudeDomain(audience),csp:{connectDomains:[],resourceDomains:[]}}})
 const assistantFor=audience=>new URL(audience).pathname==='/ctis/chatgpt'?'ChatGPT':'Claude'
 export const metadataPath=audience=>'/.well-known/oauth-protected-resource'+new URL(audience).pathname
 
@@ -22,7 +24,7 @@ export function protectedResource(issuer='https://intel.trialagents.com/oauth/in
 // authorize(token, audience) -> user {id, email, firstName, lastName} or null
 // run(user, request, source) -> the store's execute; readWidget() -> the bundled workspace (dist/ctis-claude.html)
 export function ctisHttp({authorize,run,readWidget,audience=claudeResource,version='0.1.0'}){
-  const assistant=assistantFor(audience)
+  const assistant=assistantFor(audience),widgetMeta=widgetMetaFor(audience)
   return async request=>{
     if(new URL(request.url).pathname!==new URL(audience).pathname)return new Response(null,{status:404})
     const token=/^Bearer (\S+)$/i.exec(request.headers.get('authorization')??'')?.[1]

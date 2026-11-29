@@ -614,12 +614,19 @@ const ops={
       [id,ownerId,i.category,i.name,i.type,i.version,i.doc_date,json(i.scope),i.notes,i.link?'link':'name',i.link??null,c.user.id,person(c.user),c.source])
     const attached=!!(c.access&&i.attach_to_project&&c.access.owner)
     if(attached)await c.q('INSERT INTO ctis.project_resource VALUES($1,$2) ON CONFLICT DO NOTHING',[c.access.project.id,id])
+    // The source itself, when the assistant has it: stored, split into passages, searchable and quotable like an upload.
+    let stored=null
+    if(i.text||i.file){
+      const up=i.file?{name:i.file.name,mime:i.file.mime,buffer:Buffer.from(i.file.content_base64,'base64')}
+        :{name:i.name.replace(/[^\w.-]+/g,'_').slice(0,120)+'.txt',mime:'text/plain',buffer:Buffer.from(i.text,'utf8')}
+      try{stored=await attachUpload(c.q,{resourceId:id,ownerId,...up})}catch(e){check(false,e.message,e.status??400)}
+    }
     await audit(c,'resource.recorded',i.name,{id,category:i.category,version:i.version,attached},c.access?.project??{owner_id:ownerId,id:null})
     const older=await one(c.q,"SELECT version FROM ctis.resource WHERE owner_id=$1 AND category=$2 AND lower(name)=lower($3) AND id<>$4 AND version<>$5 ORDER BY created_at DESC LIMIT 1",[ownerId,i.category,i.name,id,i.version])
     if(older){const to=(await one(c.q,'SELECT email FROM ctis.account WHERE user_id=$1',[ownerId]))?.email
       await enqueue(c.q,{owner:ownerId,project:c.access?.project.id,recipient:to,category:'source',dedupe:'source:'+id,subject:'New version of '+i.name,
         message:i.name+(i.version?' v'+i.version:'')+' was recorded'+(older.version?' (earlier: v'+older.version+')':'')+'. Documents made with the earlier version may need a rerun.',link:mailLink(c.access?.project.id)})}
-    return {resource:id,attached}
+    return {resource:id,attached,...(stored?{stored:true,passages:stored.chunks}:{stored:false})}
   }},
   // Uploads come through the app (browser or the workspace inside an assistant), never as tool arguments.
   'resource.upload':{write:true,people:true,async run(c){

@@ -14,6 +14,7 @@ export const instructions='TrialAgents CTIS keeps CTIS submission projects: a pl
   +'To run: get_ctis_step (without a deliverable it returns the next one), do the work, save with save_ctis action save_version, and follow the returned next until it says to stop. '
   +'Take everything a step needs from get_ctis_step, never from earlier messages, so a run can continue in any conversation. '
   +'Show the workspace with open_ctis on the first TrialAgents CTIS request in a conversation. Every save_ctis also shows the workspace, opened on the plan or on the deliverable just saved, so the user sees new documents, plan changes and what needs action without asking; do not call open_ctis again after a save. '
+  +'When the user gives you a source (the protocol, IB, a sponsor template), record it at once with save_ctis action record_resource: with file_base64 if you can read the file\'s bytes, with text if it is short enough to send, otherwise by name and version, and ask the user to upload the file on the Sources page so every step can search and quote it. '
   +'Supplied documents (most of Part I, and certificates or CVs in Part II) are not drafted: record the sponsor\'s file with save_ctis action supply_document, then run their Checklist. '
   +'Redacted documents for publication are made only from an approved final version, and only when the user asks or clicks Redact: get_ctis_step with redaction, then save_ctis action save_redaction. '
   +'People approve documents, use Ignore and continue and share in the TrialAgents CTIS app; you cannot. '
@@ -58,6 +59,7 @@ const schemas={
     not_applicable:z.array(z.object({document:s,step:s})).optional().describe('save_plan: cells that do not apply, for example {document: "D01", step: "DR"}.'),
     category:z.enum(['source','template']).optional(),type:s.optional().describe('record_resource: Protocol, Investigator’s brochure, Study manual, Writing template, Checklist, Word layout, SOP or guideline …'),
     version:s.optional().describe('record_resource: the version read from the document.'),doc_date:s.optional(),notes:s.optional(),link:s.optional(),attach_to_project:z.boolean().optional(),
+    text:s.optional().describe('record_resource: the source\'s full text, when you have it and it is not too long to send (for example a synopsis). Stored as a searchable source.'),
     deliverable:code.optional().describe('save_version, reply.'),
     base:z.int().min(0).optional().describe('save_version: the current version number from get_ctis_step (0 for the first).'),
     content:content.optional().describe('save_version: the full document: {title, sections: [{id, heading, blocks}]}.'),
@@ -68,8 +70,8 @@ const schemas={
     thread:z.int().positive().optional().describe('reply: the finding or comment number.'),text:s.optional().describe('reply: your reply.'),
     document:s.regex(/^D[0-9]{2,3}$/).optional().describe('supply_document, save_redaction: the document id, for example D01.'),
     resource:uuid.optional().describe('supply_document: a stored source of the project that holds the file.'),
-    file_base64:s.optional().describe('supply_document: the file the user gave you (PDF, Word or text), base64, up to 25 MB. Only if you can read the file\'s bytes; otherwise ask the user to upload it in the workspace.'),
-    file_name:s.optional().describe('supply_document: the file name, with its extension.'),
+    file_base64:s.optional().describe('supply_document, record_resource: the file the user gave you (PDF, Word or text), base64, up to 25 MB. Only if you can read the file\'s bytes; otherwise ask the user to upload it in the workspace.'),
+    file_name:s.optional().describe('supply_document, record_resource: the file name, with its extension.'),
     held_outside:z.boolean().optional().describe('supply_document: true when the user confirms the final file is ready but kept outside TrialAgents CTIS.'),
     sponsor_version:s.optional().describe('supply_document: the version written in the document, for example 3.0.'),
     terms:z.array(z.strictObject({text:s.describe('The exact text as it appears in the document.'),category:z.enum(redactionCategories),reason:s.optional()})).optional()
@@ -179,7 +181,13 @@ const handlers={
           steps:r.steps.map(x=>x.id+' '+x.name),url:link(a.project),
           next_hint:'The plan is saved and the workspace shows it. Summarise it for the user, and when they say to start, call get_ctis_step with project '+a.project+'.'}
       }
-      case 'record_resource':return {...await run({...base,op:'resource.record',project:a.project,input:pick(a,['category','name','type','version','doc_date','notes','link','attach_to_project'])}),open:a.project?{view:'plan',project:a.project}:{view:'projects'},url:link(a.project)}
+      case 'record_resource':{
+        if(a.file_base64&&!a.file_name)throw Object.assign(new Error('save_ctis record_resource with file_base64 needs file_name'),{status:400})
+        const r=await run({...base,op:'resource.record',project:a.project,input:{...pick(a,['category','name','type','version','doc_date','notes','link','attach_to_project','text']),
+          ...(a.file_base64?{file:{name:a.file_name,content_base64:a.file_base64}}:{})}})
+        return {...r,open:a.project?{view:'plan',project:a.project}:{view:'projects'},url:link(a.project),
+          next_hint:r.stored?'Stored: the steps can search and quote it with read_ctis_source.':'Recorded by name and version only. Ask the user to upload the file on the Sources page of the workspace (or the app) so the steps can search and quote it.'}
+      }
       case 'save_version':{
         needs(a,['project','deliverable','base'])
         const r=await run({...base,op:'version.save',project:a.project,input:pick(a,['deliverable','base','content','changes','claims','findings','addressed','fill','note','continue_past'])})

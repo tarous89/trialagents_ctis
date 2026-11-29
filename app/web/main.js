@@ -119,7 +119,19 @@ async function planPage(){
     +[p.sponsor&&'<span>'+E(p.sponsor)+'</span>',p.countries.length&&'<span class="ccodes">'+p.countries.map(ctry).join('')+'</span>',
       plan.resources&&'<span><button type="button" class="link" data-tab="sources" data-filter-project="'+p.id+'">'+plural(plan.resources.filter(r=>r.category==='source').length,'source')+'</button><span class="sepdot">·</span><button type="button" class="link" data-tab="templates" data-filter-project="'+p.id+'">'+plural(plan.resources.filter(r=>r.category==='template').length,'template')+'</button></span>'].filter(Boolean).join('<b>·</b>')
     +'</div></div><div class="planbuttons">'+(owner?'<button type="button" data-edit-project="'+p.id+'">Project details</button>':'<span class="tag">'+(plan.role==='editor'?'Can edit':'Shared with you')+'</span>')+'</div></div></div>'
-  if(!plan.documents.length)return head+'<section class="sheet"><div class="pad empty-panel"><h2>No submission plan yet</h2><p>Ask Claude or ChatGPT to propose the documents for this submission. The assistant uses the TrialAgents planning checklists for each country, lists each document with its regulatory code, language and filename, and saves the plan here.</p><p class="prompt">“Plan the CTIS documents for '+E(p.code)+'.”</p></div></section>'
+  if(!plan.documents.length){
+    // No plan yet: what happens next, and one click to ask the assistant (inside Claude or ChatGPT) or copy the prompt.
+    const prompt='Plan the CTIS documents for '+p.code+'.',inAssistant=host!=='browser',sources=plan.resources?.filter(r=>r.category==='source').length??0
+    return head+'<section class="sheet emptyplan"><div class="emptyplan-icon">'+icon('file')+'</div><h2>No submission plan yet</h2>'
+      +'<p class="emptyplan-lead">'+(inAssistant?E(window.ctisHost?.name??'The assistant'):'Claude or ChatGPT')+' proposes the documents from the TrialAgents planning checklists for Part I and each country, and saves the plan here.</p>'
+      +'<ol class="emptyplan-steps">'
+      +'<li><span>1</span><div><strong>Add the protocol</strong><small>'+(sources?plural(sources,'source')+' recorded. ':'')+'Upload it under <button type="button" class="link" data-tab="sources" data-filter-project="'+p.id+'">Sources</button> so every step can search and quote it.</small></div></li>'
+      +'<li><span>2</span><div><strong>Ask for the plan</strong><small>Part I and Part II documents per country, language and population, with their steps.</small></div></li>'
+      +'<li><span>3</span><div><strong>Review it here</strong><small>Ask for changes in the chat, then say when to start drafting.</small></div></li></ol>'
+      +'<div class="emptyplan-prompt"><span>“'+E(prompt)+'”</span>'+(inAssistant
+        ?'<button type="button" class="btn primary" data-ask-plan="'+E(prompt)+'">'+icon('play')+' Ask '+E(window.ctisHost?.name??'the assistant')+'</button>'
+        :'<button type="button" class="btn" data-copy-prompt="'+E(prompt)+'">Copy prompt</button>')+'</div></section>'
+  }
   const docs=plan.documents.filter(d=>(!f.part||d.part===f.part)&&(!f.country||d.country===f.country)&&(!f.language||d.language===f.language))
   const steps=plan.steps
   const firstCell=d=>d.cells.find(c=>c.status!=='not_applicable')
@@ -230,6 +242,8 @@ document.addEventListener('click',async e=>{
     if(d.openApp!==undefined)return window.ctisHost.openLink(appLink())
     if(d.redact){const doc=state.plan.documents.find(x=>x.id===d.redact),v=doc.final.version
       return askAssistant('Redact '+doc.id+' ('+doc.name+', approved v'+v+') in TrialAgents CTIS project '+state.plan.project.code+' (project '+state.plan.project.id+'): prepare its redacted version for publication.')}
+    if(d.askPlan)return askAssistant(d.askPlan)
+    if(d.copyPrompt){try{await navigator.clipboard.writeText(d.copyPrompt);toast('Prompt copied. Paste it in Claude or ChatGPT.')}catch{toast(d.copyPrompt)};return}
     if(d.continuePlan!==undefined)return askAssistant('Continue the TrialAgents CTIS plan for '+state.plan.project.code+' (project '+state.plan.project.id+').')
     // Inside an assistant, links open through the host; Word files download through it.
     if(host!=='browser'&&b.tagName==='A'){e.preventDefault();return hostLink(b.getAttribute('href'))}

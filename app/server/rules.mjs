@@ -115,7 +115,11 @@ export const inputs={
   'approval.create':z.strictObject({deliverable,n:z.int().positive()}),
   'resource.record':z.strictObject({category:z.enum(['source','template']),name,type:text(100).min(1),version:text(50).default(''),doc_date:text(40).default(''),
     notes:text(2000).default(''),link:z.url().refine(u=>/^https?:/.test(u),'must be http or https').optional(),
-    scope:z.record(z.string(),z.unknown()).default({}),attach_to_project:z.boolean().default(true)}),
+    scope:z.record(z.string(),z.unknown()).default({}),attach_to_project:z.boolean().default(true),
+    // The source itself, when the assistant has it: its text, or the file a user gave it (stored, searchable and quotable).
+    text:z.string().max(2_000_000).optional(),
+    file:z.strictObject({name:text(255).min(1),mime:text(200).default(''),content_base64:z.string().min(1).max(36_000_000)}).optional()})
+    .refine(v=>!(v.text&&v.file),'give text or file, not both'),
   'resources.set':z.strictObject({resources:z.array(uuid).max(500)}),
   'resource.upload':z.strictObject({resource:uuid,name:text(255).min(1),mime:text(200).default(''),content_base64:z.string().min(1).max(36_000_000)}),
   'source.search':z.strictObject({query:text(500).min(2),resource:uuid.optional(),document:documentId.optional(),limit:z.int().min(1).max(20).default(8)}),
