@@ -1,5 +1,6 @@
-// Claude host: the workspace is bundled into the MCP App view. Claude does not let the view call
+// Assistant host (Claude and ChatGPT): the workspace is bundled into the MCP App view. Claude does not let the view call
 // ctis.trialagents.com, so data travels through the app-only ctis_workspace_request tool on the same MCP connection.
+// ChatGPT runs the same view over the same MCP Apps bridge; the build sets CTIS_HOST to name the assistant.
 // This module must be imported before main.js.
 import {App} from '@modelcontextprotocol/ext-apps'
 import {nav} from './nav.js'
@@ -27,7 +28,7 @@ function fit(ctx){
 const ready=app.connect().then(()=>{const ctx=app.getHostContext();fit(ctx);void showNextToChat(ctx)})
 
 window.ctisHost={
-  name:'Claude',
+  name:process.env.CTIS_HOST==='chatgpt'?'ChatGPT':'Claude',
   ready,
   // The tool result that opened this view says where to start.
   initial:async()=>{await firstTarget;return target},

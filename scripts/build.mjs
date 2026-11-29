@@ -1,5 +1,6 @@
 // Build the browser app into dist/: ctis.html (shell with styles and logo inlined) and ctis.js (the app),
-// and the workspace shown inside Claude: dist/ctis-claude.html, one self-contained file (no requests to the app origin).
+// and the workspace shown inside Claude and ChatGPT: dist/ctis-claude.html and dist/ctis-chatgpt.html, each one
+// self-contained file (no requests to the app origin).
 // node scripts/build.mjs
 import {readFile,writeFile,mkdir} from 'node:fs/promises'
 import {build} from 'esbuild'
@@ -16,6 +17,8 @@ const bundle=async(host,entry='main.js')=>(await build({entryPoints:[new URL('ap
 const page=(script)=>shell.replace('/*STYLES*/',()=>css).replaceAll('{{LOGO}}',logo).replaceAll('{{FAVICON}}',favicon).replace('<!--SCRIPT-->',()=>'<script src="'+script+'"></script>')
 await writeFile(new URL('dist/ctis.js',root),await bundle('browser'))
 await writeFile(new URL('dist/ctis.html',root),page('/ctis-assets/ctis.js'))
-const claude=(await bundle('claude','claude-entry.js')).replace(/<\/script/gi,'<\\/script')
-await writeFile(new URL('dist/ctis-claude.html',root),shell.replace('/*STYLES*/',()=>css).replaceAll('{{LOGO}}',logo).replaceAll('{{FAVICON}}',favicon).replace('<!--SCRIPT-->',()=>'<script>'+claude+'</script>'))
-console.log('Built dist/ctis.html, dist/ctis.js and dist/ctis-claude.html')
+for(const assistant of ['claude','chatgpt']){
+  const script=(await bundle(assistant,assistant+'-entry.js')).replace(/<\/script/gi,'<\\/script')
+  await writeFile(new URL('dist/ctis-'+assistant+'.html',root),shell.replace('/*STYLES*/',()=>css).replaceAll('{{LOGO}}',logo).replaceAll('{{FAVICON}}',favicon).replace('<!--SCRIPT-->',()=>'<script>'+script+'</script>'))
+}
+console.log('Built dist/ctis.html, dist/ctis.js, dist/ctis-claude.html and dist/ctis-chatgpt.html')

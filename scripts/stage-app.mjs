@@ -1,7 +1,7 @@
 // Install this revision of TrialAgents CTIS into a checkout of the shared web service (tarous89/intel_agent_app).
 // node scripts/stage-app.mjs /path/to/intel_agent_app   then, in that checkout: npm install
-// It applies integration/shared-web/host.patch (once), copies the routes, the server and MCP code, the catalog,
-// the built browser and Claude views, and adds the dependencies CTIS needs.
+// It applies integration/shared-web/host.patch and then chatgpt.patch (each once), copies the routes, the server and
+// MCP code, the catalog, the built browser, Claude and ChatGPT views, and adds the dependencies CTIS needs.
 import {cp,mkdir,readFile,writeFile,rm} from 'node:fs/promises'
 import {execFileSync} from 'node:child_process'
 import {fileURLToPath} from 'node:url'
@@ -11,8 +11,12 @@ const root=fileURLToPath(new URL('../',import.meta.url)),target=process.argv[2]
 if(!target||path.resolve(target)===path.resolve(root))throw new Error('Usage: node scripts/stage-app.mjs /path/to/intel_agent_app')
 const host=path.resolve(target),src=path.join(root,'integration/shared-web'),lib=path.join(host,'app/lib/ctis')
 execFileSync(process.execPath,[path.join(root,'scripts/build.mjs')],{stdio:'inherit'})
-const apply=(...args)=>execFileSync('git',['-C',host,'apply',...args,path.join(src,'host.patch')],{stdio:'pipe'})
-try{apply('--reverse','--check');console.log('host.patch already applied')}catch{apply('--check');apply();console.log('host.patch applied')}
+// chatgpt.patch adds the ChatGPT audience (/ctis/chatgpt) to the lines host.patch adds; a checkout that already has
+// host.patch (the shared web main branch) takes only chatgpt.patch.
+for(const patch of ['host.patch','chatgpt.patch']){
+  const apply=(...args)=>execFileSync('git',['-C',host,'apply',...args,path.join(src,patch)],{stdio:'pipe'})
+  try{apply('--reverse','--check');console.log(patch+' already applied')}catch{apply('--check');apply();console.log(patch+' applied')}
+}
 await cp(path.join(src,'app'),path.join(host,'app'),{recursive:true})
 await rm(lib,{recursive:true,force:true})
 for(const dir of ['app/server','mcp','catalog'])await cp(path.join(root,dir),path.join(lib,dir),{recursive:true})
@@ -21,7 +25,7 @@ await cp(path.join(src,'lib/adapter.ts'),path.join(lib,'adapter.ts'))
 await cp(path.join(src,'worker.mjs'),path.join(host,'scripts/ctis-worker.mjs'))
 await cp(path.join(src,'tests'),path.join(host,'tests'),{recursive:true})
 await mkdir(path.join(host,'public/ctis-assets'),{recursive:true})
-for(const f of ['ctis.html','ctis.js','ctis-claude.html'])await cp(path.join(root,'dist',f),path.join(host,'public/ctis-assets',f))
+for(const f of ['ctis.html','ctis.js','ctis-claude.html','ctis-chatgpt.html'])await cp(path.join(root,'dist',f),path.join(host,'public/ctis-assets',f))
 const sha=execFileSync('git',['-C',root,'rev-parse','HEAD']).toString().trim()
 await writeFile(path.join(lib,'SOURCE.md'),'Vendored from https://github.com/tarous89/trialagents_ctis at '+sha+' by scripts/stage-app.mjs. Edit it there, not here.\n')
 // Dependencies the CTIS server needs at run time, at the versions it is tested with.

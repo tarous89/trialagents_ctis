@@ -23,7 +23,7 @@ test('TrialAgents CTIS consent names CTIS, and the research wording is unchanged
  '@/app/lib/oauth-validation':`export const validAuthorizationRequest=p=>({clientId:p.get('client_id'),redirectUri:p.get('redirect_uri'),state:p.get('state'),codeChallenge:p.get('code_challenge'),resource:p.get('resource'),scope:p.get('scope')});`,
  'drizzle-orm':`export const eq=(a,b)=>b;export const sql=()=>null;`,
  '@/db/schema':`export const oauthAuthorizationRequests={kind:'request',id:'id'};export const oauthAuthorizationCodes={kind:'code'};`,
- '@/app/lib/ctis-resource':`export const ctisResource=()=> 'https://mcp.trialagents.com/ctis/claude';`,
+ '@/app/lib/ctis-resource':`export const ctisResource=(chatgpt=false)=> 'https://mcp.trialagents.com/ctis/'+(chatgpt?'chatgpt':'claude');`,
  '@/db':`const f=()=>globalThis.oauthFixture;const db={execute:async()=>{},select:()=>({from:()=>({where:id=>({limit:async()=>f().record?.id===id?[f().record]:[]})})}),insert:table=>({values:async v=>{if(table.kind==='request')f().record=v;else f().codes.push(v)}}),delete:()=>({where:async()=>{f().record=null}}),transaction:async fn=>fn(db)};export const getDb=()=>db;`
  };
  await build({stdin:{contents:"export * from './app/lib/oauth-return.ts'; export * from './app/oauth/authorize/route.ts';",resolveDir:process.cwd()},bundle:true,platform:'node',format:'esm',outfile:join(dir,'api.mjs'),plugins:[{name:'fixtures',setup(b){b.onResolve({filter:/.*/},a=>modules[a.path]?{path:a.path,namespace:'fixture'}:null);b.onLoad({filter:/.*/,namespace:'fixture'},a=>({contents:modules[a.path],loader:'ts'}));}}]});
@@ -33,6 +33,14 @@ test('TrialAgents CTIS consent names CTIS, and the research wording is unchanged
  assert.match(ctis,/Plan, draft and check your TrialAgents CTIS projects/);
  assert.match(ctis,/to read and save TrialAgents CTIS projects within your access\./);
  assert.doesNotMatch(ctis,/search results|save research/);
+ // ChatGPT: the same CTIS wording, and "connected" comes from the ChatGPT connection, not Claude's.
+ f.connected=true;f.claudeConnected=false;
+ const chatgpt=await consent('https://mcp.trialagents.com/ctis/chatgpt');
+ assert.match(chatgpt,/Plan, draft and check your TrialAgents CTIS projects/);
+ assert.match(chatgpt,/Your account is connected\./);
+ f.connected=false;f.claudeConnected=true;
+ assert.doesNotMatch(await consent('https://mcp.trialagents.com/ctis/chatgpt'),/Your account is connected\./);
+ f.claudeConnected=false;
  const research=await consent('https://mcp.trialagents.com/mcp');
  assert.match(research,/Save your search results, projects and custom views for later use in TrialAgents\./);
  assert.match(research,/access and save research in this account/);

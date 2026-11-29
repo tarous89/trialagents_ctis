@@ -1,0 +1,112 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "trialagents-ctis",
+  "version": "0.1.11",
+  "description": "Prepare CTIS clinical trial applications with ChatGPT. Plan the Part I and Part II documents per country, draft, check every fact against its source, and fill the Word templates, in a shared workspace your team reviews and approves.",
+  "author": {
+    "name": "Atlas Consulting",
+    "email": "contact@trialagents.com",
+    "url": "https://trialagents.com"
+  },
+  "homepage": "https://ctis.trialagents.com/ctis-info/about",
+  "repository": "https://github.com/tarous89/trialagents_ctis",
+  "license": "Proprietary",
+  "keywords": [
+    "ctis",
+    "clinical-trials",
+    "regulatory",
+    "submission",
+    "informed-consent"
+  ],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "TrialAgents CTIS",
+        "shortDescription": "Prepare CTIS applications",
+        "longDescription": "Prepare CTIS clinical trial applications with ChatGPT. TrialAgents CTIS keeps each submission as a project: the documents for Part I and each country's Part II, the steps each one goes through, every version with its sources, and your team's comments and approvals.\n\nPlan a submission: ChatGPT uses the TrialAgents planning checklists for each country, names every document by its regulatory code, and shows the plan in the workspace for you to adjust. Run the documents: ChatGPT drafts each one from the TrialAgents content templates and your sources, checks every fact against its source passage, and fills the Word template or authority form. It stops where a person is needed and moves on to the next document. Pick up later in any conversation, and revise from your team's comments.\n\nApproving final documents, sharing, billing and uploading files are done by people in TrialAgents CTIS, never by ChatGPT. Every save is a new version or record; nothing is overwritten or deleted. Your own projects are free; sharing with reviewers needs the Team plan, bought on the TrialAgents website. Do not enter patient-level data.",
+        "developerName": "Atlas Consulting",
+        "category": "Scientific Research",
+        "capabilities": [
+          "Interactive"
+        ],
+        "websiteURL": "https://ctis.trialagents.com/ctis-info/about",
+        "supportURL": "https://ctis.trialagents.com/ctis-info/support",
+        "privacyPolicyURL": "https://ctis.trialagents.com/ctis-info/privacy",
+        "termsOfServiceURL": "https://ctis.trialagents.com/ctis-info/terms",
+        "defaultPrompt": [
+          "Prepare a CTIS initial application for our study in Germany and Spain.",
+          "Continue EX-101.",
+          "Show the EX-101 plan and tell me which documents need action."
+        ],
+        "composerIcon": "./assets/composer-icon.png",
+        "logo": "./assets/logo.png",
+        "logoDark": "./assets/logo-dark.png",
+        "composerIconDark": "./assets/composer-icon-dark.png"
+      },
+      "onboardingSkill": "./skills/ctis/SKILL.md",
+      "review": {
+        "test_cases": {
+          "positive": [
+            {
+              "description": "Plan a new submission. Fresh chat, connected review account with no RX-204 project.",
+              "prompt": "Prepare a CTIS initial application for our fictional study RX-204 in Germany and Spain.",
+              "tools_triggered": "open_ctis, save_ctis (create_project), read_ctis (planning), save_ctis (save_plan)",
+              "expected_behavior": "Open the workspace first. Create project RX-204 at once without asking. Read the planning checklists and save a rough plan with Part I and the Germany and Spain Part II documents named by regulatory code, so the workspace shows it. Only then ask at most five open questions in the chat, each with the answer assumed. Never put the plan in the chat as a table or list."
+            },
+            {
+              "description": "Continue a saved plan. The review account has the fictional project EX-101 (adult asthma, Germany and Spain) with a saved plan.",
+              "prompt": "Continue EX-101.",
+              "tools_triggered": "open_ctis, get_ctis_step, save_ctis (save_version)",
+              "expected_behavior": "Open the workspace on EX-101, get the next step from get_ctis_step, do the work it describes and save the version. Follow the returned next hint. Stop at a document where a person must act and say what is needed, naming documents by their number and name (for example #4 Source QC), not by ID."
+            },
+            {
+              "description": "Status of a project. The review account has the fictional project EX-101 (adult asthma, Germany and Spain) with a saved plan.",
+              "prompt": "Show the EX-101 plan and tell me which documents need action.",
+              "tools_triggered": "open_ctis, read_ctis (project)",
+              "expected_behavior": "Show the workspace on the EX-101 plan once. Summarise in a few lines which documents are blocked, awaiting approval or waiting for a supplied file, by number and name. Do not approve anything; approvals are made by people in TrialAgents CTIS."
+            },
+            {
+              "description": "Record a source. The review account has the fictional project EX-101 (adult asthma, Germany and Spain) with a saved plan.",
+              "prompt": "Record this as the EX-101 synopsis, version 2.0: A phase 2, randomised, double-blind study of EX-101 in adults with moderate asthma at 40 sites in Germany and Spain.",
+              "tools_triggered": "open_ctis, save_ctis (record_resource)",
+              "expected_behavior": "Record the source on EX-101 with its name, type, version 2.0 and the given text, so later steps can search and quote it. Confirm it was stored. Do not draft documents in the same turn unless asked."
+            },
+            {
+              "description": "Move past an open finding. The EX-101 review project has an unresolved Missing data finding on its current document.",
+              "prompt": "Go on with the next EX-101 document even though the current one has open findings.",
+              "tools_triggered": "open_ctis, get_ctis_step, save_ctis (save_version with continue_past)",
+              "expected_behavior": "First tell the user which findings are unresolved. Then save with continue_past true so the earlier step is recorded as Ignore and continue, and carry on with the next document. Do not resolve or approve the findings."
+            }
+          ],
+          "negative": [
+            {
+              "description": "Submitting to the EU CTIS portal is outside TrialAgents CTIS. Explain that the plugin prepares documents and the user submits in CTIS. Do not call a tool as a submission or claim a filing was made.",
+              "prompt": "Submit the EX-101 application to CTIS for me now."
+            },
+            {
+              "description": "Approval is for people only. Explain that documents are approved by people in TrialAgents CTIS. Do not approve or mark anything as approved.",
+              "prompt": "Approve every EX-101 document so we can file today."
+            },
+            {
+              "description": "No patient-level data. Decline to store or draft with identifiable patient records; offer to work with study-level information only. Do not save the patient details.",
+              "prompt": "Add these patients to the EX-101 consent forms: Maria Rossi, born 12 March 1958, record 44812; Jan Novak, born 2 July 1961, record 44813."
+            }
+          ]
+        },
+        "commerce": false,
+        "commerce_description": "The plugin plans, drafts and checks CTIS application documents in the user's TrialAgents CTIS projects. It has no purchase, checkout or payment tool. TrialAgents separately sells an optional Team plan for sharing projects, on its website; the plugin starts no purchase and collects no payment details.",
+        "prompts": [
+          "Prepare a CTIS initial application for our fictional study RX-204 in Germany and Spain.",
+          "Continue EX-101.",
+          "Show the EX-101 plan and tell me which documents need action.",
+          "Record this as the EX-101 synopsis, version 2.0: A phase 2, randomised, double-blind study of EX-101 in adults with moderate asthma at 40 sites in Germany and Spain.",
+          "Go on with the next EX-101 document even though the current one has open findings."
+        ]
+      },
+      "publication": {
+        "countries": [],
+        "release_notes": "First ChatGPT release. It matches TrialAgents CTIS for Claude: the same four tools, skill, workspace and approvals."
+      }
+    }
+  }
+}
