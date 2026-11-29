@@ -7,8 +7,7 @@ import {PGlite} from '@electric-sql/pglite'
 import {ctis} from '../app/server/store.mjs'
 import {publishCatalog} from '../app/server/catalog.mjs'
 import {loadCoreCatalogDir as loadCatalogDir} from '../app/server/catalog-files.mjs'
-import {ctisHttp,protectedResource,claudeResource,metadataPath,claudeDomain} from '../mcp/http.mjs'
-import {createHash} from 'node:crypto'
+import {ctisHttp,protectedResource,claudeResource,metadataPath} from '../mcp/http.mjs'
 
 test('Claude runs a submission over MCP: plan, loop, block, resume in a new conversation, revise',async t=>{
   const pg=new PGlite();t.after(()=>pg.close())
@@ -25,8 +24,11 @@ test('Claude runs a submission over MCP: plan, loop, block, resume in a new conv
     const res=await post(method,params),raw=await res.text();assert.equal(res.status,200,raw)
     const json=JSON.parse(raw.startsWith('{')?raw:raw.split('\n').find(l=>l.startsWith('data: ')).slice(6));assert.ifError(json.error);return json.result
   }
-  const call=async(name,args)=>{const r=await rpc('tools/call',{name,arguments:args});assert.ok(!r.isError,r.content?.[0]?.text);return r.structuredContent.result}
-  const fails=async(name,args)=>{const r=await rpc('tools/call',{name,arguments:args});assert.ok(r.isError,'expected an error');return r.content[0].text}
+  // workspace_context comes from open_ctis (or a save) in the same conversation; every other call carries it.
+  let workspace_context
+  const withContext=(name,args)=>name==='open_ctis'?args:{workspace_context,...args}
+  const call=async(name,args)=>{const r=await rpc('tools/call',{name,arguments:withContext(name,args)});assert.ok(!r.isError,r.content?.[0]?.text);return r.structuredContent.result}
+  const fails=async(name,args)=>{const r=await rpc('tools/call',{name,arguments:withContext(name,args)});assert.ok(r.isError,'expected an error');return r.content[0].text}
   const save=(args)=>call('save_ctis',{request_id:randomUUID(),...args})
 
   await t.test('sign-in and discovery',async()=>{
@@ -38,9 +40,8 @@ test('Claude runs a submission over MCP: plan, loop, block, resume in a new conv
     assert.deepEqual(meta.authorization_servers,['https://intel.trialagents.com/oauth/intel'])
     const adapter=await (await import('node:fs/promises')).readFile(new URL('../integration/shared-web/lib/adapter.ts',import.meta.url),'utf8')
     assert.match(adapter,/protectedResource\(oauthIssuer\(\)\+'\/oauth\/intel',ctisResource\(\)\)/,'the host passes the same issuer')
-    // The workspace view: Claude displays it only with its own sandbox domain for this server URL.
-    const expected=createHash('sha256').update('https://mcp.trialagents.com/ctis/claude').digest('hex').slice(0,32)+'.claudemcpcontent.com'
-    assert.equal(claudeDomain(claudeResource),expected)
+    // The workspace view declares the app's origin as its domain, exactly as Pipeline's Claude view does.
+    const expected='https://ctis.trialagents.com'
     const listed=(await rpc('resources/list')).resources[0],read=(await rpc('resources/read',{uri:listed.uri})).contents[0]
     assert.equal(listed.mimeType,'text/html;profile=mcp-app');assert.equal(read.text,'<html><head></head><body>workspace</body></html>')
     for(const meta of [listed._meta,read._meta])assert.deepEqual(meta.ui,{domain:expected,csp:{connectDomains:[],resourceDomains:[]}})
@@ -48,11 +49,11 @@ test('Claude runs a submission over MCP: plan, loop, block, resume in a new conv
     assert.equal(init.serverInfo.name,'TrialAgents CTIS');assert.match(init.instructions,/get_ctis_step/)
   })
 
-  await t.test('six tools; only save_ctis writes, and it never overwrites or deletes',async()=>{
+  await t.test('four tools, so at most four permission prompts; only save_ctis writes, and it never overwrites or deletes',async()=>{
     const {tools:listed}=await rpc('tools/list')
     const appOnly=listed.filter(x=>x._meta.ui?.visibility?.includes('app')),tools=listed.filter(x=>!appOnly.includes(x))
     assert.deepEqual(appOnly.map(x=>x.name),['ctis_workspace_request'],'the workspace view’s own tool is hidden from the model')
-    assert.deepEqual(tools.map(x=>x.name),['open_ctis','read_ctis','read_ctis_catalog','get_ctis_step','read_ctis_source','save_ctis'])
+    assert.deepEqual(tools.map(x=>x.name),['open_ctis','read_ctis','get_ctis_step','save_ctis'])
     assert.deepEqual(tools.filter(x=>x._meta.ui?.resourceUri).map(x=>x.name),['open_ctis','save_ctis'],'opening and every save show the workspace view')
     for(const x of tools){
       assert.equal(x.inputSchema.type,'object');assert.ok(!x.inputSchema.oneOf&&!x.inputSchema.anyOf)
@@ -63,12 +64,27 @@ test('Claude runs a submission over MCP: plan, loop, block, resume in a new conv
     for(const word of ['approv','share','invite','upload','delete','continue.set'])assert.ok(!tools.some(x=>x.name.includes(word)),word)
   })
 
+  await t.test('workspace first: nothing else runs until open_ctis has shown the workspace in this conversation',async()=>{
+    for(const [name,args] of [['read_ctis',{what:'planning',countries:['DE']}],['read_ctis',{what:'projects'}],
+      ['save_ctis',{action:'create_project',request_id:randomUUID(),code:'EX-0',name:'Should not exist'}]]){
+      for(const ctx of [undefined,'guessed-context']){
+        const r=await rpc('tools/call',{name,arguments:{...args,...(ctx?{workspace_context:ctx}:{})}})
+        assert.ok(r.isError,name);assert.match(r.content[0].text,/open_ctis now.*has not run/)
+      }
+    }
+    const opened=await call('open_ctis',{})
+    assert.equal(opened.view,'projects');assert.equal(typeof opened.workspace_context,'string')
+    assert.match((await rpc('tools/call',{name:'open_ctis',arguments:{}})).content[0].text,/workspace_context/,'the model sees it in the text result too')
+    workspace_context=opened.workspace_context
+    assert.equal((await call('read_ctis',{what:'projects'})).projects.length,0,'the refused create_project did not run')
+  })
+
   let project
   await t.test('plan: planning catalog, project, plan shown in the workspace',async()=>{
-    const planning=await call('read_ctis_catalog',{what:'planning',countries:['DE'],submission_type:'Initial application'})
+    const planning=await call('read_ctis',{what:'planning',countries:['DE'],submission_type:'Initial application'})
     assert.match(planning.naming.text,/Filename/);assert.match(planning.instructions.text,/planning checklist/i);assert.deepEqual(planning.missing,['Part I','DE'])
     const created=await save({action:'create_project',code:'EX-101',name:'EX-101 initial application',sponsor:'Example Bio GmbH',submission_type:'Initial application'})
-    project=created.project.id;assert.match(created.next_hint,/save_plan/)
+    project=created.project.id;assert.match(created.next_hint,/save_plan/);assert.equal(created.workspace_context,workspace_context,'saves return the same context')
     const plan=await save({action:'save_plan',project,revision:0,
       documents:[{id:'D01',name:'Protocol synopsis',part:'I',country:'EU',language:'en',code:'D1_protocol-synopsis',filename:'EX101_D1_protocol-synopsis_EU_en'},
         {id:'D04',name:'SIS and ICF – adults',part:'II',country:'DE',language:'de',code:'L1_SIS-ICF',variant:'adults',filename:'EX101_L1_SIS-ICF_adults_DE_de'},
@@ -121,7 +137,7 @@ test('Claude runs a submission over MCP: plan, loop, block, resume in a new conv
       changes:{sections:[{id:'S01',heading:'Reisekosten',blocks:[{type:'paragraph',text:'Dokumentierte Reisekosten werden bis 50 € pro Besuch erstattet.'}]}]},
       addressed:[{thread:2,reply:'Kept the documented-expenses condition.'}]})
     assert.equal(r.status.status,'done');assert.equal(r.n,2)
-    const read=await call('read_ctis',{project,deliverable:'D04-DR'})
+    const read=await call('read_ctis',{what:'deliverable',project,deliverable:'D04-DR'})
     assert.equal(read.threads.find(x=>x.number===2).replies[0].source,'Claude')
   })
 
@@ -140,14 +156,14 @@ test('Claude runs a submission over MCP: plan, loop, block, resume in a new conv
   })
 
   await t.test('reads and sources',async()=>{
-    const list=await call('read_ctis',{});assert.equal(list.projects[0].code,'EX-101')
-    const plan=await call('read_ctis',{project});assert.ok(plan.documents.length===3);assert.ok(plan.next_hint)
+    const list=await call('read_ctis',{what:'projects'});assert.equal(list.projects[0].code,'EX-101')
+    const plan=await call('read_ctis',{what:'project',project});assert.ok(plan.documents.length===3);assert.ok(plan.next_hint)
     const open=await call('open_ctis',{project,deliverable:'D04-DR'});assert.match(open.url,/deliverable=D04-DR/)
-    const item=await call('read_ctis_catalog',{what:'item',id:'K1_recruitment-arrangements_DE'});assert.equal(item.kind,'form')
-    const found=await call('read_ctis_catalog',{what:'search',category:'styling',code:'L1_SIS-ICF'});assert.deepEqual(found.items.map(i=>i.id),['L1_SIS-ICF'])
-    const src=await call('read_ctis_source',{project,query:'adults'});assert.deepEqual(src.passages,[])
-    assert.match(await fails('read_ctis_source',{project}),/needs resource/)
-    const {entries}=await call('read_ctis',{project,logs:true})
+    const item=await call('read_ctis',{what:'catalog_item',id:'K1_recruitment-arrangements_DE'});assert.equal(item.kind,'form')
+    const found=await call('read_ctis',{what:'catalog_search',category:'styling',code:'L1_SIS-ICF'});assert.deepEqual(found.items.map(i=>i.id),['L1_SIS-ICF'])
+    const src=await call('read_ctis',{what:'sources',project,query:'adults'});assert.deepEqual(src.passages,[])
+    assert.match(await fails('read_ctis',{what:'sources',project}),/read_ctis sources needs resource/)
+    const {entries}=await call('read_ctis',{what:'logs',project})
     assert.ok(entries.every(e=>['Claude','web'].includes(e.source)))
   })
 })

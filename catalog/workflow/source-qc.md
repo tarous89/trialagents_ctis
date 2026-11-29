@@ -10,7 +10,7 @@ Check every fact in the document against its source, fact by fact.
 
 - A fact is a statement that could be wrong: a number, date, duration, visit, procedure, risk, eligibility rule, name, contact, payment, right or obligation. Template wording is not a fact unless it states one.
 - For every fact, add a claim with its section and fill level:
-  - `source`: the source record, its version, a precise locator (section, page, table) and the exact quoted passage. Read the passage with `read_ctis_source` when the source is stored; otherwise quote from the document in the conversation.
+  - `source`: the source record, its version, a precise locator (section, page, table) and the exact quoted passage. Read the passage with `read_ctis` (`what: sources`) when the source is stored; otherwise quote from the document in the conversation.
   - `standard`: the content template's standard wording. Check the protocol does not contradict it (for example withdrawal "at any time" but a mandatory follow-up). A contradiction is a `conflict` finding.
   - `user`: who supplied the value.
   - `site` and `blank`: placeholders, no evidence needed.

@@ -30,18 +30,18 @@ All detailed instructions (planning, steps, QC, Word, revision) come from the se
 
 | Tool | Read only | Purpose |
 |---|---|---|
-| `open_ctis` | Yes | Show the workspace: projects, a project's plan, or one deliverable. |
-| `read_ctis` | Yes | Projects, a plan with statuses, a deliverable with its versions and threads, the sources and templates of a project. Text answers without opening the workspace. |
-| `read_ctis_catalog` | Yes | Search and read catalog items by regulatory code, country and language: planning checklists (Part I and each country), naming instructions, content templates, styling instructions, workflow guides. Used mainly for planning. |
+| `open_ctis` | Yes | Show the workspace: projects, a project's plan, or one deliverable. Called first in every conversation; returns the `workspace_context` the other tools need. |
+| `read_ctis` | Yes | Every read except a step, chosen with `what`: `projects`, `project` (a plan with statuses), `deliverable` (versions and threads), `logs`; the catalog: `planning` (planning checklists for Part I and each country, naming instructions, planning guide), `catalog_item`, `catalog_search` (content templates, styling instructions, workflow guides by regulatory code, country and language); and `sources`: search or read passages of a stored source (protocol, IB, manuals) with locators for quoting. Text answers without opening the workspace. |
 | `get_ctis_step` | Yes | Everything for one deliverable, or for the next one in a project (`next: true`): see §4. With `revise: true` it returns the revision context. With `redaction: "D01"` it returns what the assistant needs to prepare that document's redacted version (TECHNICAL.md §12). |
-| `read_ctis_source` | Yes | Search and read passages of a stored source (protocol, IB, manuals) by text, section or page, with locators for quoting. |
 | `save_ctis` | **No** | The only write tool. One `action` per call: `create_project`, `update_project`, `save_plan`, `record_resource`, `save_version`, `reply`, `supply_document` (a supplied document's file: uploaded from the chat, a stored source, or held outside), `save_redaction` (the redacted version of an approved final document, from a list of terms). Returns the saved IDs, versions and `next_hint`. Its input is one flat object (Claude does not accept a top-level choice of schemas); the server checks the fields each action needs. |
 
-Annotations: the five read tools have `readOnlyHint: true`, `openWorldHint: false`. `save_ctis` has `readOnlyHint: false`, `destructiveHint: false` (everything it writes is a new version or a new record; nothing is overwritten or deleted), `idempotentHint: true` (every call carries a `request_id`; a retry returns the first result), `openWorldHint: false`. Owners can turn on email notifications for drafts and findings; those go only to people the owner already shares with.
+Annotations: the three read tools have `readOnlyHint: true`, `openWorldHint: false`. `save_ctis` has `readOnlyHint: false`, `destructiveHint: false` (everything it writes is a new version or a new record; nothing is overwritten or deleted), `idempotentHint: true` (every call carries a `request_id`; a retry returns the first result), `openWorldHint: false`. Owners can turn on email notifications for drafts and findings; those go only to people the owner already shares with.
 
 Why one write tool: Claude asks per tool, so each extra write tool is another prompt before anything useful happens. One `action` field with a strict schema per action is as clear for Claude as separate tools (Pipeline's `edit_pipeline_records` works the same way).
 
-Why read tools are split: each has one clear job and its own input, which keeps Claude's calls accurate. Read-only tools cost no extra approvals.
+Why only three read tools: claude.ai asks once per tool, read-only tools included (testing 0.1.6 took five prompts before the first plan). `read_ctis` therefore holds every lookup, chosen with `what`, while `open_ctis` (it displays the view) and `get_ctis_step` (the run loop) keep their own jobs. A conversation asks at most four times, three before the first plan; users can also set the connector's tools to Always allow.
+
+Workspace first (as Pipeline): `open_ctis` and every `save_ctis` result carry a `workspace_context`, an HMAC of the connection's token and user (and ChatGPT's session) that the model cannot guess. `read_ctis`, `get_ctis_step` and `save_ctis` run only with it; without it they return an error asking to call `open_ctis` first, and nothing runs. So the workspace is always shown before the first read or save of a conversation.
 
 ### Not tools (people only)
 
@@ -67,7 +67,7 @@ The workspace inside Claude is one bundled file (an MCP App) and makes no reques
 | `styling` | Draft and Style steps: the styling instructions, general first and specific last (specific wins), and for the Style step the Word file's kind (layout or form) and slots |
 | `planning_checklist` | The planning checklist row(s) for this document, with national notes |
 | `input` | The version this step works on (normally the previous step's current version) |
-| `sources` | Effective sources and user templates, with handles for `read_ctis_source` |
+| `sources` | Effective sources and user templates, with handles for `read_ctis` (`what: sources`) |
 | `threads` | Open findings and comments on the current version, with replies and anchored text |
 | `revision` | When revising: the version being revised, open comments, sources and templates added or removed since it was made |
 | `output_schema` | What `save_ctis` `save_version` expects for this step |

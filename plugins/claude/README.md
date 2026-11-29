@@ -24,7 +24,7 @@ In Claude on the web, desktop and mobile, the workspace opens in the conversatio
 
 ## Permissions
 
-Claude reads with five read-only tools and saves with one tool, `save_ctis`. Every save is a new version or record; nothing is overwritten or deleted. Approving final documents, sharing, billing and uploading files are done by people in TrialAgents CTIS, never by Claude. Every change made through Claude is recorded as Claude in the project's Logs.
+Claude reads with three read-only tools (`open_ctis`, `read_ctis`, `get_ctis_step`) and saves with one tool, `save_ctis`, so Claude asks for permission at most four times. To skip the prompts, set the TrialAgents CTIS tools to Always allow in Claude's connector settings. Every save is a new version or record; nothing is overwritten or deleted. Approving final documents, sharing, billing and uploading files are done by people in TrialAgents CTIS, never by Claude. Every change made through Claude is recorded as Claude in the project's Logs.
 
 ## Privacy and data
 

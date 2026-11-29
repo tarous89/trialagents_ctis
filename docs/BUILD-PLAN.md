@@ -57,7 +57,7 @@ Schema `ctis` in the shared application database (`intel-agent-control-db`), add
 | `continued` | deliverable + version `n`: Ignore and continue |
 | `approval` | document + last step + version `n`, owner, when |
 | `resource` | `id`, `owner_id`, `category` (source, template), name, type, version, document date, scope, notes, `file_mode`, link, `file_id`, who, via |
-| `resource_text` | `(resource_id, chunk)`: locator (section, page, table), text, `tsvector` for `read_ctis_source` |
+| `resource_text` | `(resource_id, chunk)`: locator (section, page, table), text, `tsvector` for `read_ctis` (`what: sources`) |
 | `project_resource`, `document_resource_override` | As TECHNICAL §4 |
 | `file` | `id`, owner, name, MIME type, size, SHA-256, contents (`bytea`, in the database for now) |
 | `share_grant` | As TECHNICAL §5 |

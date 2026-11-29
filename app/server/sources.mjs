@@ -1,4 +1,4 @@
-// Uploaded sources: store the file, extract its text in chunks with locators, and search it (docs/MCP.md §3 read_ctis_source).
+// Uploaded sources: store the file, extract its text in chunks with locators, and search it (docs/MCP.md §3 read_ctis what: sources).
 import {createHash,randomUUID} from 'node:crypto'
 import mammoth from 'mammoth'
 

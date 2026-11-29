@@ -128,7 +128,7 @@ Changes write to an outbox in the same transaction; a worker delivers them and c
 
 ## 7. MCP tools
 
-Specified in [MCP.md §3](MCP.md#3-tools): five read-only tools (`open_ctis`, `read_ctis`, `read_ctis_catalog`, `get_ctis_step`, `read_ctis_source`) and one write tool, `save_ctis`, so a user approves a single write tool. Approval, Ignore and continue, sharing, billing, deletion, restore, duplication and uploading sources are people-only actions in the app and are not tools. A supplied document's file may come from the assistant (§12).
+Specified in [MCP.md §3](MCP.md#3-tools): three read-only tools (`open_ctis`, `read_ctis`, `get_ctis_step`) and one write tool, `save_ctis`, so a user approves at most four tools. `open_ctis` comes first in every conversation: the other tools need the `workspace_context` it returns. Approval, Ignore and continue, sharing, billing, deletion, restore, duplication and uploading sources are people-only actions in the app and are not tools. A supplied document's file may come from the assistant (§12).
 
 Writes take an idempotency key and the expected current version number. A stale write returns the current version instead of overwriting.
 

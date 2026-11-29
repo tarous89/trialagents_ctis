@@ -160,7 +160,7 @@ test('through the MCP tools: supply_document, get_ctis_step with redaction, save
   const src=await call('save_ctis',{action:'record_resource',request_id:randomUUID(),project:p,category:'source',name:'EX-2 protocol',type:'Protocol',version:'1.0',
     text:'# Eligibility\nAdults aged 18 years or older with condition Y.\n# Visits\nFollow-up at week 12.'})
   assert.equal(src.stored,true);assert.ok(src.passages>=2)
-  const found=await call('read_ctis_source',{project:p,query:'follow-up week'})
+  const found=await call('read_ctis',{what:'sources',project:p,query:'follow-up week'})
   assert.match(found.passages[0].text,/week 12/)
   const ctx=await call('get_ctis_step',{project:p,redaction:'D01'})
   assert.equal(ctx.final.file.kind,'docx');assert.match(JSON.stringify(ctx.content),/Jane Doe/)

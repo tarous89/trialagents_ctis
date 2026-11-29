@@ -41,7 +41,7 @@ Use Node 24. `npm ci` then `npm test` (the browser tests use Chromium through `p
 | `app/server/word.mjs` | Fills Word templates: coded fields and conditional regions, content controls, checkboxes, and content blocks for layouts |
 | `app/server/sources.mjs` | Stored sources: text extraction (PDF, Word, text) with page or section locators, search |
 | `app/server/step-context.mjs` | The bundle `get_ctis_step` returns: instructions, content template, styling, planning checklist, input, sources, threads |
-| `mcp/tools.mjs`, `mcp/http.mjs` | The MCP server for Claude: six tools (five read-only, one write), OAuth audience and discovery |
+| `mcp/tools.mjs`, `mcp/http.mjs` | The MCP server for Claude: four tools (three read-only, one write), OAuth audience and discovery |
 | `app/server/api.mjs` | The browser app's API (`/api/ctis`, downloads, Download all) |
 | `app/server/billing.mjs`, `app/server/mail.mjs` | Team plan through Stripe (checkout, portal, webhook); email notifications (outbox and delivery) |
 | `plugins/claude/`, `.claude-plugin/marketplace.json` | The Claude plugin (`trialagents-ctis`, one skill `ctis`) and its marketplace entry; package with `python3 scripts/package-plugins.py` |

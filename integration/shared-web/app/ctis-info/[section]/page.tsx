@@ -26,7 +26,7 @@ const pages = {
       <p>Use the TrialAgents account that owns your projects, or the email address a project was shared with. Your assistant workspace may require an administrator to enable connectors.</p>
       <h2>Connect Claude</h2>
       <p>Open Customize → Connectors and select TrialAgents CTIS if it is available. For a custom connection, add a remote connector with <code>https://mcp.trialagents.com/ctis/claude</code> and sign in to TrialAgents when asked. In Claude Code, install the plugin with <code>/plugin install trialagents-ctis --marketplace tarous89/trialagents_ctis</code>.</p>
-      <p>Claude reads with five read-only tools and saves with one, <code>save_ctis</code>. Allow it once to let Claude run a whole submission. Every save is a new version or record; nothing is overwritten or deleted.</p>
+      <p>Claude reads with three read-only tools and saves with one, <code>save_ctis</code>. Allow each once (or set them to Always allow in Claude's connector settings) to let Claude run a whole submission. Every save is a new version or record; nothing is overwritten or deleted.</p>
       <h2>Connect ChatGPT</h2>
       <p>The ChatGPT app is coming. Until then, use Claude or the browser.</p>
       <h2>Try it in a conversation</h2>

@@ -1,4 +1,5 @@
-// Claude's TrialAgents CTIS tools (docs/MCP.md §3): five read-only tools and one write tool, so a user approves one tool once.
+// Claude's TrialAgents CTIS tools (docs/MCP.md §3): three read-only tools and one write tool, so a user approves at most four.
+// Reads and writes stay in separate tools so each tool's annotations are exact.
 // Every call runs through the same store as the browser, as the signed-in person, recorded with the assistant as source.
 import {z} from 'zod'
 import {content,changes,claim,finding,addressed,redactionCategories} from '../app/server/rules.mjs'
@@ -9,11 +10,12 @@ export const workspaceRequestTool='ctis_workspace_request'
 export const link=(project,{deliverable}={})=>origin+'/'+(project?'?project='+project+(deliverable?'&deliverable='+encodeURIComponent(deliverable):''):'')
 
 export const instructions='TrialAgents CTIS keeps CTIS submission projects: a plan of documents (rows, named by regulatory code such as L1_SIS-ICF) and steps (columns), with versions, findings and comments. '
-  +'To plan: read_ctis_catalog with what=planning, then save_ctis action save_plan; the plan shows in the workspace next to the chat and the user asks for changes or says to start. '
+  +'Your first answer in a TrialAgents CTIS conversation shows the workspace: call open_ctis before any other TrialAgents CTIS tool (with the project when the user names one), and pass the workspace_context it returns to every later call; calls without it do not run. '
+  +'To plan: read_ctis with what=planning, then save_ctis action save_plan; the plan shows in the workspace next to the chat and the user asks for changes or says to start. '
   +'A plan always goes into the workspace with save_plan, never as a table, list or spreadsheet in the chat: save the first proposal as soon as you have one, ask open questions in the chat, and save again with the answers. If the catalog cannot be read, plan from your knowledge of CTIS, save it anyway and say so. '
   +'To run: get_ctis_step (without a deliverable it returns the next one), do the work, save with save_ctis action save_version, and follow the returned next until it says to stop. '
   +'Take everything a step needs from get_ctis_step, never from earlier messages, so a run can continue in any conversation. '
-  +'Your first answer in a TrialAgents CTIS conversation shows the workspace: call open_ctis before anything else (with the project when the user names one). For a new submission, create the project as soon as you know a study code and a name (ask only for those), so the workspace shows its plan table, empty at first; it fills in as you save the plan. Every save_ctis also shows the workspace, opened on the plan or on the deliverable just saved, so the user sees new documents, plan changes and what needs action without asking; do not call open_ctis again after a save. '
+  +'For a new submission, create the project as soon as you know a study code and a name (ask only for those), so the workspace shows its plan table, empty at first; it fills in as you save the plan. Every save_ctis also shows the workspace, opened on the plan or on the deliverable just saved, so the user sees new documents, plan changes and what needs action without asking; do not call open_ctis again after a save. '
   +'Whenever the user shares a document (the protocol, IB, a sponsor template), you must record it at once with save_ctis action record_resource, before planning or drafting from it: always its name, type and version; with file_base64 if you can read the file\'s bytes, or text if it is short enough to send; otherwise ask the user to upload the file on the Sources page so every step can search and quote it. Projects and plans do not need a source. '
   +'Supplied documents (most of Part I, and certificates or CVs in Part II) are not drafted: record the sponsor\'s file with save_ctis action supply_document, then run their Checklist. '
   +'Where a document\'s content template is a required national template, its deviation statement is made after the final document is approved, when the user asks or clicks Create in the workspace: get_ctis_step with deviation, then save_ctis action save_deviation. '
@@ -25,28 +27,38 @@ const s=z.string(),uuid=z.uuid(),code=s.regex(/^D[0-9]{2,3}-[A-Z]{2}[0-9]{0,2}$/
 const project=uuid.describe('Project ID from read_ctis or a previous result.')
 const oauth=[{type:'oauth2',scopes:['mcp:tools']}]
 const read={readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:false}
+// As in Pipeline: the workspace is shown before anything else. open_ctis and every save return workspace_context;
+// the other tools run only with it, so a conversation cannot skip showing the workspace.
+const context=s.optional().describe('Copy from the open_ctis or save_ctis result in this conversation. For the first answer, call open_ctis.')
+export const needsContext=new Set(['read_ctis','get_ctis_step','save_ctis'])
+const contextMissing='Open the workspace for this conversation with open_ctis now, then repeat this call with the workspace_context it returns. This call has not run.'
 
 const schemas={
   open_ctis:z.strictObject({project:project.optional(),deliverable:code.optional()}),
-  read_ctis:z.strictObject({project:project.optional().describe('Omit to list projects you own or that are shared with you.'),
-    deliverable:code.optional().describe('Read one deliverable: versions, current content, findings and comments.'),
-    n:z.int().positive().optional().describe('A specific version of the deliverable.'),
-    logs:z.boolean().optional().describe('Read the activity log instead.')}),
-  read_ctis_catalog:z.strictObject({what:z.enum(['planning','item','search']).describe('planning: the planning checklists for Part I and the given countries, naming instructions and the planning guide. item: one catalog item by id. search: find content templates, styling instructions or checklists.'),
+  read_ctis:z.strictObject({workspace_context:context,
+    what:z.enum(['projects','project','deliverable','logs','planning','catalog_item','catalog_search','sources']).describe(
+      'projects: projects you own or that are shared with you. project: a plan with every document’s status. deliverable: one deliverable (versions, content, findings, comments). logs: the activity log. '
+      +'planning: the planning checklists for Part I and the given countries, naming instructions and the planning guide. catalog_item: one catalog item by id. catalog_search: find content templates, styling instructions or checklists. '
+      +'sources: search the project’s stored sources (protocol, IB, manuals) for passages with page or section, or read one source passage by passage.'),
+    project:project.optional().describe('project, deliverable, logs, sources.'),
+    deliverable:code.optional().describe('deliverable.'),
+    n:z.int().positive().optional().describe('deliverable: a specific version.'),
     countries:z.array(s.regex(/^[A-Z]{2}$/)).optional().describe('planning: member state codes, for example ["DE","ES"].'),
     submission_type:s.optional().describe('planning: initial application, substantial modification, …'),
-    id:s.optional().describe('item: for example L1_SIS-ICF_adults_ES or K1_recruitment-arrangements_DE.'),
-    query:s.optional(),category:z.enum(['planning','content','styling','workflow']).optional(),
-    country:s.regex(/^[A-Z]{2}$/).optional(),language:s.regex(/^[a-z]{2}$/).optional(),code:s.optional().describe('Regulatory code, for example L1_SIS-ICF.')}),
-  get_ctis_step:z.strictObject({project,deliverable:code.optional().describe('Omit to get the next deliverable to run.'),
+    id:s.optional().describe('catalog_item: for example L1_SIS-ICF_adults_ES or K1_recruitment-arrangements_DE.'),
+    query:s.min(2).optional().describe('catalog_search: words to find. sources: words to find in the stored sources; returns passages with page or section.'),
+    category:z.enum(['planning','content','styling','workflow']).optional().describe('catalog_search.'),
+    country:s.regex(/^[A-Z]{2}$/).optional().describe('catalog_search.'),language:s.regex(/^[a-z]{2}$/).optional().describe('catalog_search.'),
+    code:s.optional().describe('catalog_search: regulatory code, for example L1_SIS-ICF.'),
+    resource:uuid.optional().describe('sources: limit to one source, or (without query) read it passage by passage.'),
+    document:s.regex(/^D[0-9]{2,3}$/).optional().describe('sources: search only the sources used for this document.'),
+    from:z.int().positive().optional().describe('sources: first passage to read.'),count:z.int().min(1).max(20).optional().describe('sources: passages to read.'),
+    limit:z.int().min(1).max(20).optional().describe('sources: maximum passages found.')}),
+  get_ctis_step:z.strictObject({workspace_context:context,project,deliverable:code.optional().describe('Omit to get the next deliverable to run.'),
     revise:z.boolean().optional().describe('true: the revision context (the version, open comments, changed sources) for revising this deliverable.'),
     redaction:s.regex(/^D[0-9]{2,3}$/).optional().describe('A document id, for example D01: what you need to prepare its redacted version for publication (the approved final text, the file kind, the redaction guide).'),
     deviation:s.regex(/^D[0-9]{2,3}$/).optional().describe('A document id: what you need for its deviation statement (the approved final text and the national template it must follow).')}),
-  read_ctis_source:z.strictObject({project,query:s.min(2).optional().describe('Words to find in the project\'s stored sources. Returns passages with page or section.'),
-    resource:uuid.optional().describe('Limit to one source, or (without query) read it passage by passage.'),
-    document:s.regex(/^D[0-9]{2,3}$/).optional().describe('Search only the sources used for this document.'),
-    from:z.int().positive().optional(),count:z.int().min(1).max(20).optional(),limit:z.int().min(1).max(20).optional()}),
-  save_ctis:z.strictObject({
+  save_ctis:z.strictObject({workspace_context:context,
     action:z.enum(['create_project','update_project','save_plan','record_resource','save_version','reply','supply_document','save_redaction','save_deviation']).describe(
       'create_project: a new project. update_project: change its details (owner). save_plan: the whole plan, documents and steps (owner). record_resource: record a source or template you used, by name and version. save_version: save one deliverable step. reply: reply to a finding or comment. supply_document: record the file of a supplied document. save_redaction: make the redacted version of an approved final document. save_deviation: the deviation statement of an approved final document that uses a national template.'),
     request_id:uuid.describe('A new random UUID for each change; reuse it only to retry the same call.'),
@@ -86,13 +98,11 @@ const schemas={
 
 // Tools whose result opens the workspace view in the conversation.
 export const showsWorkspace=new Set(['open_ctis','save_ctis'])
-const titles={open_ctis:'Open TrialAgents CTIS',read_ctis:'Read CTIS projects',read_ctis_catalog:'Read CTIS catalog',get_ctis_step:'Get the next CTIS step',read_ctis_source:'Read CTIS sources',save_ctis:'Save to TrialAgents CTIS'}
+const titles={open_ctis:'Open TrialAgents CTIS',read_ctis:'Read TrialAgents CTIS',get_ctis_step:'Get the next CTIS step',save_ctis:'Save to TrialAgents CTIS'}
 const descriptions={
-  open_ctis:'Show the TrialAgents CTIS workspace in the conversation: your projects, a project plan, or one deliverable. Use it on the first CTIS request in a conversation, or when the user asks to see the workspace. Saves show it on their own.',
-  read_ctis:'Read projects, a project plan with every document’s status, one deliverable (versions, content, findings, comments) or the activity log.',
-  read_ctis_catalog:'Read the TrialAgents catalog: planning checklists for Part I and each country, naming instructions, content templates, styling instructions and workflow guides, by regulatory code.',
+  open_ctis:'Show the TrialAgents CTIS workspace in the conversation: your projects, a project plan, or one deliverable. Call it first in every conversation, before any other TrialAgents CTIS tool, and when the user asks to see the workspace; pass the returned workspace_context to later calls. Saves show it on their own.',
+  read_ctis:'Read without changing anything: your projects, a plan with every document’s status, one deliverable, the activity log, the planning checklists (what: planning), catalog items, or passages of the project’s stored sources (what: sources) for evidence and quotes.',
   get_ctis_step:'Everything one step needs: instructions, content template and checklist, styling, planning checklist, the input version, sources, open findings and comments. Without a deliverable it returns the next one to run, or a summary when nothing is left. With redaction (a document id) it returns what you need to prepare that document\'s redacted version.',
-  read_ctis_source:'Search the project’s stored sources (protocol, IB, manuals) and read passages with their page or section, for evidence and quotes.',
   save_ctis:'Save to TrialAgents CTIS: create or update a project, save the plan, record a source, save a deliverable version, reply to a comment, record a supplied document\'s file, or make a redacted version for publication. Every save is a new version or record; nothing is overwritten or deleted. The workspace opens with the result: the plan after project, plan and redaction changes, the deliverable after a version, a supplied file or a reply.'
 }
 // The workspace view reads and saves through this app-only tool, as the person, recorded as "Claude workspace". Hosts keep it from the model.
@@ -124,7 +134,7 @@ export async function invokeWorkspaceRequest(args,run){
 
 const pick=(o,keys)=>Object.fromEntries(keys.filter(k=>o[k]!==undefined).map(k=>[k,o[k]]))
 const projectFields=['code','name','sponsor','phase','submission_type','eu_ct_number','countries']
-const needs=(a,keys)=>{const missing=keys.filter(k=>a[k]===undefined);if(missing.length)throw Object.assign(new Error('save_ctis '+a.action+' needs '+missing.join(', ')),{status:400})}
+const needs=(a,keys)=>{const missing=keys.filter(k=>a[k]===undefined);if(missing.length)throw Object.assign(new Error((a.what?'read_ctis '+a.what:'save_ctis '+a.action)+' needs '+missing.join(', ')),{status:400})}
 
 function nextText(result){
   const n=result?.next
@@ -149,33 +159,32 @@ const handlers={
     return {view:'plan',project:a.project,deliverable:a.deliverable??null,url:link(a.project,{deliverable:a.deliverable}),name:r.project.name,summary:r.summary}
   },
   async read_ctis(a,run){
-    if(a.logs)return run({op:'logs',project:a.project,input:{limit:50}})
-    if(!a.project)return run({op:'project.list',input:{}})
-    if(a.deliverable)return {...await run({op:'deliverable.read',project:a.project,input:pick(a,['deliverable','n'])}),url:link(a.project,{deliverable:a.deliverable})}
-    const r=await run({op:'project.read',project:a.project,input:{}})
-    return {...r,url:link(a.project),next_hint:nextText(r)}
-  },
-  async read_ctis_catalog(a,run){
-    if(a.what==='planning')return run({op:'catalog.planning',input:pick(a,['countries','submission_type'])})
-    if(a.what==='item'){needs(a,['id']);return run({op:'catalog.item',input:{id:a.id}})}
-    return run({op:'catalog.search',input:pick(a,['query','category','country','language','code'])})
+    switch(a.what){
+      case 'projects':return run({op:'project.list',input:{}})
+      case 'project':{needs(a,['project']);const r=await run({op:'project.read',project:a.project,input:{}});return {...r,url:link(a.project),next_hint:nextText(r)}}
+      case 'deliverable':needs(a,['project','deliverable']);return {...await run({op:'deliverable.read',project:a.project,input:pick(a,['deliverable','n'])}),url:link(a.project,{deliverable:a.deliverable})}
+      case 'logs':needs(a,['project']);return run({op:'logs',project:a.project,input:{limit:50}})
+      case 'planning':return run({op:'catalog.planning',input:pick(a,['countries','submission_type'])})
+      case 'catalog_item':needs(a,['id']);return run({op:'catalog.item',input:{id:a.id}})
+      case 'catalog_search':return run({op:'catalog.search',input:pick(a,['query','category','country','language','code'])})
+      case 'sources':
+        needs(a,['project'])
+        if(a.query)return run({op:'source.search',project:a.project,input:{query:a.query,...pick(a,['resource','document','limit'])}})
+        needs(a,['resource'])
+        return run({op:'source.read',project:a.project,input:pick(a,['resource','from','count'])})
+    }
   },
   async get_ctis_step(a,run){
     if(a.redaction)return run({op:'redaction.context',project:a.project,input:{document:a.redaction}})
     if(a.deviation)return run({op:'deviation.context',project:a.project,input:{document:a.deviation}})
     return run({op:'step.context',project:a.project,input:pick(a,['deliverable','revise'])})
   },
-  async read_ctis_source(a,run){
-    if(a.query)return run({op:'source.search',project:a.project,input:{query:a.query,...pick(a,['resource','document','limit'])}})
-    needs({...a,action:'read_ctis_source'},['resource'])
-    return run({op:'source.read',project:a.project,input:pick(a,['resource','from','count'])})
-  },
   async save_ctis(a,run){
     const base={requestId:a.request_id}
     switch(a.action){
       case 'create_project':{
         const r=await run({...base,op:'project.create',input:pick(a,projectFields)})
-        return {...r,open:{view:'plan',project:r.project.id},url:link(r.project.id),next_hint:'If the user has shared any document (protocol, synopsis, IB, template), record each one now with save_ctis action record_resource and project '+r.project.id+': name, type and version at least, with its text or file if you have it. Then read the planning checklists with read_ctis_catalog (what: planning) and save the proposed plan with save_ctis action save_plan (revision 0).'}
+        return {...r,open:{view:'plan',project:r.project.id},url:link(r.project.id),next_hint:'If the user has shared any document (protocol, synopsis, IB, template), record each one now with save_ctis action record_resource and project '+r.project.id+': name, type and version at least, with its text or file if you have it. Then read the planning checklists with read_ctis (what: planning) and save the proposed plan with save_ctis action save_plan (revision 0).'}
       }
       case 'update_project':needs(a,['project','revision']);return {...await run({...base,op:'project.update',project:a.project,revision:a.revision,input:pick(a,projectFields)}),open:{view:'plan',project:a.project},url:link(a.project)}
       case 'save_plan':{
@@ -193,7 +202,7 @@ const handlers={
         const r=await run({...base,op:'resource.record',project:a.project,input:{...pick(a,['category','name','type','version','doc_date','notes','link','attach_to_project','text']),
           ...(a.file_base64?{file:{name:a.file_name,content_base64:a.file_base64}}:{})}})
         return {...r,open:a.project?{view:'plan',project:a.project}:{view:'projects'},url:link(a.project),
-          next_hint:r.stored?'Stored: the steps can search and quote it with read_ctis_source.':'Recorded by name and version only. Ask the user to upload the file on the Sources page of the workspace (or the app) so the steps can search and quote it.'}
+          next_hint:r.stored?'Stored: the steps can search and quote it with read_ctis (what: sources).':'Recorded by name and version only. Ask the user to upload the file on the Sources page of the workspace (or the app) so the steps can search and quote it.'}
       }
       case 'save_version':{
         needs(a,['project','deliverable','base'])
@@ -223,13 +232,17 @@ const handlers={
   }
 }
 
-export async function invoke(name,args,run){
+// context: this conversation's workspace_context (mcp/http.mjs). Without it (direct calls in tests) nothing is gated.
+export async function invoke(name,args,run,context){
   const schema=schemas[name]
   if(!schema)return {isError:true,content:[{type:'text',text:'Unknown TrialAgents CTIS tool '+name}]}
   const parsed=schema.safeParse(args??{})
   if(!parsed.success)return {isError:true,content:[{type:'text',text:'Invalid arguments: '+parsed.error.issues.slice(0,4).map(i=>(i.path.join('.')||'input')+' '+i.message).join('; ')}]}
+  const {workspace_context,...a}=parsed.data
+  if(context&&needsContext.has(name)&&workspace_context!==context)return {isError:true,content:[{type:'text',text:contextMissing}],structuredContent:{status:409}}
   try{
-    const result=await handlers[name](parsed.data,run)
+    const result=await handlers[name](a,run)
+    if(context&&showsWorkspace.has(name))result.workspace_context=context
     return {content:[{type:'text',text:JSON.stringify(result)}],structuredContent:{result}}
   }catch(e){
     const status=e.status??500
