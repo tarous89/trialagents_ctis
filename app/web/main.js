@@ -188,9 +188,9 @@ async function planPage(){
 
 // The empty plan's only row: where the documents come from, and one click to ask for them.
 function emptyPlanRow(p,cols){
-  const prompt='Plan the CTIS documents for '+p.code+'.',inAssistant=host!=='browser',who=inAssistant?E(window.ctisHost?.name??'the assistant'):'Claude or ChatGPT'
-  return '<tbody><tr><td colspan="'+cols+'" class="emptyplanrow"><div><strong>No documents yet</strong><p>They appear here as you agree the plan with '+who+': Part I and each country, by language and population, with their steps. Share the protocol in the chat or add it under <button type="button" class="link" data-tab="sources" data-filter-project="'+p.id+'">Sources</button>.</p></div>'
-    +(inAssistant?'<button type="button" class="btn primary" data-ask-plan="'+E(prompt)+'">'+icon('play')+' Ask '+who+' for the plan</button>':'<button type="button" class="btn" data-copy-prompt="'+E(prompt)+'" title="'+E(prompt)+'">Copy prompt</button>')+'</td></tr></tbody>'
+  const prompt='Draft the CTIS submission plan for '+p.code+'.',inAssistant=host!=='browser',who=inAssistant?E(window.ctisHost?.name??'the assistant'):'Claude or ChatGPT'
+  return '<tbody><tr><td colspan="'+cols+'" class="emptyplanrow"><div><strong>No documents yet</strong><p>The submission plan appears here once '+who+' has drafted it. Share the protocol in the chat or add it under <button type="button" class="link" data-tab="sources" data-filter-project="'+p.id+'">Sources</button> first.</p></div>'
+    +(inAssistant?'<button type="button" class="btn primary" data-ask-plan="'+E(prompt)+'">'+icon('play')+' Ask '+who+' to draft the plan</button>':'<button type="button" class="btn" data-copy-prompt="'+E(prompt)+'" title="'+E(prompt)+'">Copy the prompt: Draft the plan</button>')+'</td></tr></tbody>'
 }
 
 function stepsDialog(){

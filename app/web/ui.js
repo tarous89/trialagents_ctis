@@ -49,6 +49,12 @@ export function modal(html,{drawer=false,onClose}={}){
 export const closeModal=()=>{const o=$('#overlay');if(o.open)o.close()}
 export function drawer(html){const d=$('#drawer');d.innerHTML=html;if(!d.open)d.showModal()}
 export const closeDrawer=()=>{const d=$('#drawer');if(d.open)d.close()}
+// Side pages and dialogs close on a click outside them. The press must also start outside, so selecting text
+// inside a document and releasing outside does not close it.
+const outside=(d,e)=>{const r=d.getBoundingClientRect();return e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom}
+let pressedOutside=null
+document.addEventListener('pointerdown',e=>{const d=e.target.closest?.('dialog');pressedOutside=d&&e.target===d&&outside(d,e)?d:null},true)
+document.addEventListener('click',e=>{const d=e.target.closest?.('dialog');if(d&&e.target===d&&pressedOutside===d&&outside(d,e)&&d.open)d.close();pressedOutside=null},true)
 export const field=(label,input,hint='')=>'<label class="field">'+label+input+(hint?'<small class="hint">'+hint+'</small>':'')+'</label>'
 export const options=(list,value)=>list.map(x=>{const [v,l]=Array.isArray(x)?x:[x,x];return '<option value="'+E(v)+'"'+(String(v)===String(value??'')?' selected':'')+'>'+E(l)+'</option>'}).join('')
 export const formData=form=>Object.fromEntries([...new FormData(form)].map(([k,v])=>[k,typeof v==='string'?v.trim():v]))
