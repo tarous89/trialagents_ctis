@@ -1,8 +1,8 @@
 ---
 id: source-qc
 name: Source QC
-version: 1.0
-effective: 2026-11-26
+version: 1.1
+effective: 2026-11-29
 use_when: Running a Source QC step.
 applies_to: [qc]
 ---
@@ -14,5 +14,6 @@ Check every fact in the document against its source, fact by fact.
   - `standard`: the content template's standard wording. Check the protocol does not contradict it (for example withdrawal "at any time" but a mandatory follow-up). A contradiction is a `conflict` finding.
   - `user`: who supplied the value.
   - `site` and `blank`: placeholders, no evidence needed.
-- A fact without a passage is a `missing` finding. A fact that differs from its passage is a `conflict` finding; correct it in the output if the source is clear and say so.
-- Save the document text unchanged except for corrections, with the claims and findings.
+- A fact that differs from a clear source is corrected in the document: do not only report it. Record the correction in `checks` (result `fixed`) and in the claim.
+- A fact without a passage is a `missing` finding. Report a `conflict` finding only where the sources disagree or a person must decide.
+- Save the corrected document (it is the deliverable), with the claims, findings and checks.

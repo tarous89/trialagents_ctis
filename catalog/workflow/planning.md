@@ -1,7 +1,7 @@
 ---
 id: planning
 name: Planning a submission
-version: 1.3
+version: 1.4
 effective: 2026-11-29
 use_when: Before saving or changing a project's document plan.
 applies_to: [planning]
@@ -16,7 +16,7 @@ Read the protocol (and any synopsis, IB, previous submission or sponsor document
 
 - **Part I:** include it in the plan, completed outside TrialAgents (record its documents as sources), or left for later. Part I never blocks Part II. In the plan, Part I is mostly a readiness check of the sponsor's documents (see section 5).
 - **Starting material:** what already exists (protocol only, or sponsor documents such as an existing participant information). Record existing documents as sources; they are the starting point of a Draft.
-- **Format** (only when the sponsor brings its own documents): keep the sponsor's structure across countries as far as each country allows (`sponsor_format`), or use their content with the TrialAgents country format (`country_format`).
+- **Format** (only when the sponsor brings its own documents): for participant documents the country template always gives the structure, national wording and layout, and the sponsor's documents give the facts. For other documents: keep the sponsor's structure across countries as far as each country allows (`sponsor_format`), or use their content with the TrialAgents country format (`country_format`).
 - **Reference package:** which country and language to complete first (see section 3).
 
 ## 2. Populations
@@ -40,7 +40,7 @@ Recommend this order; plan another if the user prefers:
 
 1. Part I, if it is in the plan.
 2. The **reference package**: one country-language package completed in full, through every step, and approved by the owner. Choose the country the sponsor knows best, the language the team reviews most easily, or the country with the strictest rules.
-3. The other packages, each document `based_on` its counterpart in the reference package (same code, variant and population): translate it, add the country's national requirements, remove what does not apply, and check it against the country's checklist. Countries may need more or fewer documents, extra details or several languages; documents with no counterpart are drafted from the sources and have no `based_on`.
+3. The other packages, each document `based_on` its counterpart in the reference package of the **same population** (the server refuses a reference of another population): translate it, add the country's national requirements, remove what does not apply, and check it against the country's checklist. Countries may need more or fewer documents, extra details or several languages; documents with no counterpart are drafted from the sources and have no `based_on`.
 
 The alternative, when the user wants it: draft every country from the sources in parallel (no reference package, no `based_on`).
 
@@ -49,7 +49,7 @@ Nothing waits for approval. When the next document is adapted from a reference d
 ## 4. Building and saving the plan
 
 1. Read the planning checklists for Part I and each member state, and the naming instructions, with `read_ctis_catalog`. Apply rows whose `submission_types` match. A conditional row applies when its condition is true for this study; say which conditions you assumed. If a country has no planning checklist, plan from your knowledge of CTIS and national practice and say so.
-2. One document per row, per variant and per `per` value: `trial` once, `population` once per population (with its `population` id), `site` once as a site template unless the user wants one per site. Participant-facing documents need each language the country requires.
+2. One document per row, per variant and per `per` value: `trial` once, `population` once per population (with its `population` id), `site` once as a site template unless the user wants one per site. **Languages:** one document per required language, for each population: for example Belgium's participant documents in French and Dutch (and German for the German-speaking region) depending on the sites' language regions, Finland's in Finnish and Swedish where Swedish-speaking participants are recruited. The save result lists languages the country checklists name that the plan has no document in: add them or tell the user why they are not needed.
 3. Name every document by the naming instructions (and the country's naming rule): its regulatory `code`, `variant` (the template variant, for example `adults`, `minors-12-17`), name and filename; add the population to the name and filename when a country has more than one population for the same template. Plan rows are numbered D01, D02, … in plan order: Part I, then the reference package, then the other countries.
 4. The `code` and `variant` select the content template and styling, so use the codes from the planning checklist.
 5. Steps: Draft, Source QC, Style, unless the user asks otherwise. The Draft step already checks the content template's checklist. Add Checklist, Team review or Internal guidelines only when the user wants a separate step for them; a plan with supplied documents needs the Checklist step. Mark a step not applicable where it makes no sense.

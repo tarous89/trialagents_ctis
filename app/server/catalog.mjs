@@ -31,7 +31,10 @@ const headers={
         provided_by:z.enum(['sponsor','assistant','either']).optional()
       })).min(1)}).refine(h=>(h.part==='I')===(h.country==='EU'),'Part I uses country EU; Part II uses a member state code')
   ]),
-  content:z.strictObject({...common,category:z.literal('content').optional(),code,variant:z.string().default(''),part:z.enum(['I','II']),countries:all,languages:all,styling:id.optional()}),
+  // national_template: the content template is a national template whose use is required; deviations from it are
+  // documented in a deviation statement after the final document (docs/TECHNICAL.md §12).
+  content:z.strictObject({...common,category:z.literal('content').optional(),code,variant:z.string().default(''),part:z.enum(['I','II']),countries:all,languages:all,styling:id.optional(),
+    national_template:z.strictObject({name:z.string().min(1),version:z.string().default(''),authority:z.string().min(1),rule:z.string().min(1),source:z.string().default('')}).optional()}),
   // Styling instructions: a form or layout with its own .docx, or instructions on top of a base styling (default: the default layout).
   styling:z.strictObject({...common,category:z.literal('styling').optional(),code:z.union([code,z.literal('all')]),variant:z.string().default(''),countries:all,languages:all,
     kind:z.enum(['layout','form']).optional(),file:z.string().regex(/^[A-Za-z0-9_.-]+\.docx$/).optional(),base:id.optional(),slots:z.array(slot).optional()})
@@ -109,7 +112,8 @@ export async function buildCatalog(files){
       if(category==='content'){
         const {parsed,errors:e}=parseContentBody(body);item.parsed=parsed
         errors.push(...e.map(x=>where+': '+x))
-        if(!parsed.sections.length)errors.push(where+': add at least one "## S01 · Title" section')
+        // A checklist-only item (a country without a participant template) has no sections, only its checklist.
+        if(!parsed.sections.length&&!parsed.checklist.length)errors.push(where+': add at least one "## S01 · Title" section, or a "## Checklist"')
         const dup=parsed.sections.map(s=>s.id).filter((x,i,a)=>a.indexOf(x)!==i)
         if(dup.length)errors.push(where+': duplicate section ids '+[...new Set(dup)].join(', '))
       }
@@ -148,7 +152,7 @@ export async function buildCatalog(files){
   for(const r of items.filter(i=>i.category==='planning'&&i.header.kind==='checklist'))
     for(const d of r.header.documents)
       if(!items.some(i=>i.category==='content'&&i.header.code===d.code))warnings.push(r.path+': no content template yet for '+d.code)
-  const wfTargets=['planning','draft','checklist','qc','style','team','guide','custom','revision','findings','design','redaction']
+  const wfTargets=['planning','draft','checklist','qc','style','team','guide','custom','revision','findings','design','redaction','deviation']
   for(const w of items.filter(i=>i.category==='workflow'))for(const a of w.header.applies_to)if(!wfTargets.includes(a))errors.push(w.path+': applies_to '+a+' is not one of '+wfTargets.join(', '))
   if(!items.some(i=>i.id==='default'&&i.category==='styling'&&i.header.file))errors.push('styling/default.md: the default styling (with its .docx) is required')
   return {items,errors,warnings,digest:sha(json(items.map(({file,path,...i})=>({...i,file:file&&{sha256:file.sha256}})).sort((a,b)=>a.id<b.id?-1:1)))}

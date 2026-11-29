@@ -4,8 +4,8 @@ import {effectiveResources} from './board.mjs'
 
 const outputs={
   draft:'save_ctis action save_version with content (all sections, ids from the content template), claims for the facts you wrote where you have the passage, findings for what a person must supply or decide, and note listing checklist items you fixed.',
-  checklist:'save_ctis action save_version with the checked content (with your fixes) and findings for checklist items that need a person.',
-  qc:'save_ctis action save_version with the content (unchanged except corrections), a claim for every fact (kind source with resource, version, locator and quote; or standard, user, site, blank), and findings for facts without a passage (missing) or that contradict their source (conflict).',
+  checklist:'save_ctis action save_version with the corrected document (every fix you could make applied; nothing about the checklist inside the document), checks with the result of every item (passed, fixed, finding, not_applicable), and findings only for what needs a person.',
+  qc:'save_ctis action save_version with the corrected document (every fact that differs from a clear source corrected), a claim for every fact (kind source with resource, version, locator and quote; or standard, user, site, blank), and findings only for facts without a passage (missing) or that need a person to decide (conflict).',
   style:'save_ctis action save_version with the final content and fill (a value for each slot; choices with one of their values). The server writes the Word file and reports required slots left empty.',
   team:'save_ctis action save_version with a review summary as content and findings for each point a person must act on.',
   guide:'save_ctis action save_version with the content checked against the internal guidelines, and findings for deviations.',

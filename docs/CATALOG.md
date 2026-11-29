@@ -198,6 +198,11 @@ Every field is declared as a slot with a description, so the assistant knows wha
 
 **Filling.** The assistant never handles the .docx itself. It sends the content for each slot and the server writes the file, keeping the template's styles. Layout content uses blocks: headings, paragraphs, lists, tables (style `info` for the study information table), timelines, notes, images from stored files. Inline marks work in any text: `**bold**`, `*italic*`, `__underline__` and `[[missing information]]`, which is highlighted. Required slots left empty come back as Missing data findings. See [MCP.md §8](MCP.md#8-word-files).
 
+### National templates and country checklists
+
+- A content template may declare `national_template` (name, version, authority, rule, source) when the country requires that template. Drafting keeps its structure and fixed text; the deviation statement documents the changes.
+- A country without participant templates has a checklist-only content item (`L1_SIS-ICF_checklist_<CC>`: no sections, only the country checklist covering all populations and scenarios).
+
 ## 7. Workflow guides
 
 | Guide | Covers |
@@ -210,6 +215,7 @@ Every field is declared as a slot with a description, so the assistant knows wha
 | `revision` | Using comments, source changes and the previous version; changing only what is needed |
 | `findings` | The finding types and when each blocks |
 | `design` | General styling instructions for documents that are not authority forms |
+| `deviation` | Deviation statements for documents that use a required national template (applies_to `deviation`) |
 | `redaction` | Redacted versions for publication: when, which documents, what to redact and keep by category, PDF choice (applies_to `redaction`) |
 
 ## 8. How you deliver it

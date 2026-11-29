@@ -208,3 +208,9 @@ Added 28 November 2026.
 - Every result is read back; if any term can still be found, nothing is stored.
 - Stored in `ctis.redaction` (immutable, numbered per document, with the final version it was made from). Download all holds the final document and, when current, its redacted version.
 
+**Deviation statements** (added 29 November 2026). Where a document's content template declares `national_template` (a national template whose use is required, for example the AKEK model texts in Germany), the Submission notes column shows "Deviation statement of the final document needed". Once the final document is approved, **Create statement** asks the assistant: `get_ctis_step` with `deviation`, then `save_ctis` `save_deviation` (section, template text, change, reason per deviation). The server writes it as a Word file in the default layout, stored in `ctis.deviation` and included in Download all. A newer approved final version makes it out of date.
+
+**Checklist results** are stored per version in `checks` (passed, fixed, finding, not applicable) and shown in the document's review panel; the document text holds only the corrected document. Checklist and Source QC fix what they can and save the corrected version.
+
+**Plan checks:** a document `based_on` another must be for the same population; the plan-save result lists languages the country checklists name for a document that the plan has no document in.
+

@@ -215,3 +215,16 @@ BEGIN
       c.table_name,c.column_name,c.column_name,c.column_name,c.column_name);
   END LOOP;
 END $$;
+
+-- Checklist results of a version (each item: passed, fixed, finding or not applicable), kept apart from the document text.
+ALTER TABLE ctis.version ADD COLUMN IF NOT EXISTS checks jsonb NOT NULL DEFAULT '[]';
+-- Deviation statements: where a document's content template is a national template, the deviations of the approved final
+-- version from it, with their reasons. Immutable, numbered per document; each records the final version it describes.
+CREATE TABLE IF NOT EXISTS ctis.deviation (
+ project_id uuid NOT NULL, document_id text NOT NULL, n integer NOT NULL CHECK(n>0),
+ step_id text NOT NULL, version_n integer NOT NULL, template jsonb NOT NULL DEFAULT '{}', items jsonb NOT NULL DEFAULT '[]',
+ content jsonb NOT NULL, file_id uuid REFERENCES ctis.file, note text NOT NULL DEFAULT '',
+ actor text NOT NULL, actor_name text NOT NULL, source text NOT NULL, created_at timestamptz NOT NULL DEFAULT now(),
+ PRIMARY KEY(project_id,document_id,n),
+ FOREIGN KEY(project_id,document_id) REFERENCES ctis.document ON DELETE CASCADE
+);

@@ -1,5 +1,5 @@
 // TrialAgents CTIS browser app: navigation, Projects and the document plan.
-import {call,write,exportUrl,redactedUrl} from './api.js'
+import {call,write,exportUrl,redactedUrl,deviationUrl} from './api.js'
 import {E,$,all,icon,railIcon,host,ctry,countryName,languageName,fmtDate,plural,statusLabel,statusClass,finalLabel,categories,tone,
   toast,modal,closeModal,drawer,closeDrawer,field,options,formData,memberStates,assistantOnly,initials,askAssistant} from './ui.js'
 import {marks,pencil,dupIcon} from './icons.js'
@@ -78,7 +78,7 @@ async function projectsPage(){
 
 // Action needed: open findings or comments, a final document to approve, a redacted version to make, or input from others.
 const actionNeeded=d=>d.cells.some(c=>c.status==='action_required'&&!c.continued)||d.final.status==='awaiting_approval'
-  ||['ready','outdated'].includes(d.redaction?.status)||!!d.submission_note
+  ||['ready','outdated'].includes(d.redaction?.status)||['ready','outdated'].includes(d.deviation?.status)||!!d.submission_note
 
 // Archived projects: hidden by default, shown on request, each with Restore.
 function archivedBlock(archived){
@@ -163,7 +163,14 @@ async function planPage(){
       ready:need('Redaction of the final document needed')+redact,
       done:file('finalstate isready','Redacted v'+r.version),
       outdated:need('Redaction out of date: the final document changed')+file('state action','Redacted <span class="vtag">v'+r.version+'</span>')+redact}[r.status]
-    return '<td class="lastcol redcol">'+note+inner+'</td>'
+    // Deviation statement: only where the document uses a required national template; made from the final document.
+    const dv=d.deviation,dvName=dv?d.filename+'_deviations_v'+dv.version:''
+    const create='<button type="button" class="btn sm redactbtn" data-deviation="'+d.id+'"'+assistantOnly()+(assistantOnly()?'':' title="Ask '+E(window.ctisHost?.name??'the assistant')+' to write the deviation statement"')+'>Create statement</button>'
+    const devNote=t=>'<span class="subnote deviation" title="The national template is required: deviations from it are documented in a statement">'+t+'</span>'
+    const dev=!dv?'':{after_final:devNote('Deviation statement of the final document needed'),ready:devNote('Deviation statement of the final document needed')+create,
+      done:'<a class="fn redfile" href="'+deviationUrl(plan.project.id,d.id,dv.n)+'" title="Download the deviation statement"><span class="finalstate isready">Deviation statement v'+dv.version+'</span></a>',
+      outdated:devNote('Deviation statement out of date: the final document changed')+create}[dv.status]
+    return '<td class="lastcol redcol">'+note+inner.replace('<span class="muted">—</span>',dev?'':'<span class="muted">—</span>')+dev+'</td>'
   }
   const groups=[];for(const d of docs){const k=d.part==='I'?'I':'II|'+d.country;let g=groups.find(x=>x.k===k);if(!g)groups.push(g={k,part:d.part,country:d.country,docs:[]});g.docs.push(d)}
   const total=plan.documents.length,cols=steps.length+4
@@ -230,6 +237,10 @@ function stepsDialog(){
 const appLink=()=>'https://ctis.trialagents.com/'+(state.project?'?project='+encodeURIComponent(state.project)+(state.deliverable?'&deliverable='+encodeURIComponent(state.deliverable):''):'')
 async function hostLink(href){
   const u=new URL(href,'https://ctis.trialagents.com')
+  if(u.pathname==='/api/ctis/download'&&u.searchParams.get('deviation')){
+    const f=await call('deviation.file',{project:u.searchParams.get('project'),input:{document:u.searchParams.get('deviation'),...(u.searchParams.get('n')?{n:+u.searchParams.get('n')}:{})}})
+    return window.ctisHost.download(f).catch(()=>window.ctisHost.openLink(u.href))
+  }
   if(u.pathname==='/api/ctis/download'&&u.searchParams.get('redaction')){
     const f=await call('redaction.file',{project:u.searchParams.get('project'),input:{document:u.searchParams.get('redaction'),...(u.searchParams.get('n')?{n:+u.searchParams.get('n')}:{})}})
     return window.ctisHost.download(f).catch(()=>window.ctisHost.openLink(u.href))
@@ -253,6 +264,8 @@ document.addEventListener('click',async e=>{
     if(d.cell)return go('plan',{project:state.project,deliverable:d.cell})
     if(d.newProject!==undefined)return host==='browser'?newProjectDialog():askAssistant('Start a new TrialAgents CTIS project.')
     if(d.openApp!==undefined)return window.ctisHost.openLink(appLink())
+    if(d.deviation){const doc=state.plan.documents.find(x=>x.id===d.deviation)
+      return askAssistant('Write the deviation statement for '+doc.id+' ('+doc.name+', final version '+doc.final.version+') in TrialAgents CTIS project '+state.plan.project.code+' (project '+state.plan.project.id+').')}
     if(d.redact){const doc=state.plan.documents.find(x=>x.id===d.redact),v=doc.final.version
       return askAssistant('Redact '+doc.id+' ('+doc.name+', approved v'+v+') in TrialAgents CTIS project '+state.plan.project.code+' (project '+state.plan.project.id+'): prepare its redacted version for publication.')}
     if(d.askPlan)return askAssistant(d.askPlan)

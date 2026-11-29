@@ -90,7 +90,9 @@ export const inputs={
     claims:z.array(claim).max(2000).optional(), findings:z.array(finding).max(200).default([]),
     addressed:z.array(addressed).max(200).default([]),
     fill:z.record(z.string(),z.unknown()).optional(), catalog:z.array(z.strictObject({id:text(200),version:text(50)})).max(50).default([]),
-    note:text(1000).default(''), continue_past:z.boolean().default(false)
+    note:text(1000).default(''), continue_past:z.boolean().default(false),
+    // Checklist results, kept apart from the document text.
+    checks:z.array(z.strictObject({id:text(60).min(1),result:z.enum(['passed','fixed','finding','not_applicable']),note:text(1000).default('')})).max(500).default([])
   }).refine(v=>!(v.content&&v.changes),'send either content or changes, not both'),
   // A supplied document's file: uploaded here, a stored source, or confirmed as held outside TrialAgents CTIS.
   'document.supply':z.strictObject({document:documentId,resource:uuid.optional(),
@@ -101,6 +103,11 @@ export const inputs={
   'redaction.save':z.strictObject({document:documentId,
     terms:z.array(z.strictObject({text:text(500).min(2),category:z.enum(redactionCategories),reason:text(300).default('')})).max(300),
     pdf_method:z.enum(['pages_as_images']).optional(),note:text(1000).default('')}),
+  'deviation.context':z.strictObject({document:documentId}),
+  'deviation.save':z.strictObject({document:documentId,
+    deviations:z.array(z.strictObject({section:text(200).default(''),template_text:text(4000).default(''),change:text(4000).min(1),reason:text(2000).min(1)})).max(300),
+    note:text(1000).default('')}),
+  'deviation.file':z.strictObject({document:documentId,n:z.int().positive().optional()}),
   'redaction.file':z.strictObject({document:documentId,n:z.int().positive().optional()}),
   'version.restore':z.strictObject({deliverable,n:z.int().positive(),base:z.int().positive()}),
   'deliverable.read':z.strictObject({deliverable,n:z.int().positive().optional()}),

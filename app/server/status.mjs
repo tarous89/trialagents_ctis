@@ -108,6 +108,17 @@ export function redactionStatus(board,documentId){
   return r.step_id===f.step&&r.version_n===f.version?{status:'done',...base}:{status:'outdated',...base,final:f.version}
 }
 
+// The deviation statement: only where the document's content template is a required national template (needed).
+// Made from the approved final version: after_final, ready, done or outdated (as the redacted version).
+export function deviationStatus(board,documentId,needed){
+  if(!needed)return null
+  const f=finalStatus(board,documentId)
+  if(f.status!==APPROVED)return {status:'after_final'}
+  const r=board.deviations?.get(documentId)
+  if(!r)return {status:'ready',version:f.version}
+  return r.step_id===f.step&&r.version_n===f.version?{status:'done',n:r.n,version:r.version_n}:{status:'outdated',n:r.n,version:r.version_n,final:f.version}
+}
+
 // A supplied document waits for its file on its first step; nothing else waits for it.
 export function awaitingFile(board,d){
   if(!d.supplied)return false

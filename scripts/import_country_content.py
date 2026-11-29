@@ -53,6 +53,9 @@ def notes_of(doc,lang_keys):
             if v in (None,'',[],{}): continue
             label={'signature_at_submission':'Signed at CTIS submission','filled_by':'Completed by','unless':'Not needed if','national_fields':'National additions to the form'}.get(k,'' if k.startswith('drafting_notes') or k in('note','notes','content') else k.replace('_',' ').capitalize())
             body=v if isinstance(v,str) else (('yes' if v else 'no') if isinstance(v,bool) else text_of(v))
+            # CTR Q&A v7.4 §1.4 point 8 (October 2026, newer than the national guides): no signature can be required on CVs or DoIs.
+            if k=='signature_at_submission' and re.match(r'(M1_CV|M2_DoI)',str(doc.get('id',''))) and str(body).lower().startswith('yes'):
+                body='no. Signature not required: CTR Q&A v7.4 §1.4 point 8 (October 2026) says member states cannot require signatures on investigator CVs or declarations of interests; this newer EU source replaces the earlier national guidance.'
             parts.append((label+': ' if label else '')+body)
     t=doc.get('template')
     if isinstance(t,dict) and t.get('basis'): parts.append('Template basis: '+t['basis'])
@@ -121,6 +124,14 @@ for cdir in sorted(glob.glob(f'{SRC}/countries/*')):
                 'use_when':f'L1 {var} documents for {R.get("name",CC)}.','base':f'L1_SIS-ICF_{CC}'}
             open(f'{OUT}/styling/{styl_var}.md','w').write(dump_header(sh)+ti['styling_instructions'].strip()+'\n')
     if not variants:
+        # No participant templates: the country's participant-document checklist still applies to every L1 document.
+        items=checklist_items(f'{cdir}/checklists/participant-documents.json')
+        if items:
+            cid=f'L1_SIS-ICF_checklist_{CC}'
+            h={'id':cid,'name':f"L1 SIS and ICF – {R.get('name',CC)} – country checklist (no participant template)",'code':'L1_SIS-ICF','part':'II','countries':[CC],
+               'version':'1.0','effective':EFF,'use_when':f"Every participant document for {R.get('name',CC)}: no participant template is in the catalog, so this gives the country checklist only."}
+            intro='No participant template is in the catalog for this country. Write the sections from the country planning checklist, its national notes and the sources; then check the document against this checklist (all populations and scenarios; items with "applies when" only where they apply).'
+            open(f'{OUT}/content/{cid}.md','w').write(dump_header(h)+intro+'\n\n## Checklist\n'+'\n'.join(f'- {a} {b}' for a,b in items)+'\n')
         miss=R.get('participant_templates_missing') or []
         for m in miss:
             mid=m['id'] if isinstance(m,dict) else m

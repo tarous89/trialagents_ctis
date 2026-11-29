@@ -4,7 +4,7 @@ import {check,parse,inputs,splitDeliverable,stepTypes,stepNames,uuid} from './ru
 import {redactDocx,redactPdf,redactContent} from './redact.mjs'
 import {projectAccess,requireOwner,requireEdit,requireComment,teamActive} from './access.mjs'
 import {loadBoard,visibleBoard,effectiveResources} from './board.mjs'
-import {cell,documentStatuses,finalStatus,nextStep,canApprove,orderedDocuments,issueCount,referenceOf,inReferencePackage,applicableSteps,redactionStatus,awaitingFile,needsRedaction,ACTION_REQUIRED,APPROVED} from './status.mjs'
+import {cell,documentStatuses,finalStatus,nextStep,canApprove,orderedDocuments,issueCount,referenceOf,inReferencePackage,applicableSteps,redactionStatus,deviationStatus,awaitingFile,needsRedaction,ACTION_REQUIRED,APPROVED} from './status.mjs'
 import {applyChanges} from './content.mjs'
 import {attachUpload,searchPassages,snippet,storeFile,readFile as readStoredFile,extractChunks,kindOf,MAX_FILE_BYTES} from './sources.mjs'
 import {currentCatalog,catalogFile,submissionNote} from './catalog.mjs'
@@ -63,6 +63,7 @@ function planView(c,board,cat=null){
   const a=c.access,b=visibleBoard(board,a)
   // Submission notes: what the country's planning checklist says others must fill in or sign.
   const noteOf=d=>cat?cat.planningRows(d,{submission_type:a.project.submission_type}).map(submissionNote).find(Boolean)??null:null
+  const nationalOf=d=>cat?.contentTemplate(d)?.header.national_template??null
   const documents=orderedDocuments(b).map(d=>{
     const statuses=documentStatuses(board,d.id).filter(s=>a.canSeeStep(d.id,s.step))
     const ref=referenceOf(board,d.id)
@@ -70,7 +71,7 @@ function planView(c,board,cat=null){
     return {...d,published:needsRedaction(d),
       cells:statuses.map(s=>{const sup=s.step===applicableSteps(board,d.id)[0]?.id&&board.current.get(cell(d.id,s.step))?.supplied
         return {...s,deliverable:d.id+'-'+s.step,issues:board.issues.get(cell(d.id,s.step))||0,...(sup?{supplied:{held_outside:!!sup.held_outside,name:sup.name??''}}:{})}}),
-      final:{...fin,...(mime?{ext:extOf(mime)}:{})},redaction:redactionStatus(board,d.id),submission_note:noteOf(d),...(awaitingFile(board,d)?{awaiting_file:true}:{}),
+      final:{...fin,...(mime?{ext:extOf(mime)}:{})},redaction:redactionStatus(board,d.id),submission_note:noteOf(d),deviation:deviationStatus(board,d.id,!!nationalOf(d)),...(awaitingFile(board,d)?{awaiting_file:true}:{}),
       ...(inReferencePackage(board,d)?{reference_package:true}:{}),...(ref?{reference:{document:ref.document,approved:!!ref.approved}}:{})}
   })
   const canRun=a.owner||a.projectRole==='editor'
@@ -135,6 +136,37 @@ async function redactedFile(c,d,n){
   check(r,'Redacted version not found',404)
   if(r.file_id){const f=await readStoredFile(c.q,r.file_id);return {name:f.name,mime:f.mime,buffer:f.buffer}}
   return {name:d.filename+'_redacted_v'+r.version_n+'.txt',mime:'text/plain',buffer:Buffer.from(contentText(r.content))}
+}
+
+// Languages the country checklists list for each planned document (same country, code and variant or population),
+// that the plan has no document in. Some are conditional (for example by region in Belgium): the assistant confirms them.
+function languageCheck(cat,documents,project){
+  const groups=new Map()
+  for(const d of documents.filter(x=>x.part==='II')){
+    const k=[d.country,d.code,d.variant,d.population].join('|')
+    if(!groups.has(k))groups.set(k,{d,langs:new Set()})
+    groups.get(k).langs.add(d.language)
+  }
+  const out=[]
+  for(const {d,langs} of groups.values()){
+    const rows=cat.planningRows(d,{submission_type:project.submission_type})
+    const listed=[...new Set(rows.flatMap(r=>r.languages).filter(l=>l!=='all'))]
+    if(listed.length<2)continue
+    const missing=listed.filter(l=>!langs.has(l))
+    if(missing.length)out.push({country:d.country,code:d.code,variant:d.variant,population:d.population||null,planned:[...langs],listed,missing})
+  }
+  return out
+}
+
+// The deviation statement's file: a Word document in the default layout, or plain text if that cannot be made.
+async function deviationFile(c,d,content,version){
+  const name=d.filename+'_deviations_v'+version
+  try{
+    const cat=await currentCatalog(c.q),st=cat.styling({code:'deviation-statement',variant:'',country:d.country,language:d.language,catalog:{}},null)
+    const src=await catalogFile(c.q,cat.release,st.file.id)
+    const r=await fillTemplate(src.buffer,{kind:st.kind,slots:st.slots,values:{},content,files:async()=>null})
+    return {name:name+'.docx',mime:DOCX,buffer:r.buffer}
+  }catch{return {name:name+'.txt',mime:'text/plain',buffer:Buffer.from(contentText(content))}}
 }
 
 const ops={
@@ -236,6 +268,9 @@ const ops={
       check(!d.population||pops.has(d.population),d.id+': population '+d.population+' is not one of the plan\'s populations')
       if(d.based_on){
         check(d.based_on!==d.id&&docIds.has(d.based_on),d.id+': based_on '+d.based_on+' is not another document of the plan')
+        // A participant document is adapted from the reference document of the same population.
+        const refDoc=documents.find(y=>y.id===d.based_on)
+        check(!d.population||!refDoc.population||refDoc.population===d.population,d.id+': based_on '+d.based_on+' is for population '+refDoc.population+', not '+d.population+'. Adapt from the reference document of the same population.')
         const seen=new Set([d.id]);let x=d.based_on
         while(x){check(!seen.has(x),d.id+': based_on links form a cycle');seen.add(x);x=documents.find(y=>y.id===x)?.based_on}
       }
@@ -271,7 +306,8 @@ const ops={
     await audit(c,'plan.saved',c.access.project.code,{plan_rev:r.plan_rev,documents:documents.length,steps:resolved.map(s=>s.id),
       added:[...docIds].filter(x=>!was.has(x)),removed:[...was].filter(x=>!docIds.has(x))})
     const project=await one(q,'SELECT * FROM ctis.project WHERE id=$1',[pid])
-    return planView({...c,access:{...c.access,project}},await loadBoard(q,project),await currentCatalog(q))
+    const cat=await currentCatalog(q)
+    return {...planView({...c,access:{...c.access,project}},await loadBoard(q,project),cat),language_check:languageCheck(cat,documents,project)}
   }},
 
   'step.context':{project:true,async run(c){
@@ -300,7 +336,7 @@ const ops={
     const board=await loadBoard(c.q,c.access.project),{doc,step,d,s,key}=deliverableOf(c,board,c.input.deliverable),pid=c.access.project.id
     const versions=await c.q('SELECT n,created_at,actor_name,source,restored_from,note FROM ctis.version WHERE project_id=$1 AND document_id=$2 AND step_id=$3 ORDER BY n',[pid,doc,step])
     const n=c.input.n??versions.at(-1)?.n
-    const version=n?await one(c.q,'SELECT n,content,claims,fill,file_id,basis,resources,catalog,note,past_issues,restored_from,supplied,actor_name,source,created_at FROM ctis.version WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND n=$4',[pid,doc,step,n]):null
+    const version=n?await one(c.q,'SELECT n,content,claims,fill,file_id,basis,resources,catalog,note,past_issues,restored_from,supplied,checks,actor_name,source,created_at FROM ctis.version WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND n=$4',[pid,doc,step,n]):null
     check(!c.input.n||version,'Version '+c.input.n+' not found',404)
     const threads=await c.q(`SELECT t.number,t.kind,t.category,t.version_n,t.anchor,t.text,t.status,t.mentions,t.actor_name,t.source,t.created_at,t.resolved_by,
         coalesce((SELECT json_agg(json_build_object('text',r.text,'by',r.actor_name,'source',r.source,'at',r.created_at) ORDER BY r.id) FROM ctis.thread_reply r WHERE r.thread_id=t.id),'[]') AS replies
@@ -386,9 +422,9 @@ const ops={
       const b=await one(q,'SELECT file_id,supplied FROM ctis.version WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND n=$4',[pid,doc,prev.step,prev.version])
       fileId=b.file_id;supplied=b.supplied
     }
-    await q(`INSERT INTO ctis.version(project_id,document_id,step_id,n,content,claims,fill,file_id,basis,resources,catalog,note,past_issues,actor,actor_name,source,reference,supplied)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
-      [pid,doc,step,n,json(content),json(claims),i.fill?json(i.fill):null,fileId,json(basis),json(await effectiveResources(q,pid,doc)),json(used),i.note,json(flagged),c.user.id,person(c.user),c.source,refUsed?json(refUsed):null,supplied?json(supplied):null])
+    await q(`INSERT INTO ctis.version(project_id,document_id,step_id,n,content,claims,fill,file_id,basis,resources,catalog,note,past_issues,actor,actor_name,source,reference,supplied,checks)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
+      [pid,doc,step,n,json(content),json(claims),i.fill?json(i.fill):null,fileId,json(basis),json(await effectiveResources(q,pid,doc)),json(used),i.note,json(flagged),c.user.id,person(c.user),c.source,refUsed?json(refUsed):null,supplied?json(supplied):null,json(i.checks)])
     // Findings: re-reported keys keep their thread and number; in a revision, findings on untouched sections carry over; others are superseded.
     const open=await q("SELECT id,number,key,anchor FROM ctis.thread WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND kind='finding' AND status='open'",[pid,doc,step])
     const keep=new Set(),saved=[]
@@ -524,6 +560,53 @@ const ops={
       found:terms.filter(t=>t.count).map(t=>({text:t.text,category:t.category,count:t.count})),
       not_found:terms.filter(t=>!t.count).map(t=>t.text),pages_as_images:r.pages,warnings:r.warnings}
   }},
+  // Deviation statement (only where the content template is a required national template): what the approved final
+  // document changes in the national template's fixed text, and why. Made after the final document is approved.
+  'deviation.context':{project:true,async run(c){
+    const board=await loadBoard(c.q,c.access.project),d=board.documents.find(x=>x.id===c.input.document)
+    check(d&&c.access.canSeeDocument(d.id),'Document '+c.input.document+' not found',404)
+    const cat=await currentCatalog(c.q),tpl=cat.contentTemplate(d),nat=tpl?.header.national_template
+    check(nat,d.id+' does not use a required national template, so it needs no deviation statement.',409)
+    const f=finalStatus(board,d.id)
+    check(f.status===APPROVED,'Approve the final document of '+d.id+' first: the deviation statement describes the final document.',409)
+    const v=await one(c.q,'SELECT content FROM ctis.version WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND n=$4',[c.access.project.id,d.id,f.step,f.version])
+    return {project:c.access.project.id,document:{id:d.id,name:d.name,code:d.code,variant:d.variant,country:d.country,language:d.language},
+      final:{deliverable:d.id+'-'+f.step,version:f.version},content:v.content,
+      national_template:{...nat,id:tpl.id,version_in_catalog:tpl.version,text:tpl.body},
+      instructions:cat.workflow('deviation').map(w=>({id:w.id,version:w.version,text:w.body})),
+      output:'save_ctis action save_deviation with document '+d.id+' and deviations: one entry per change to the national template\'s fixed text or structure (section, the template text, the change, the reason). An empty list states that the final document follows the template without deviations.'}
+  }},
+  'deviation.save':{project:true,write:true,async run(c){
+    check(c.access.owner||c.access.projectRole==='editor','Only the owner or a project editor can make deviation statements',403)
+    const i=c.input,q=c.q,pid=c.access.project.id,board=await loadBoard(q,c.access.project),d=board.documents.find(x=>x.id===i.document)
+    check(d&&c.access.canSeeDocument(d.id),'Document '+i.document+' not found',404)
+    const cat=await currentCatalog(q),tpl=cat.contentTemplate(d),nat=tpl?.header.national_template
+    check(nat,d.id+' does not use a required national template, so it needs no deviation statement.',409)
+    const f=finalStatus(board,d.id)
+    check(f.status===APPROVED,'Approve the final document of '+d.id+' first.',409)
+    const rows=[['Section','National template text','Change in this document','Reason'],...i.deviations.map(x=>[x.section,x.template_text,x.change,x.reason])]
+    const content={title:'Deviations from the national template: '+d.name,sections:[
+      {id:'S01',heading:'Document and template',blocks:[{type:'table',header:false,style:'info',rows:[
+        ['Document',d.name+' ('+d.filename+', final version '+f.version+')'],['National template',nat.name+(nat.version?' ('+nat.version+')':'')],['Issued by',nat.authority],['Rule',nat.rule]]}]},
+      {id:'S02',heading:'Deviations',blocks:i.deviations.length?[{type:'table',header:true,style:'standard',rows}]:[{type:'paragraph',text:'The document follows the national template without deviations from its fixed text or structure.'}]}]}
+    const n=(await one(q,'SELECT coalesce(max(n),0)+1 AS n FROM ctis.deviation WHERE project_id=$1 AND document_id=$2',[pid,d.id])).n
+    const file=await deviationFile(c,d,content,f.version)
+    const fileId=await storeFile(q,{ownerId:c.access.project.owner_id,name:file.name,mime:file.mime,buffer:file.buffer})
+    await q(`INSERT INTO ctis.deviation(project_id,document_id,n,step_id,version_n,template,items,content,file_id,note,actor,actor_name,source) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+      [pid,d.id,n,f.step,f.version,json({id:tpl.id,...nat}),json(i.deviations),json(content),fileId,i.note,c.user.id,person(c.user),c.source])
+    await touch(c)
+    await audit(c,'document.deviations',d.id,{n,from_version:f.version,deviations:i.deviations.length})
+    return {document:d.id,n,from:{deliverable:d.id+'-'+f.step,version:f.version},deviations:i.deviations.length,file:file.name}
+  }},
+  'deviation.file':{project:true,async run(c){
+    const board=await loadBoard(c.q,c.access.project),d=board.documents.find(x=>x.id===c.input.document)
+    check(d&&c.access.canSeeDocument(d.id),'Document '+c.input.document+' not found',404)
+    const n=c.input.n??board.deviations.get(d.id)?.n;check(n,'There is no deviation statement for '+d.id+' yet',404)
+    const r=await one(c.q,'SELECT file_id FROM ctis.deviation WHERE project_id=$1 AND document_id=$2 AND n=$3',[c.access.project.id,d.id,n]);check(r,'Not found',404)
+    const f=await readStoredFile(c.q,r.file_id)
+    return {name:f.name,mime:f.mime,size:f.size,content_base64:f.buffer.toString('base64')}
+  }},
+
   'redaction.file':{project:true,async run(c){
     const board=await loadBoard(c.q,c.access.project),d=board.documents.find(x=>x.id===c.input.document)
     check(d&&c.access.canSeeDocument(d.id),'Document '+c.input.document+' not found',404)
@@ -814,6 +897,11 @@ const ops={
         const red=await redactedFile(c,d,r.n)
         files.push({name:red.name,buffer:red.buffer});manifest.push({document:d.id,name:d.name+' (redacted for publication)',file:red.name,version:f.version,status:'redacted'})
       }else if(r.status==='outdated')manifest.push({document:d.id,name:d.name+' (redacted for publication)',status:'out_of_date',redacted_from_version:r.version})
+      const dv=board.deviations.get(d.id)
+      if(dv&&dv.step_id===f.step&&dv.version_n===f.version){
+        const row=await one(c.q,'SELECT file_id FROM ctis.deviation WHERE project_id=$1 AND document_id=$2 AND n=$3',[c.access.project.id,d.id,dv.n])
+        const df=await readStoredFile(c.q,row.file_id);files.push({name:df.name,buffer:df.buffer});manifest.push({document:d.id,name:d.name+' (deviation statement)',file:df.name,version:f.version,status:'deviation_statement'})
+      }
     }
     return {project:c.access.project.code,files:files.map(f=>({name:f.name,content_base64:f.buffer.toString('base64')})),manifest}
   }},

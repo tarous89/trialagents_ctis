@@ -1,17 +1,27 @@
 ---
 id: checklist
 name: Checklist
-version: 1.1
-effective: 2026-11-28
+version: 1.2
+effective: 2026-11-29
 use_when: Running a separate Checklist step (optional; the Draft step already checks the template checklist).
 applies_to: [checklist]
 ---
-Check the current draft against the content template's checklist and the planning checklist row for this document.
+Check the current draft against the content template's checklist (the country checklist, covering every population and scenario; items marked "applies when" only where they apply), the planning checklist row for this document, and the participant-document checks below. Then fix what you can and save the corrected document.
 
-- Go item by item (C01, C02, …, then each requirement and national note). For each, record passed, fixed, or a finding.
-- Fix in the output what you can fix from the draft and the sources: missing mandatory sections, order, wrong document name, wrong language variant. Say what you fixed.
-- Report a finding for what needs a person: `missing` (information not in the sources), `decision` (two acceptable options), `conflict` (requirement and draft or source disagree).
-- The content you save is the checked document (with your fixes), followed by a final section `CHECKLIST` listing each item and its result.
+- Go item by item. Record every item in `checks` (id, result, short note): `passed`, `fixed` (you corrected it in this version), `finding` (needs a person) or `not_applicable`.
+- Fix everything you can from the draft, the sources and the country rules: missing or wrong content, mandatory sections, order, wording the country requires, the reader, the signature blocks, the document name and language. The saved content is the corrected document: it is the deliverable.
+- Never put the checklist or its results inside the document. They go in `checks` only.
+- Report a finding only for what needs a person: `missing` (information not in the sources), `decision` (two acceptable options), `conflict` (requirement and source disagree).
+
+## Participant documents: always check
+
+- P01 Reader: the document addresses the right person for this population (the participant, a parent, a legal representative, a partner; a child or adolescent in age-appropriate words; past tense for consent obtained after an emergency inclusion).
+- P02 Signatures: who signs for whom matches the country rules for this population (participant, one or both parents, legal representative, impartial witness, the person who gave the information); assent and consent are distinguished; no signature line is missing or extra.
+- P03 Consent elements: everything the CTR requires (Article 29) is covered: purpose, procedures, duration, risks and burdens, benefits, alternatives, rights (withdrawal without disadvantage), insurance and compensation, data protection, contacts, results.
+- P04 Risks: every procedure and risk in the protocol that concerns this population is explained (including radiation, imaging, genetic testing, novel therapies, devices or software, pregnancy and contraception), and nothing from another trial, population or country is left in.
+- P05 National requirements: every national rule for this population and country is met (age bands, consent route, mandatory statements, languages).
+- P06 Facts: study facts match the reference document of the same population (if adapted) and the protocol.
+- P07 Reading level: plain language, short sentences, terms explained.
 
 ## Supplied documents
 

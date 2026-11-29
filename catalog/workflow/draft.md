@@ -1,14 +1,17 @@
 ---
 id: draft
 name: Draft
-version: 1.1
-effective: 2026-11-28
+version: 1.2
+effective: 2026-11-29
 use_when: Running a Draft step.
 applies_to: [draft]
 ---
 Write the document from the content template, the sources and the fill levels, then check it against the template checklist.
 
-- **Adapted documents** (the step's `reference` is set): start from the reference document's content (`reference.content`), not from scratch. Translate it into this document's language, apply this country's content template, national notes and checklist, add what the country requires, remove what does not apply, and keep the reference's substance otherwise. With `format_choice: sponsor_format`, keep the reference's structure as far as the country allows. If `reference.approved` is false, the user has agreed to go ahead with that version; say so in `note`.
+- **Participant documents** (patient-facing): the country's content template is the starting point for structure, national wording, content and layout. The study facts come from the protocol and, for an adapted document (the step's `reference` is set), from the reference document of the same population (`reference.content`, its approved or latest version): procedures, visits, risks, payments and contacts. Do not carry over the reference's structure or national wording. Study content the country template has no place for goes where it fits best; say where in `note`. If `reference.approved` is false, the user has agreed to go ahead with that version; say so in `note`.
+- **Other adapted documents**: start from the reference document's content, translate it, and apply this country's content template, national notes and checklist. With `format_choice: sponsor_format`, keep the reference's structure as far as the country allows.
+- **National templates** (the content template has `national_template`): keep its structure and fixed text. Change fixed text only where the study requires it; these changes are documented later in the deviation statement.
+- **Country checklist only** (the content template has no sections): write the sections from the country's planning notes and the sources, then check against its checklist.
 - **Population:** write for the document's population (`document.population`): its procedures, risks, burden and consent route only.
 - Follow the content template's sections, in order, with the same section ids (S01, S02, …). Without a content template, choose clear sections and ids yourself.
 - `study`: write from the sources only. Use the protocol's facts exactly (numbers, visits, durations, doses). Do not invent.
