@@ -159,10 +159,10 @@ async function planPage(){
     // Published documents need a redacted version for publication, made from the approved final document.
     const need=t=>'<span class="subnote redact" title="CTIS publishes this document: upload a redacted version for publication with the full one">'+t+'</span>'
     const inner={not_published:note?'':'<span class="muted">—</span>',
-      after_approval:need('Redacted version needed, after approval'),
-      ready:need('Redacted version needed')+redact,
+      after_approval:need('Redaction of the final document needed'),
+      ready:need('Redaction of the final document needed')+redact,
       done:file('finalstate isready','Redacted v'+r.version),
-      outdated:need('Redacted version out of date')+file('state action','Redacted <span class="vtag">v'+r.version+'</span>')+redact}[r.status]
+      outdated:need('Redaction out of date: the final document changed')+file('state action','Redacted <span class="vtag">v'+r.version+'</span>')+redact}[r.status]
     return '<td class="lastcol redcol">'+note+inner+'</td>'
   }
   const groups=[];for(const d of docs){const k=d.part==='I'?'I':'II|'+d.country;let g=groups.find(x=>x.k===k);if(!g)groups.push(g={k,part:d.part,country:d.country,docs:[]});g.docs.push(d)}
