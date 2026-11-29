@@ -154,6 +154,23 @@ export async function buildCatalog(files){
   return {items,errors,warnings,digest:sha(json(items.map(({file,path,...i})=>({...i,file:file&&{sha256:file.sha256}})).sort((a,b)=>a.id<b.id?-1:1)))}
 }
 
+// ---------- submission notes ----------
+// What a planning row says the submission needs from others, from its national notes ("Completed by: …",
+// "Signed at CTIS submission: yes|no"), as one short note for the plan's Submission notes column, or null.
+export function submissionNote(row){
+  const n=row?.national_notes??'',by=(/Completed by: ([^\n]*)/.exec(n)?.[1]??'').toLowerCase(),signed=/Signed at CTIS submission: yes/i.test(n)
+  const each=row.per==='site'||row.per==='population'?'each ':'the '
+  const sign=signed?' and signed':''
+  if(/investigator/.test(by))return {who:'investigator',text:'Filled in'+sign+' by '+(row.per==='site'?'each PI':'each PI')}
+  if(/^assistant;.*site/.test(by))return {who:'site',text:'Site fields filled in'+sign+' by '+each+'site'}
+  if(/^site\b/.test(by))return {who:'site',text:'Filled in'+sign+' by '+each+'site'}
+  if(/insurer|indemnity|guarantor/.test(by))return {who:'insurer',text:'Certificate from the insurer'+(signed?', signed':'')}
+  if(/training provider/.test(by))return {who:'training',text:'Certificate from the training provider'}
+  if(/^sponsor/.test(by))return {who:'sponsor',text:signed?'Details and signature from the sponsor':'Details from the sponsor'}
+  if(signed)return {who:'signature',text:'Signed before submission'}
+  return null
+}
+
 // ---------- matching ----------
 const slug=s=>String(s||'').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')
 const fits=(list,value)=>list.includes('all')||list.includes(value)

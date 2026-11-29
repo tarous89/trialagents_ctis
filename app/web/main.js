@@ -151,12 +151,13 @@ async function planPage(){
     const name=d.filename+'_redacted_v'+r.version+ext
     const redact='<button type="button" class="btn sm redactbtn" data-redact="'+d.id+'"'+assistantOnly()+(assistantOnly()?'':' title="Ask '+E(window.ctisHost?.name??'the assistant')+' to prepare the redacted version for publication"')+'>Redact</button>'
     const file=(state,label)=>'<a class="fn redfile" href="'+redactedUrl(plan.project.id,d.id,r.n)+'" title="Download the redacted version"><span class="'+state+'">'+label+'</span><span class="fnametxt">'+E(name).replace(/_/g,'_<wbr>')+'</span></a>'
-    const inner={not_published:'<span class="state na" title="CTIS does not publish this document">Not published</span>',
+    const note=d.submission_note?'<span class="subnote '+E(d.submission_note.who)+'" title="What the submission needs from others, from the country checklist">'+E(d.submission_note.text)+'</span>':''
+    const inner={not_published:note?'':'<span class="muted">—</span>',
       after_approval:'<span class="redwait" title="The redacted version is made from the approved final document">After approval</span>',
       ready:redact,
       done:file('finalstate isready','Redacted v'+r.version),
       outdated:file('state action','Out of date <span class="vtag">v'+r.version+'</span>')+redact}[r.status]
-    return '<td class="lastcol redcol">'+inner+'</td>'
+    return '<td class="lastcol redcol">'+note+inner+'</td>'
   }
   const groups=[];for(const d of docs){const k=d.part==='I'?'I':'II|'+d.country;let g=groups.find(x=>x.k===k);if(!g)groups.push(g={k,part:d.part,country:d.country,docs:[]});g.docs.push(d)}
   const total=plan.documents.length,cols=steps.length+4
@@ -171,7 +172,6 @@ async function planPage(){
   const body=groups.map(g=>'<tbody><tr class="subrow"><th scope="rowgroup" class="grouptitle" colspan="'+(cols-2)+'"><span class="groupline"><span class="flag '+(g.part==='I'?'EU':g.country)+'">'+(g.part==='I'?'EU':'')+'</span>'+(g.part==='I'?'Part I':'Part II · '+E(countryName(g.country)))+(g.docs.some(d=>d.reference_package)?' · <span class="refpkg" title="Completed and approved first; the other packages are adapted from it">Reference package</span>':'')+'<span class="groupcount">/ '+g.docs.length+'</span></span></th><td class="lastcol finalcol"></td><td class="lastcol redcol"></td></tr>'
     +g.docs.map(d=>'<tr class="docline"><td class="doccell"><span class="docname plain" title="'+E(d.code+(d.variant?' · '+d.variant:''))+'">'+E(d.name)+'</span>'+docNotes(d)+'</td><td><span class="outlang">'+E(languageName(d.language))+'</span><span class="variant">'+E(d.variant)+'</span></td>'+d.cells.map(c=>cell(d,c)).join('')+final(d)+redacted(d)+'</tr>').join('')+'</tbody>').join('')
   const countries=[...new Set(plan.documents.map(d=>d.country))],langs=[...new Set(plan.documents.map(d=>d.language))]
-  const legend='<details class="legend"><summary>'+icon('info')+' Alert guide</summary><div class="legendPanel"><h3>Review alerts</h3>'+Object.entries(categories).map(([k,a])=>'<div class="legendRow" style="'+tone(k)+'"><i>'+icon(a.icon)+'</i><div><strong>'+a.label+'</strong><small>'+a.who+'</small><p>'+a.description+'</p></div></div>').join('')+'</div></details>'
   return head+'<section class="sheet"><div class="sheethead"><div><h2>Document plan</h2><p id="tally">'+(empty?'No documents yet':plural(total,'document')+' · '+plural(steps.length,'step'))+(plan.summary.need_action?' · '+plan.summary.need_action+' need action':'')+'</p>'+(planInfo.length?'<p class="planinfo">'+planInfo.join(' · ')+'</p>':'')+'</div><div class="tools">'
     +(owner&&!empty?'<button class="btn" data-edit-steps title="Choose which steps run for every document">'+icon('sliders')+'Edit steps</button>':'')
     +(host!=='browser'&&plan.next?.deliverable?'<button class="btn" data-continue-plan title="Ask '+E(window.ctisHost?.name??'the assistant')+' to run the plan from '+E(plan.next.deliverable)+'">'+icon('play')+'Continue ('+E(plan.next.deliverable)+')</button>':'')
@@ -179,9 +179,9 @@ async function planPage(){
     +(empty?'':'<div class="filterbar"><div class="filters"><span class="ficon">'+icon('filter')+'</span><select data-filter="part" aria-label="Filter by submission part">'+options([['','All parts'],['I','Part I'],['II','Part II']],f.part)+'</select>'
     +'<select data-filter="country" aria-label="Filter by country">'+options([['','All countries'],...countries.map(c=>[c,countryName(c)])],f.country)+'</select>'
     +'<select data-filter="language" aria-label="Filter by language">'+options([['','All languages'],...langs.map(l=>[l,languageName(l)])],f.language)+'</select>'
-    +(f.part||f.country||f.language?'<button class="textbtn" data-clear-filters>Clear</button>':'')+'</div><div>'+legend+'</div></div>')
+    +(f.part||f.country||f.language?'<button class="textbtn" data-clear-filters>Clear</button>':'')+'</div></div>')
     +'<div class="scroll" tabindex="0" aria-label="Submission plan table"><table id="matrix" style="min-width:'+(240+119+steps.length*160+440)+'px"><colgroup><col style="width:240px"><col style="width:119px">'+steps.map(()=>'<col style="width:160px">').join('')+'<col style="width:220px"><col style="width:220px"></colgroup>'
-    +'<thead><tr class="tablehead"><th scope="col">Document</th><th scope="col">Language</th>'+steps.map(s=>'<th scope="col"><span class="thlabel">'+E(s.name)+(s.paused?' <small>(paused)</small>':'')+'</span></th>').join('')+'<th scope="col" class="lastcol finalcol"><span class="lasttitle">'+icon('pin')+' Final document</span></th><th scope="col" class="lastcol redcol"><span class="lasttitle" title="The version for publication, made from the approved final document">Redacted documents</span></th></tr></thead>'
+    +'<thead><tr class="tablehead"><th scope="col">Document</th><th scope="col">Language</th>'+steps.map(s=>'<th scope="col"><span class="thlabel">'+E(s.name)+(s.paused?' <small>(paused)</small>':'')+'</span></th>').join('')+'<th scope="col" class="lastcol finalcol"><span class="lasttitle">'+icon('pin')+' Final document</span></th><th scope="col" class="lastcol redcol"><span class="lasttitle" title="What others must fill in or sign, and the redacted version for publication">Submission notes</span></th></tr></thead>'
     +(body||(empty?emptyPlanRow(p,cols):'<tbody><tr><td colspan="'+cols+'" class="empty">No documents match these filters. <button class="textbtn" data-clear-filters>Clear filters</button></td></tr></tbody>'))+'</table></div>'
     +(empty?'':'<footer class="sheetfoot"><span>'+docs.length+' of '+total+' documents</span><span>'+icon('pin')+' Final document pinned</span></footer>')+'</section>'
 }

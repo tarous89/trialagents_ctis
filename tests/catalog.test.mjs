@@ -193,3 +193,14 @@ test('the full catalog with all imported countries builds without errors', async
   assert.equal(cat.styling({...doc,code:'N1_site-suitability',variant:''}).item.id,'N1_site-suitability')
 })
 
+
+test('submission notes come from the country rows: who fills in, and whether it is signed',async()=>{
+  const {submissionNote}=await import('../app/server/catalog.mjs')
+  const row=(by,signed,per='site')=>({per,national_notes:'CTIS title: X. Signed at CTIS submission: '+signed+'\n\nCompleted by: '+by})
+  assert.deepEqual(submissionNote(row('investigator','no')),{who:'investigator',text:'Filled in by each PI'})
+  assert.deepEqual(submissionNote(row('assistant; site fields and signature left empty for the site','yes')),{who:'site',text:'Site fields filled in and signed by each site'})
+  assert.deepEqual(submissionNote(row('site (national NREC-CT form)','-')),{who:'site',text:'Filled in by each site'})
+  assert.deepEqual(submissionNote(row('insurer','yes','trial')),{who:'insurer',text:'Certificate from the insurer, signed'})
+  assert.equal(submissionNote(row('assistant','no','trial')),null)
+  assert.deepEqual(submissionNote(row('assistant','yes','trial')),{who:'signature',text:'Signed before submission'})
+})

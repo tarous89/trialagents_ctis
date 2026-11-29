@@ -7,7 +7,7 @@ import {loadBoard,visibleBoard,effectiveResources} from './board.mjs'
 import {cell,documentStatuses,finalStatus,nextStep,canApprove,orderedDocuments,issueCount,referenceOf,inReferencePackage,applicableSteps,redactionStatus,awaitingFile,needsRedaction,ACTION_REQUIRED,APPROVED} from './status.mjs'
 import {applyChanges} from './content.mjs'
 import {attachUpload,searchPassages,snippet,storeFile,readFile as readStoredFile,extractChunks,kindOf,MAX_FILE_BYTES} from './sources.mjs'
-import {currentCatalog,catalogFile} from './catalog.mjs'
+import {currentCatalog,catalogFile,submissionNote} from './catalog.mjs'
 import {fillTemplate} from './word.mjs'
 import {stepContext} from './step-context.mjs'
 const DOCX='application/vnd.openxmlformats-officedocument.wordprocessingml.document'
@@ -59,8 +59,10 @@ function summarize(board){
   return {documents:board.documents.length,need_action:needAction,approved}
 }
 
-function planView(c,board){
+function planView(c,board,cat=null){
   const a=c.access,b=visibleBoard(board,a)
+  // Submission notes: what the country's planning checklist says others must fill in or sign.
+  const noteOf=d=>cat?cat.planningRows(d,{submission_type:a.project.submission_type}).map(submissionNote).find(Boolean)??null:null
   const documents=orderedDocuments(b).map(d=>{
     const statuses=documentStatuses(board,d.id).filter(s=>a.canSeeStep(d.id,s.step))
     const ref=referenceOf(board,d.id)
@@ -68,7 +70,7 @@ function planView(c,board){
     return {...d,published:needsRedaction(d),
       cells:statuses.map(s=>{const sup=s.step===applicableSteps(board,d.id)[0]?.id&&board.current.get(cell(d.id,s.step))?.supplied
         return {...s,deliverable:d.id+'-'+s.step,issues:board.issues.get(cell(d.id,s.step))||0,...(sup?{supplied:{held_outside:!!sup.held_outside,name:sup.name??''}}:{})}}),
-      final:{...fin,...(mime?{ext:extOf(mime)}:{})},redaction:redactionStatus(board,d.id),...(awaitingFile(board,d)?{awaiting_file:true}:{}),
+      final:{...fin,...(mime?{ext:extOf(mime)}:{})},redaction:redactionStatus(board,d.id),submission_note:noteOf(d),...(awaitingFile(board,d)?{awaiting_file:true}:{}),
       ...(inReferencePackage(board,d)?{reference_package:true}:{}),...(ref?{reference:{document:ref.document,approved:!!ref.approved}}:{})}
   })
   const canRun=a.owner||a.projectRole==='editor'
@@ -160,7 +162,7 @@ const ops={
     return {project:projectView(p)}
   }},
   'project.read':{project:true,input:empty,async run(c){
-    const view=planView(c,await loadBoard(c.q,c.access.project))
+    const view=planView(c,await loadBoard(c.q,c.access.project),await currentCatalog(c.q))
     // Sources and templates of the project, for the plan header and Project details (owner and whole-project shares).
     view.resources=c.access.canSeeResources?await c.q(`SELECT r.id,r.category,r.name,r.type,r.version,r.doc_date,r.file_mode FROM ctis.resource r
       JOIN ctis.project_resource pr ON pr.resource_id=r.id WHERE pr.project_id=$1 ORDER BY r.category,r.name`,[c.access.project.id]):null
@@ -269,7 +271,7 @@ const ops={
     await audit(c,'plan.saved',c.access.project.code,{plan_rev:r.plan_rev,documents:documents.length,steps:resolved.map(s=>s.id),
       added:[...docIds].filter(x=>!was.has(x)),removed:[...was].filter(x=>!docIds.has(x))})
     const project=await one(q,'SELECT * FROM ctis.project WHERE id=$1',[pid])
-    return planView({...c,access:{...c.access,project}},await loadBoard(q,project))
+    return planView({...c,access:{...c.access,project}},await loadBoard(q,project),await currentCatalog(q))
   }},
 
   'step.context':{project:true,async run(c){

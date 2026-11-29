@@ -35,8 +35,8 @@ test('Plan: Part I and each country, statuses, final column, filters',async()=>{
   assert.match(body,/Part II · Spain/)
   // Supplied Part I documents and the Redacted documents column.
   assert.match(body,/Protocol[\s\S]*Provided by sponsor[\s\S]*Supplied[\s\S]*Approved v1[\s\S]*Redacted v1/)
-  assert.match(body,/Held outside/);assert.doesNotMatch(body,/Awaiting file/);assert.match(body,/Not published/);assert.match(body,/After approval/)
-  assert.match(await text('#matrix thead'),/Redacted documents/i)
+  assert.match(body,/Held outside/);assert.doesNotMatch(body,/Awaiting file/);assert.match(body,/After approval/)
+  assert.match(await text('#matrix thead'),/Submission notes/i)
   assert.ok(await page.locator('[data-redact]').count()>=1,'approved synopsis offers Redact')
   await page.selectOption('[data-filter="country"]','ES')
   await page.waitForFunction(()=>document.querySelectorAll('#matrix .docline').length===1)

@@ -1410,3 +1410,6 @@ main#app{min-height:0;margin-block:0;align-self:stretch;overflow-y:auto;overflow
 .ctis .archivedline{margin:10px 2px 18px}
 .ctis .archived table td strong{display:block}
 .ctis .archivedline .link{font-size:.9rem;color:#14644e;padding:0}
+/* Submission notes: what others must fill in or sign. */
+.ctis .subnote{display:block;width:fit-content;margin:0 0 6px;padding:3px 9px;border-radius:8px;font-size:.78rem;font-weight:600;line-height:1.35;background:#fff1cf;color:#7a4b00;border:1px solid #f1d58f}
+.ctis .subnote.insurer,.ctis .subnote.sponsor,.ctis .subnote.training{background:#e8f0fb;color:#24508a;border-color:#c5d7f0}
