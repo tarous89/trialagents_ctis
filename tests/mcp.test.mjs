@@ -7,7 +7,8 @@ import {PGlite} from '@electric-sql/pglite'
 import {ctis} from '../app/server/store.mjs'
 import {publishCatalog} from '../app/server/catalog.mjs'
 import {loadCoreCatalogDir as loadCatalogDir} from '../app/server/catalog-files.mjs'
-import {ctisHttp,protectedResource,claudeResource,metadataPath} from '../mcp/http.mjs'
+import {ctisHttp,protectedResource,claudeResource,metadataPath,claudeDomain} from '../mcp/http.mjs'
+import {createHash} from 'node:crypto'
 
 test('Claude runs a submission over MCP: plan, loop, block, resume in a new conversation, revise',async t=>{
   const pg=new PGlite();t.after(()=>pg.close())
@@ -40,12 +41,13 @@ test('Claude runs a submission over MCP: plan, loop, block, resume in a new conv
     assert.deepEqual(meta.authorization_servers,['https://intel.trialagents.com/oauth/intel'])
     const adapter=await (await import('node:fs/promises')).readFile(new URL('../integration/shared-web/lib/adapter.ts',import.meta.url),'utf8')
     assert.match(adapter,/protectedResource\(oauthIssuer\(\)\+'\/oauth\/intel',ctisResource\(\)\)/,'the host passes the same issuer')
-    // The workspace view declares the app's origin as its domain, exactly as Pipeline's Claude view does.
-    const expected='https://ctis.trialagents.com'
+    // The workspace view: Claude displays it only with its own sandbox domain for this server URL (what Pipeline's Claude route sends).
+    const expected=createHash('sha256').update('https://mcp.trialagents.com/ctis/claude').digest('hex').slice(0,32)+'.claudemcpcontent.com'
+    assert.equal(claudeDomain(claudeResource),expected)
     const listed=(await rpc('resources/list')).resources[0],read=(await rpc('resources/read',{uri:listed.uri})).contents[0]
     assert.equal(listed.mimeType,'text/html;profile=mcp-app');assert.equal(read.text,'<html><head></head><body>workspace</body></html>')
     for(const meta of [listed._meta,read._meta])assert.deepEqual(meta.ui,{domain:expected,csp:{connectDomains:[],resourceDomains:[]}})
-    assert.equal(listed.uri,'ui://trialagents-ctis/claude-workspace-v2.html','a new address for the changed view')
+    assert.equal(listed.uri,'ui://trialagents-ctis/claude-workspace-v3.html','an address never served with another domain')
     const old=(await rpc('resources/read',{uri:'ui://trialagents-ctis/claude-workspace-v1.html'})).contents[0]
     assert.equal(old.uri,'ui://trialagents-ctis/claude-workspace-v1.html');assert.equal(old.text,read.text,'conversations holding the old address still get the view')
     const init=await rpc('initialize',{protocolVersion:'2025-11-25',clientInfo:{name:'test',version:'1'},capabilities:{}})

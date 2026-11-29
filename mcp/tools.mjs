@@ -5,10 +5,11 @@ import {z} from 'zod'
 import {content,changes,claim,finding,addressed,redactionCategories} from '../app/server/rules.mjs'
 
 export const origin='https://ctis.trialagents.com'
-// Versioned like Intel's and Pipeline's views: a new address whenever the view or its metadata changes, so Claude
-// never keeps an earlier copy. Earlier addresses still read (legacyWidgetUris) for conversations that hold them.
-export const claudeWidgetUri='ui://trialagents-ctis/claude-workspace-v2.html'
-export const legacyWidgetUris=['ui://trialagents-ctis/claude-workspace-v1.html']
+// A new address whenever the view's metadata changes: Claude keeps what it first read for an address. v1 was first
+// served with a wrong domain (then none) and v2 with a wrong domain, so neither displays; v3 has only ever been served
+// with Claude's own domain. Earlier addresses still read (legacyWidgetUris) for conversations that hold them.
+export const claudeWidgetUri='ui://trialagents-ctis/claude-workspace-v3.html'
+export const legacyWidgetUris=['ui://trialagents-ctis/claude-workspace-v1.html','ui://trialagents-ctis/claude-workspace-v2.html']
 export const workspaceRequestTool='ctis_workspace_request'
 export const link=(project,{deliverable}={})=>origin+'/'+(project?'?project='+project+(deliverable?'&deliverable='+encodeURIComponent(deliverable):''):'')
 
