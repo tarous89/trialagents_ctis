@@ -32,7 +32,7 @@ test('the one skill names only tools the server has',async()=>{
 test('the directory archive holds exactly the plugin',async()=>{
   const out=await mkdtemp(path.join(tmpdir(),'ctis-plugin-'))
   try{
-    const file=execFileSync('python3',[new URL('scripts/package-plugins.py',root).pathname,'--output',out]).toString().trim()
+    const file=execFileSync('python3',[new URL('scripts/package-plugins.py',root).pathname,'--host','claude','--output',out]).toString().trim()
     const zip=await JSZip.loadAsync(await readFile(file))
     assert.deepEqual(Object.keys(zip.files).filter(n=>!zip.files[n].dir).sort(),['.claude-plugin/icon.png','.claude-plugin/plugin.json','.mcp.json','README.md','skills/ctis/SKILL.md'])
   }finally{await rm(out,{recursive:true,force:true})}

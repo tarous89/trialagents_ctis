@@ -1,0 +1,13 @@
+interface:
+  display_name: "TrialAgents CTIS"
+  short_description: "Plan, draft and check CTIS documents"
+  default_prompt: "Use $ctis for my TrialAgents CTIS submission."
+dependencies:
+  tools:
+    - type: "mcp"
+      value: "trialagents-ctis"
+      description: "TrialAgents CTIS projects, plans and documents"
+      transport: "streamable_http"
+      url: "https://mcp.trialagents.com/ctis/chatgpt"
+policy:
+  allow_implicit_invocation: true

@@ -48,6 +48,18 @@ def test_forwards_the_exact_ctis_paths_only():
     assert str(seen[-1].url) == "http://intel-agent-app:10000/.well-known/oauth-protected-resource/ctis/claude"
 
 
+
+def test_forwards_the_chatgpt_paths_the_same_way():
+    seen.clear()
+    assert call("POST", "/ctis/chatgpt/extra").status_code == 404
+    assert not seen
+    call("GET", "/.well-known/oauth-protected-resource/ctis/chatgpt")
+    assert str(seen[-1].url) == "http://intel-agent-app:10000/.well-known/oauth-protected-resource/ctis/chatgpt"
+    r = call("POST", "/ctis/chatgpt", content=b"{}", headers={"authorization": "Bearer t"})
+    assert r.status_code == 200 and str(seen[-1].url) == "http://intel-agent-app:10000/ctis/chatgpt"
+    assert call("PUT", "/ctis/chatgpt").status_code == 405
+
+
 def test_passes_auth_and_mcp_headers_and_drops_the_rest():
     seen.clear()
     r = call("POST", "/ctis/claude", content=b'{"jsonrpc":"2.0"}', headers={

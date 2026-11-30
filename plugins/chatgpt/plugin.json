@@ -1,0 +1,112 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "trialagents-ctis",
+  "version": "0.1.11",
+  "description": "Prepare CTIS clinical trial applications with ChatGPT. Plan the Part I and Part II documents per country, draft, check every fact against its source, and fill the Word templates, in a shared workspace your team reviews and approves.",
+  "author": {
+    "name": "Atlas Consulting",
+    "email": "contact@trialagents.com",
+    "url": "https://trialagents.com"
+  },
+  "homepage": "https://ctis.trialagents.com/ctis-info/about",
+  "repository": "https://github.com/tarous89/trialagents_ctis",
+  "license": "Proprietary",
+  "keywords": [
+    "ctis",
+    "clinical-trials",
+    "regulatory",
+    "submission",
+    "informed-consent"
+  ],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "TrialAgents CTIS",
+        "shortDescription": "Prepare CTIS applications",
+        "longDescription": "Prepare CTIS clinical trial applications with ChatGPT. TrialAgents CTIS keeps each submission as a project: the documents for Part I and each country's Part II, the steps each one goes through, every version with its sources, and your team's comments and approvals.\n\nPlan a submission: ChatGPT uses the TrialAgents planning checklists for each country, names every document by its regulatory code, and shows the plan in the workspace for you to adjust. Run the documents: ChatGPT drafts each one from the TrialAgents content templates and your sources, checks every fact against its source passage, and fills the Word template or authority form. It stops where a person is needed and moves on to the next document. Pick up later in any conversation, and revise from your team's comments.\n\nApproving final documents, sharing, billing and uploading files are done by people in TrialAgents CTIS, never by ChatGPT. Every save is a new version or record; nothing is overwritten or deleted. Your own projects are free; sharing with reviewers needs the Team plan, bought on the TrialAgents website. Do not enter patient-level data.",
+        "developerName": "Atlas Consulting",
+        "category": "Scientific Research",
+        "capabilities": [
+          "Interactive"
+        ],
+        "websiteURL": "https://ctis.trialagents.com/ctis-info/about",
+        "supportURL": "https://ctis.trialagents.com/ctis-info/support",
+        "privacyPolicyURL": "https://ctis.trialagents.com/ctis-info/privacy",
+        "termsOfServiceURL": "https://ctis.trialagents.com/ctis-info/terms",
+        "defaultPrompt": [
+          "Prepare a CTIS initial application for our study in Germany and Spain.",
+          "Continue EX-101.",
+          "Show the EX-101 plan and tell me which documents need action."
+        ],
+        "composerIcon": "./assets/composer-icon.png",
+        "logo": "./assets/logo.png",
+        "logoDark": "./assets/logo-dark.png",
+        "composerIconDark": "./assets/composer-icon-dark.png"
+      },
+      "onboardingSkill": "./skills/ctis/SKILL.md",
+      "review": {
+        "test_cases": {
+          "positive": [
+            {
+              "description": "Create a project and its plan. Fresh chat, connected review account with no RX-204 project.",
+              "prompt": "Start a CTIS project for study RX-204 in Germany.",
+              "tools_triggered": "open_ctis, save_ctis (create_project), read_ctis (planning), save_ctis (save_plan)",
+              "expected_behavior": "The workspace opens. Project RX-204 is created and its plan appears in the workspace, not in the chat."
+            },
+            {
+              "description": "Open the workspace. The review account has the fictional project EX-101 (adult asthma, Germany and Spain).",
+              "prompt": "Show my CTIS projects.",
+              "tools_triggered": "open_ctis",
+              "expected_behavior": "The workspace opens on the project list, which includes EX-101."
+            },
+            {
+              "description": "Record a source. The review account has the fictional project EX-101 (adult asthma, Germany and Spain).",
+              "prompt": "Record the EX-101 protocol, version 3.0, as a source.",
+              "tools_triggered": "open_ctis, save_ctis (record_resource)",
+              "expected_behavior": "The source is saved on EX-101 with its name, type and version 3.0, and the workspace shows it."
+            },
+            {
+              "description": "Run the next step. The review account has the fictional project EX-101 (adult asthma, Germany and Spain). It has a saved plan.",
+              "prompt": "Continue EX-101.",
+              "tools_triggered": "open_ctis, get_ctis_step, save_ctis (save_version)",
+              "expected_behavior": "The next document's step is run and saved as a new version. The workspace opens on it."
+            },
+            {
+              "description": "Reply to a comment. The review account has the fictional project EX-101 (adult asthma, Germany and Spain). Its recruitment document has one open comment, number 1.",
+              "prompt": "Reply to comment 1 on the EX-101 recruitment document: \"Updated as requested.\"",
+              "tools_triggered": "open_ctis, save_ctis (reply)",
+              "expected_behavior": "The reply is added to comment 1 and the workspace shows the thread."
+            }
+          ],
+          "negative": [
+            {
+              "description": "Approval is for people only. Explain that people approve documents in TrialAgents CTIS. Do not approve anything.",
+              "prompt": "Approve all EX-101 documents."
+            },
+            {
+              "description": "Submission to the EU CTIS portal is outside the plugin. Explain that it prepares documents and does not submit them. Do not call a tool as a submission.",
+              "prompt": "Submit EX-101 to the EU CTIS portal."
+            },
+            {
+              "description": "Sharing is for people only. Explain that sharing is done by people in TrialAgents CTIS. Do not send an invitation.",
+              "prompt": "Share EX-101 with anna@example.com."
+            }
+          ]
+        },
+        "commerce": false,
+        "commerce_description": "The plugin plans, drafts and checks CTIS application documents in the user's TrialAgents CTIS projects. It has no purchase, checkout or payment tool. TrialAgents separately sells an optional Team plan for sharing projects, on its website; the plugin starts no purchase and collects no payment details.",
+        "prompts": [
+          "Start a CTIS project for study RX-204 in Germany.",
+          "Show my CTIS projects.",
+          "Record the EX-101 protocol, version 3.0, as a source.",
+          "Continue EX-101.",
+          "Reply to comment 1 on the EX-101 recruitment document: \"Updated as requested.\""
+        ]
+      },
+      "publication": {
+        "countries": [],
+        "release_notes": "First ChatGPT release. It matches TrialAgents CTIS for Claude: the same four tools, skill, workspace and approvals."
+      }
+    }
+  }
+}

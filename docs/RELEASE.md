@@ -4,8 +4,8 @@ TrialAgents CTIS runs inside the two existing shared services, as Pipeline does.
 
 | Service | Repository | What CTIS adds | Branch |
 |---|---|---|---|
-| Shared web (`intel-agent-app`) | `tarous89/intel_agent_app` | The app at `ctis.trialagents.com`, its API, the Claude MCP server at `/ctis/claude`, account and info pages, CTIS billing in the Stripe webhook, a worker for the schema, catalog and email | `claude/ctis-integration` |
-| Shared MCP (`intel-mcp`) | `tarous89/intel_mcp` | Forwards `mcp.trialagents.com/ctis/claude` and its OAuth resource metadata to the shared web service | `claude/ctis-ingress` |
+| Shared web (`intel-agent-app`) | `tarous89/intel_agent_app` | The app at `ctis.trialagents.com`, its API, the MCP server at `/ctis/claude` and `/ctis/chatgpt`, account and info pages, CTIS billing in the Stripe webhook, a worker for the schema, catalog and email | `claude/ctis-integration` |
+| Shared MCP (`intel-mcp`) | `tarous89/intel_mcp` | Forwards `mcp.trialagents.com/ctis/claude`, `/ctis/chatgpt` and their OAuth resource metadata to the shared web service | `claude/ctis-ingress` |
 
 CTIS is on by default once deployed, as Pipeline is meant to be. Each part has an emergency off switch.
 
@@ -14,7 +14,8 @@ CTIS is on by default once deployed, as Pipeline is meant to be. Each part has a
 | Path | Purpose |
 |---|---|
 | `integration/shared-web/host.patch` | Edits to existing files of the shared web service: account settings `product` option, OAuth resource and consent text for `/ctis/claude`, sign-in return to CTIS (`/auth?mode=login&ctis=1`), Stripe webhook hand-off (`ctis_account` metadata), host routing for `ctis.trialagents.com`, upload size and server packages in `next.config.ts`, the worker in `start-render.mjs` |
-| `integration/shared-web/app/…` | New routes: `ctis-app`, `api/ctis/[[...path]]`, `ctis/claude`, `.well-known/oauth-protected-resource/ctis/claude`, `ctis-account`, `ctis-info/[section]` |
+| `integration/shared-web/chatgpt.patch` | Applied after `host.patch`: adds the ChatGPT audience `/ctis/chatgpt` to the OAuth lines `host.patch` adds (resource, accepted resources, account lock), and makes the consent page check the CTIS ChatGPT connection. A checkout that already has `host.patch` (the shared web `main`) takes only this patch |
+| `integration/shared-web/app/…` | New routes: `ctis-app`, `api/ctis/[[...path]]`, `ctis/claude`, `ctis/chatgpt`, `.well-known/oauth-protected-resource/ctis/claude` and `…/ctis/chatgpt`, `ctis-account`, `ctis-info/[section]` |
 | `integration/shared-web/lib/adapter.ts`, `types/` | Connects the CTIS store, API, billing and MCP handler to the shared database, sign-in, OAuth tokens and Stripe client |
 | `integration/shared-web/worker.mjs` | Becomes `scripts/ctis-worker.mjs`: applies `app/server/schema.sql` under an advisory lock, publishes `catalog/`, then sends queued email through Resend every 15 seconds |
 | `scripts/stage-app.mjs` | Builds the views and installs all of the above, with `app/server`, `mcp` and `catalog` vendored under `app/lib/ctis/`, into a shared web checkout. Repeatable: the patch is applied once |
@@ -45,7 +46,7 @@ Shared web service (`intel-agent-app`):
 | Variable | Value |
 |---|---|
 | `CTIS_ENABLED` | Not needed. `false` switches off the app, its API, the webhook hand-off and the worker |
-| `CTIS_MCP_ENABLED` | Not needed. `false` switches off `/ctis/claude`, its resource metadata and CTIS sign-in for Claude |
+| `CTIS_MCP_ENABLED` | Not needed. `false` switches off `/ctis/claude` and `/ctis/chatgpt`, their resource metadata and CTIS sign-in for both assistants |
 | `CTIS_TEAM_PRICE_TEST`, `CTIS_TEAM_PRICE_LIVE` | Optional Stripe price IDs for the Team plan. If unset, checkout finds the price by lookup key `trialagents_ctis_team_eur_49_monthly_v1`, or creates it (€49 per month) on first use |
 | `CTIS_MAIL_FROM` | Optional sender, default `TrialAgents CTIS <no-reply@trialagents.com>` |
 
@@ -60,7 +61,8 @@ Shared MCP service (`intel-mcp`): nothing to set. It forwards to `intel-agent-ap
 3. **Move `ctis.trialagents.com`** from Replit to the shared web service: add the custom domain in Render, then change the DNS record. Render issues the certificate. Old Replit addresses (`/app…`, `/projects`, `/project/…`, `/new`, `/settings`, `/templates`, `/template-generator`, `/render`) redirect to `/` (308). The public guides and reports (`/ctis/…`, `/reports/…`) are not touched.
 4. **Live check** with a real Claude account: the EX-101 scenario in [BUILD-PLAN §10](BUILD-PLAN.md#10-phases). Then Team checkout in Stripe test mode, an invite email, and a notification email.
 5. **Switch off Replit** once the domain serves the new app.
-6. **Submit the Claude plugin** (`python3 scripts/package-plugins.py`) and point the browser header's Open in Claude link at its directory page.
+6. **Submit the Claude plugin** (`python3 scripts/package-plugins.py --host claude`) and point the browser header's Open in Claude link at its directory page.
+7. **ChatGPT.** Check `https://mcp.trialagents.com/.well-known/oauth-protected-resource/ctis/chatgpt` and the 401 from `/ctis/chatgpt` as in step 2. In ChatGPT on the web, add a custom MCP server **TrialAgents CTIS** at `https://mcp.trialagents.com/ctis/chatgpt` (OAuth, dynamic client registration), copy its app ID, run `python3 scripts/package-plugins.py --browser-app-id <id>`, import that ZIP, and run the five review prompts in fresh chats with a review account holding the fictional EX-101 project (adult asthma, Germany and Spain, saved plan, one open Missing data finding). Then submit one of the two ZIPs `python3 scripts/package-plugins.py --host chatgpt` builds, one per review-case option in `plugins/chatgpt/review/`: `plugin-features` (one plugin action per case: create a project and plan, open the workspace, record a source, run the next step, reply to a comment; negatives: approve, submit to the EU portal, share) or `assistant-workflow` (planning defaults, continuing a plan, statuses, recording a synopsis, moving past a finding). `--review <option>` builds just one. Point the browser header's Open in ChatGPT link at its listing.
 
 To switch CTIS off, set `CTIS_ENABLED=false` and `CTIS_MCP_ENABLED=false` and redeploy: CTIS routes answer 404 and the worker stops; data stays in the `ctis` schema.
 

@@ -10,6 +10,8 @@ export const origin='https://ctis.trialagents.com'
 // with Claude's own domain. Earlier addresses still read (legacyWidgetUris) for conversations that hold them.
 export const claudeWidgetUri='ui://trialagents-ctis/claude-workspace-v3.html'
 export const legacyWidgetUris=['ui://trialagents-ctis/claude-workspace-v1.html','ui://trialagents-ctis/claude-workspace-v2.html']
+// ChatGPT's view: the same bundled workspace (dist/ctis-chatgpt.html) at its own address, with ChatGPT's metadata.
+export const chatgptWidgetUri='ui://trialagents-ctis/chatgpt-workspace-v1.html'
 export const workspaceRequestTool='ctis_workspace_request'
 export const link=(project,{deliverable}={})=>origin+'/'+(project?'?project='+project+(deliverable?'&deliverable='+encodeURIComponent(deliverable):''):'')
 
@@ -124,6 +126,18 @@ export const toolList=[...Object.keys(schemas).map(name=>({name,title:titles[nam
   {name:workspaceRequestTool,title:'Workspace request',description:'Run a request from the open TrialAgents CTIS workspace view.',
    inputSchema:z.toJSONSchema(workspaceRequest,{target:'draft-7',io:'input'}),securitySchemes:oauth,_meta:{securitySchemes:oauth,ui:{visibility:['app']}},
    annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:true,openWorldHint:false}}]
+// ChatGPT lists the same four tools with the same names, schemas, titles, descriptions and annotations. Only the view
+// address changes, plus ChatGPT's own keys: the output template for the tools that show the workspace, and the
+// workspace request kept private to the view (as Pipeline's app-only tools).
+export function toolListFor(assistant){
+  if(assistant!=='ChatGPT')return toolList
+  return toolList.map(t=>{
+    const meta={...t._meta}
+    if(meta.ui?.resourceUri)Object.assign(meta,{ui:{...meta.ui,resourceUri:chatgptWidgetUri},'openai/outputTemplate':chatgptWidgetUri})
+    if(meta.ui?.visibility?.includes('app'))Object.assign(meta,{'openai/widgetAccessible':true,'openai/visibility':'private'})
+    return {...t,_meta:meta}
+  })
+}
 // Not reachable from the view: creating projects and recording sources are the assistant's work.
 const notFromView=new Set(['project.create','resource.record'])
 export async function invokeWorkspaceRequest(args,run){

@@ -1,0 +1,177 @@
+// TrialAgents CTIS for ChatGPT matches the Claude plugin: the same server, tools, skill, workspace and approvals.
+// What differs is only what ChatGPT needs: its own route and OAuth audience, the view's address and metadata,
+// the plugin manifest format, and the skill's paragraph on how the workspace is shown.
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {randomUUID} from 'node:crypto'
+import {readFile,mkdtemp,rm} from 'node:fs/promises'
+import {execFileSync} from 'node:child_process'
+import {fileURLToPath} from 'node:url'
+import {tmpdir} from 'node:os'
+import path from 'node:path'
+import JSZip from 'jszip'
+import {PGlite} from '@electric-sql/pglite'
+import {ctis} from '../app/server/store.mjs'
+import {publishCatalog} from '../app/server/catalog.mjs'
+import {loadCoreCatalogDir as loadCatalogDir} from '../app/server/catalog-files.mjs'
+import {ctisHttp,protectedResource,claudeResource,chatgptResource,metadataPath} from '../mcp/http.mjs'
+import {toolList,toolListFor} from '../mcp/tools.mjs'
+
+const root=new URL('../',import.meta.url),read=p=>readFile(new URL(p,root))
+const json=async p=>JSON.parse(await read(p))
+
+test('the ChatGPT plugin is the Claude plugin in ChatGPT’s format',async()=>{
+  const claude=await json('plugins/claude/.claude-plugin/plugin.json'),chatgpt=await json('plugins/chatgpt/plugin.json')
+  const ui=chatgpt.extensions['com.openai'].interface
+  for(const k of ['name','version','author','homepage','repository','license','keywords'])assert.deepEqual(chatgpt[k],claude[k],k)
+  assert.equal(chatgpt.description,claude.description.replace('with Claude','with ChatGPT'))
+  assert.equal(ui.displayName,claude.displayName);assert.equal(ui.developerName,claude.author.name)
+  assert.deepEqual([ui.websiteURL,ui.supportURL,ui.privacyPolicyURL,ui.termsOfServiceURL],[claude.homepage,claude.supportUrl,claude.privacyPolicyUrl,claude.termsOfServiceUrl])
+  assert.equal(chatgpt.extensions['com.openai'].onboardingSkill,'./skills/ctis/SKILL.md')
+  const servers=(await json('plugins/chatgpt/mcp.json')).mcpServers,claudeServers=(await json('plugins/claude/.mcp.json')).mcpServers
+  assert.deepEqual(Object.keys(servers),Object.keys(claudeServers),'one server name: trialagents-ctis')
+  assert.equal(servers['trialagents-ctis'].url,'https://mcp.trialagents.com/ctis/chatgpt')
+  assert.deepEqual(servers['trialagents-ctis'].extensions['com.openai'].auth,{type:'oauth',client:{mode:'dcr'},baseScopes:['mcp:tools']},'TrialAgents sign-in, no static headers')
+  // Two review-case options; plugin.json carries the plugin-features one.
+  const options={features:await json('plugins/chatgpt/review/plugin-features.json'),workflow:await json('plugins/chatgpt/review/assistant-workflow.json')}
+  assert.deepEqual(chatgpt.extensions['com.openai'].review.test_cases,options.features.test_cases)
+  const tools=new Set(toolList.map(t=>t.name))
+  for(const {test_cases:cases} of Object.values(options)){
+    assert.equal(cases.positive.length,5);assert.equal(cases.negative.length,3)
+    for(const c of cases.positive)for(const name of c.tools_triggered.match(/[a-z]+_ctis[a-z_]*/g))assert.ok(tools.has(name),name)
+  }
+})
+
+test('the ChatGPT skill is the Claude skill except how the workspace is shown',async()=>{
+  const paragraphs=async p=>(await read(p)).toString().split('\n\n')
+  const claude=await paragraphs('plugins/claude/skills/ctis/SKILL.md'),chatgpt=await paragraphs('plugins/chatgpt/skills/ctis/SKILL.md')
+  assert.equal(chatgpt.length,claude.length)
+  const differ=claude.map((p,i)=>p===chatgpt[i]?null:i).filter(i=>i!==null)
+  assert.equal(differ.length,1,'one paragraph differs')
+  assert.match(claude[differ[0]],/^Where Claude shows MCP Apps/);assert.match(chatgpt[differ[0]],/^ChatGPT shows the workspace/)
+  assert.match(chatgpt[differ[0]],/Never build links or IDs yourself\.$/)
+  assert.ok(!chatgpt.join('\n\n').includes('Claude'))
+})
+
+test('the ChatGPT archives: one submission per review option, and the private browser test',async()=>{
+  const out=await mkdtemp(path.join(tmpdir(),'ctis-chatgpt-'))
+  try{
+    const script=new URL('scripts/package-plugins.py',root).pathname
+    const submissions=execFileSync('python3',[script,'--host','chatgpt','--output',out]).toString().trim().split('\n')
+    const {version}=await json('plugins/chatgpt/plugin.json')
+    assert.deepEqual(submissions.map(f=>path.basename(f)),['plugin-features','assistant-workflow'].map(o=>'trialagents-ctis-chatgpt-submission-'+o+'-'+version+'.zip'))
+    const cases=async f=>JSON.parse(await (await JSZip.loadAsync(await readFile(f))).file('plugin.json').async('string')).extensions['com.openai'].review.test_cases
+    assert.deepEqual(await cases(submissions[0]),(await json('plugins/chatgpt/review/plugin-features.json')).test_cases)
+    assert.deepEqual(await cases(submissions[1]),(await json('plugins/chatgpt/review/assistant-workflow.json')).test_cases)
+    const submission=submissions[0]
+    const browser=execFileSync('python3',[script,'--browser-app-id','asdk_app_ctis_fixture','--output',out]).toString().trim()
+    const pub=await JSZip.loadAsync(await readFile(submission)),priv=await JSZip.loadAsync(await readFile(browser))
+    const names=z=>Object.keys(z.files).filter(n=>!z.files[n].dir).sort()
+    assert.deepEqual(names(pub),['assets/composer-icon-dark.png','assets/composer-icon.png','assets/logo-dark.png','assets/logo.png','mcp.json','plugin.json','skills/ctis/SKILL.md','skills/ctis/agents/openai.yaml'])
+    assert.deepEqual(names(priv).filter(n=>!names(pub).includes(n)),['.app.json']);assert.ok(!priv.files['mcp.json'])
+    assert.deepEqual(JSON.parse(await priv.file('.app.json').async('string')),{apps:{'trialagents-ctis':{id:'asdk_app_ctis_fixture',required:true}}})
+    const review=JSON.parse(await priv.file('plugin.json').async('string')).extensions['com.openai'].review
+    assert.ok(!review.test_cases&&!review.prompts,'the private test carries no review cases')
+    assert.throws(()=>execFileSync('python3',[script,'--browser-app-id','Plugin_test','--output',out],{stdio:'pipe'}))
+  }finally{await rm(out,{recursive:true,force:true})}
+})
+
+test('ChatGPT gets the same tools as Claude; only the view address and ChatGPT’s own keys differ',()=>{
+  const chatgpt=toolListFor('ChatGPT'),claude=toolListFor('Claude')
+  assert.equal(claude,toolList,'Claude’s list is unchanged')
+  assert.deepEqual(chatgpt.map(t=>t.name),claude.map(t=>t.name))
+  for(const [i,t] of chatgpt.entries()){
+    const c=claude[i]
+    for(const k of ['title','description','inputSchema','annotations','securitySchemes'])assert.deepEqual(t[k],c[k],t.name+' '+k)
+    if(c._meta.ui?.resourceUri){
+      assert.equal(t._meta.ui.resourceUri,'ui://trialagents-ctis/chatgpt-workspace-v1.html')
+      assert.equal(t._meta['openai/outputTemplate'],t._meta.ui.resourceUri)
+    }
+    if(c._meta.ui?.visibility){
+      assert.deepEqual(t._meta.ui.visibility,['app']);assert.equal(t._meta['openai/visibility'],'private');assert.equal(t._meta['openai/widgetAccessible'],true)
+    }
+  }
+})
+
+test('ChatGPT runs a submission over its own endpoint and is recorded as ChatGPT',async t=>{
+  const pg=new PGlite();t.after(()=>pg.close())
+  await pg.exec(await readFile(new URL('../app/server/schema.sql',import.meta.url),'utf8'))
+  const db={transaction:fn=>pg.transaction(tx=>fn(async(sql,p)=>(await tx.query(sql,p)).rows))}
+  await publishCatalog(db,await loadCatalogDir(fileURLToPath(new URL('../catalog',import.meta.url))))
+  const store=ctis(db),user={id:'u:sam',email:'sam@example.org',firstName:'Sam',lastName:'Lee'},sources=[]
+  const run=(u,r,source)=>{sources.push(source);return store(u,r,source)}
+  const serve=ctisHttp({audience:chatgptResource,authorize:(token,aud)=>token==='good'&&aud===chatgptResource?user:null,run,readWidget:async()=>'<html>chatgpt view</html>'})
+  let id=0
+  const post=(url,method,params,token='good')=>serve(new Request(url,{method:'POST',
+    headers:{authorization:'Bearer '+token,'content-type':'application/json',accept:'application/json, text/event-stream'},
+    body:JSON.stringify({jsonrpc:'2.0',id:++id,method,params})}))
+  async function rpc(method,params={}){
+    const res=await post(chatgptResource,method,params),raw=await res.text();assert.equal(res.status,200,raw)
+    const body=JSON.parse(raw.startsWith('{')?raw:raw.split('\n').find(l=>l.startsWith('data: ')).slice(6));assert.ifError(body.error);return body.result
+  }
+
+  // Sign-in: its own audience and discovery document; a Claude token does not work here.
+  const denied=await post(chatgptResource,'tools/list',{},'bad');assert.equal(denied.status,401)
+  assert.match(denied.headers.get('www-authenticate'),/\/\.well-known\/oauth-protected-resource\/ctis\/chatgpt"/)
+  assert.equal(metadataPath(chatgptResource),'/.well-known/oauth-protected-resource/ctis/chatgpt')
+  const meta=await protectedResource(undefined,chatgptResource).json()
+  assert.equal(meta.resource,'https://mcp.trialagents.com/ctis/chatgpt');assert.deepEqual(meta.authorization_servers,['https://intel.trialagents.com/oauth/intel'])
+  assert.equal((await post(claudeResource,'tools/list',{})).status,404,'the ChatGPT handler serves only its own path')
+  const adapter=(await read('integration/shared-web/lib/adapter.ts')).toString()
+  assert.match(adapter,/ctisHttp\(\{authorize,run:runCtis,readWidget:widget\('chatgpt'\),audience:ctisResource\(true\)\}\)/)
+  assert.match(adapter,/protectedResource\(oauthIssuer\(\)\+'\/oauth\/intel',ctisResource\(true\)\)/)
+
+  // The view: same bundled workspace, ChatGPT's address and metadata.
+  const listed=(await rpc('resources/list')).resources
+  assert.deepEqual(listed.map(r=>r.uri),['ui://trialagents-ctis/chatgpt-workspace-v1.html'])
+  const view=(await rpc('resources/read',{uri:listed[0].uri})).contents[0]
+  assert.equal(view.text,'<html>chatgpt view</html>');assert.equal(view.mimeType,'text/html;profile=mcp-app')
+  for(const m of [listed[0]._meta,view._meta]){
+    assert.deepEqual(m.ui,{domain:'https://ctis.trialagents.com',csp:{connectDomains:[],resourceDomains:[]}})
+    assert.equal(m['openai/widgetDomain'],'https://ctis.trialagents.com')
+    assert.deepEqual(m['openai/widgetCSP'],{connect_domains:[],resource_domains:[],redirect_domains:['https://ctis.trialagents.com']})
+    assert.deepEqual(m['openai/ui'],{preferredDisplayMode:'fullscreen',availableDisplayModes:['fullscreen']})
+  }
+  await assert.rejects(rpc('resources/read',{uri:'ui://trialagents-ctis/claude-workspace-v3.html'}),'ChatGPT does not serve Claude’s view')
+  const init=await rpc('initialize',{protocolVersion:'2025-11-25',clientInfo:{name:'chatgpt',version:'1'},capabilities:{}})
+  assert.match(init.instructions,/call open_ctis before any other TrialAgents CTIS tool/)
+
+  // The same workspace-first loop, recorded as ChatGPT. ChatGPT's session makes its own workspace_context.
+  const session={_meta:{'openai/session':'conversation-1'}}
+  const opened=(await rpc('tools/call',{name:'open_ctis',arguments:{},...session})).structuredContent.result
+  assert.equal(opened.view,'projects');assert.ok(opened.workspace_context)
+  const other=(await rpc('tools/call',{name:'open_ctis',arguments:{},_meta:{'openai/session':'conversation-2'}})).structuredContent.result
+  assert.notEqual(other.workspace_context,opened.workspace_context,'another ChatGPT conversation must open its own workspace')
+  const created=await rpc('tools/call',{name:'save_ctis',arguments:{workspace_context:opened.workspace_context,action:'create_project',request_id:randomUUID(),code:'RX-204',name:'RX-204 initial application',countries:['DE']},...session})
+  assert.ok(!created.isError,created.content?.[0]?.text)
+  assert.deepEqual(created.structuredContent.result.open,{view:'plan',project:created.structuredContent.result.project.id})
+  const wrong=await rpc('tools/call',{name:'read_ctis',arguments:{workspace_context:other.workspace_context,what:'projects'},...session})
+  assert.ok(wrong.isError,'a context from another conversation does not run')
+  assert.ok(sources.length&&sources.every(s=>s==='ChatGPT'),sources.join())
+  const panel=await rpc('tools/call',{name:'ctis_workspace_request',arguments:{request:{op:'project.list'}}})
+  assert.ok(!panel.isError);assert.equal(sources.at(-1),'ChatGPT workspace')
+})
+
+test('ChatGPT sign-in: the CTIS patch adds the ChatGPT audience on top of the Claude one',async()=>{
+  const patch=(await read('integration/shared-web/chatgpt.patch')).toString()
+  assert.match(patch,/\+export function ctisResource\(chatgpt=false\)\{/)
+  assert.match(patch,/\+ return oauthResource\(\)\.replace\(\/\\\/mcp\$\/, ''\)\+\(chatgpt\?'\/ctis\/chatgpt':'\/ctis\/claude'\);/)
+  assert.match(patch,/\[ctisResource\(\),ctisResource\(true\)\]:\[\]/,'accepted while CTIS_MCP_ENABLED is not false')
+  assert.match(patch,/\|\|resource===ctisResource\(true\)\)await/,'the same account lock')
+  assert.match(patch,/\+    : await hasChatGPTConnection\(user\.id,true,parameters\.clientId,isPipeline\|\|isCtis\?parameters\.resource:undefined\);/,'consent checks the CTIS ChatGPT connection')
+  const files=[...patch.matchAll(/^\+\+\+ b\/(.+)$/gm)].map(m=>m[1]).sort()
+  assert.deepEqual(files,['app/lib/oauth-account-lock.ts','app/lib/oauth-config.ts','app/lib/oauth-validation.ts','app/oauth/authorize/route.ts'])
+  // Every changed line is one CTIS added (host.patch), except the consent page's ChatGPT connection check, which only
+  // gains "||isCtis": for Intel and Pipeline sign-ins it is the same expression as before.
+  const shared='    : await hasChatGPTConnection(user.id,true,parameters.clientId,isPipeline?parameters.resource:undefined);'
+  for(const line of patch.split('\n').filter(l=>/^[-+][^-+]/.test(l))){
+    if(line==='-'+shared)continue
+    if(line==='+'+shared.replace('isPipeline?','isPipeline||isCtis?'))continue
+    assert.match(line,/ctis/i,line)
+  }
+  assert.equal(patch.split('\n').filter(l=>l==='-'+shared).length,1)
+  const routes=['integration/shared-web/app/ctis/chatgpt/route.ts','integration/shared-web/app/.well-known/oauth-protected-resource/ctis/chatgpt/route.ts']
+  for(const r of routes)assert.match((await read(r)).toString(),/CTIS_MCP_ENABLED!=='false'/)
+  const stage=(await read('scripts/stage-app.mjs')).toString()
+  assert.match(stage,/\['host\.patch','chatgpt\.patch'\]/);assert.match(stage,/'ctis-chatgpt\.html'/)
+})

@@ -1,0 +1,57 @@
+diff --git a/app/lib/oauth-account-lock.ts b/app/lib/oauth-account-lock.ts
+index 4242ca6..f3a9e65 100644
+--- a/app/lib/oauth-account-lock.ts
++++ b/app/lib/oauth-account-lock.ts
+@@ -4,5 +4,5 @@ import {pipelineResource,ctisResource,oauthClaudeResource,oauthResearchResource}
+ 
+ /** Serialize research token issuance with owner-requested disconnection only. */
+ export async function lockResearchOAuthAccount(tx:Pick<ReturnType<typeof getDb>,'execute'>,userId:string,resource:string){
+- if(resource===oauthResearchResource()||resource===oauthClaudeResource()||resource===pipelineResource()||resource===pipelineResource(true)||resource===ctisResource())await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`research-oauth:${userId}`}),hashtext(${resource}))`);
++ if(resource===oauthResearchResource()||resource===oauthClaudeResource()||resource===pipelineResource()||resource===pipelineResource(true)||resource===ctisResource()||resource===ctisResource(true))await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`research-oauth:${userId}`}),hashtext(${resource}))`);
+ }
+diff --git a/app/lib/oauth-config.ts b/app/lib/oauth-config.ts
+index ce2b155..9ee7464 100644
+--- a/app/lib/oauth-config.ts
++++ b/app/lib/oauth-config.ts
+@@ -29,7 +29,7 @@ export function pipelineResource(claude=false){
+  return oauthResource().replace(/\/mcp$/, '')+(claude?'/pipeline-claude/mcp':'/pipeline/mcp');
+ }
+ 
+-/** TrialAgents CTIS: served by this web service at /ctis/claude, forwarded from the MCP hostname. */
+-export function ctisResource(){
+- return oauthResource().replace(/\/mcp$/, '')+'/ctis/claude';
++/** TrialAgents CTIS: served by this web service at /ctis/claude and /ctis/chatgpt, forwarded from the MCP hostname. */
++export function ctisResource(chatgpt=false){
++ return oauthResource().replace(/\/mcp$/, '')+(chatgpt?'/ctis/chatgpt':'/ctis/claude');
+ }
+diff --git a/app/lib/oauth-validation.ts b/app/lib/oauth-validation.ts
+index 70a2a86..c2a935f 100644
+--- a/app/lib/oauth-validation.ts
++++ b/app/lib/oauth-validation.ts
+@@ -45,7 +45,7 @@ export function validAuthorizationRequest(params: URLSearchParams) {
+       oauthResource(),
+       ...(process.env.MCP_RESEARCH_ACCESS_ENABLED === "true" ? [oauthResearchResource()] : []),
+       ...(process.env.PIPELINE_MCP_ENABLED==='true'?[pipelineResource(),pipelineResource(true)]:[]),
+-      ...(process.env.CTIS_MCP_ENABLED!=='false'?[ctisResource()]:[]),
++      ...(process.env.CTIS_MCP_ENABLED!=='false'?[ctisResource(),ctisResource(true)]:[]),
+       ...(process.env.MCP_CLAUDE_ACCESS_ENABLED === "true" ? [oauthClaudeResource()] : []),
+     ].includes(resource))
+     || !scope
+diff --git a/app/oauth/authorize/route.ts b/app/oauth/authorize/route.ts
+index 03211f8..da46eeb 100644
+--- a/app/oauth/authorize/route.ts
++++ b/app/oauth/authorize/route.ts
+@@ -47,10 +47,10 @@ export async function GET(request: NextRequest) {
+   });
+   const callbackHost = new URL(parameters.redirectUri).origin;
+   const isPipeline=[pipelineResource(),pipelineResource(true)].includes(parameters.resource);
+-  const isCtis=parameters.resource===ctisResource();
+-  const connected=(parameters.resource===oauthClaudeResource()||parameters.resource===pipelineResource(true)||isCtis)
++  const isCtis=[ctisResource(),ctisResource(true)].includes(parameters.resource);
++  const connected=(parameters.resource===oauthClaudeResource()||parameters.resource===pipelineResource(true)||parameters.resource===ctisResource())
+     ? await hasClaudeConnection(user.id,true,parameters.clientId,isPipeline||isCtis?parameters.resource:undefined)
+-    : await hasChatGPTConnection(user.id,true,parameters.clientId,isPipeline?parameters.resource:undefined);
++    : await hasChatGPTConnection(user.id,true,parameters.clientId,isPipeline||isCtis?parameters.resource:undefined);
+   return consentPage(requestId, client.clientName, callbackHost, user.email,connected,isPipeline,isCtis);
+ }
+ 

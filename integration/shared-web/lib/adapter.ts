@@ -24,15 +24,18 @@ export const ctisWebhook=(event:unknown)=>billing.webhook(db,event);
 // Browser: the TrialAgents session cookie on ctis.trialagents.com.
 export const ctisBrowserApi=ctisApi({run:runCtis,currentUser:(request:Request)=>authenticatedUser(request as never),origin:'https://ctis.trialagents.com'});
 
-// Claude: an access token issued for the CTIS resource, with the MCP scope.
+// Claude and ChatGPT: an access token issued for that assistant's CTIS resource, with the MCP scope.
 async function authorize(token:string,audience:string){
   const info=await introspectAccessToken(token);
   if(!info.active||!info.sub||!String(info.scope).split(' ').includes(OAUTH_SCOPE)||info.resource!==audience)return null;
   const [row]=await getSql()`SELECT id,email,first_name AS "firstName",last_name AS "lastName" FROM users WHERE id=${info.sub}`;
   return row??null;
 }
-const widget=()=>readFile(path.join(process.cwd(),'public/ctis-assets/ctis-claude.html'),'utf8');
-export const ctisClaudeMcp=ctisHttp({authorize,run:runCtis,readWidget:widget,audience:ctisResource()});
+const widget=(assistant:'claude'|'chatgpt')=>()=>readFile(path.join(process.cwd(),'public/ctis-assets/ctis-'+assistant+'.html'),'utf8');
+export const ctisClaudeMcp=ctisHttp({authorize,run:runCtis,readWidget:widget('claude'),audience:ctisResource()});
+// ChatGPT: the same handler, tools and store, with its own audience and view (https://mcp.trialagents.com/ctis/chatgpt).
+export const ctisChatGPTMcp=ctisHttp({authorize,run:runCtis,readWidget:widget('chatgpt'),audience:ctisResource(true)});
 // The authorization server is the shared service's MCP OAuth issuer (<issuer>/oauth/intel), as for Intel's Claude
 // connector. The bare host's metadata belongs to another connector and refuses Claude's redirect URI.
 export const ctisClaudeResourceMetadata=()=>protectedResource(oauthIssuer()+'/oauth/intel',ctisResource());
+export const ctisChatGPTResourceMetadata=()=>protectedResource(oauthIssuer()+'/oauth/intel',ctisResource(true));
