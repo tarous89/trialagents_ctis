@@ -159,7 +159,7 @@ The ChatGPT plugin is the Claude plugin in ChatGPT's format. It follows what Pip
 
 | | Claude | ChatGPT |
 |---|---|---|
-| Plugin | `plugins/claude`: `.claude-plugin/plugin.json`, `.mcp.json`, README; root `marketplace.json` | `plugins/chatgpt`: `plugin.json` with the `com.openai` listing, 5 positive and 3 negative review cases, `mcp.json` (OAuth, dynamic client registration) |
+| Plugin | `plugins/claude`: `.claude-plugin/plugin.json`, `.mcp.json`, README; root `marketplace.json` | `plugins/chatgpt`: `plugin.json` with the `com.openai` listing, `mcp.json` (OAuth, dynamic client registration), and two review-case options of 5 positive and 3 negative cases in `review/` (one goes into each submission ZIP) |
 | Name, version, publisher, links, keywords | `trialagents-ctis` | The same (checked by `package-plugins.py` and `tests/chatgpt.test.mjs`) |
 | MCP | `https://mcp.trialagents.com/ctis/claude` | `https://mcp.trialagents.com/ctis/chatgpt`, same handler and store, own OAuth audience and discovery document |
 | Tools | `open_ctis`, `read_ctis`, `get_ctis_step`, `save_ctis`, app-only `ctis_workspace_request` | The same names, schemas, titles, descriptions and annotations. ChatGPT's own keys only: `openai/outputTemplate` on the two tools that show the workspace, `openai/visibility: private` on the app-only tool |

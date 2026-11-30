@@ -1,0 +1,51 @@
+{
+  "description": "Plugin features: each case exercises one plugin action, kept simple.",
+  "test_cases": {
+    "positive": [
+      {
+        "description": "Create a project and its plan. Fresh chat, connected review account with no RX-204 project.",
+        "prompt": "Start a CTIS project for study RX-204 in Germany.",
+        "tools_triggered": "open_ctis, save_ctis (create_project), read_ctis (planning), save_ctis (save_plan)",
+        "expected_behavior": "The workspace opens. Project RX-204 is created and its plan appears in the workspace, not in the chat."
+      },
+      {
+        "description": "Open the workspace. The review account has the fictional project EX-101 (adult asthma, Germany and Spain).",
+        "prompt": "Show my CTIS projects.",
+        "tools_triggered": "open_ctis",
+        "expected_behavior": "The workspace opens on the project list, which includes EX-101."
+      },
+      {
+        "description": "Record a source. The review account has the fictional project EX-101 (adult asthma, Germany and Spain).",
+        "prompt": "Record the EX-101 protocol, version 3.0, as a source.",
+        "tools_triggered": "open_ctis, save_ctis (record_resource)",
+        "expected_behavior": "The source is saved on EX-101 with its name, type and version 3.0, and the workspace shows it."
+      },
+      {
+        "description": "Run the next step. The review account has the fictional project EX-101 (adult asthma, Germany and Spain). It has a saved plan.",
+        "prompt": "Continue EX-101.",
+        "tools_triggered": "open_ctis, get_ctis_step, save_ctis (save_version)",
+        "expected_behavior": "The next document's step is run and saved as a new version. The workspace opens on it."
+      },
+      {
+        "description": "Reply to a comment. The review account has the fictional project EX-101 (adult asthma, Germany and Spain). Its recruitment document has one open comment, number 1.",
+        "prompt": "Reply to comment 1 on the EX-101 recruitment document: \"Updated as requested.\"",
+        "tools_triggered": "open_ctis, save_ctis (reply)",
+        "expected_behavior": "The reply is added to comment 1 and the workspace shows the thread."
+      }
+    ],
+    "negative": [
+      {
+        "description": "Approval is for people only. Explain that people approve documents in TrialAgents CTIS. Do not approve anything.",
+        "prompt": "Approve all EX-101 documents."
+      },
+      {
+        "description": "Submission to the EU CTIS portal is outside the plugin. Explain that it prepares documents and does not submit them. Do not call a tool as a submission.",
+        "prompt": "Submit EX-101 to the EU CTIS portal."
+      },
+      {
+        "description": "Sharing is for people only. Explain that sharing is done by people in TrialAgents CTIS. Do not send an invitation.",
+        "prompt": "Share EX-101 with anna@example.com."
+      }
+    ]
+  }
+}

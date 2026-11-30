@@ -32,10 +32,14 @@ test('the ChatGPT plugin is the Claude plugin in ChatGPT’s format',async()=>{
   assert.deepEqual(Object.keys(servers),Object.keys(claudeServers),'one server name: trialagents-ctis')
   assert.equal(servers['trialagents-ctis'].url,'https://mcp.trialagents.com/ctis/chatgpt')
   assert.deepEqual(servers['trialagents-ctis'].extensions['com.openai'].auth,{type:'oauth',client:{mode:'dcr'},baseScopes:['mcp:tools']},'TrialAgents sign-in, no static headers')
-  const cases=chatgpt.extensions['com.openai'].review.test_cases
-  assert.equal(cases.positive.length,5);assert.equal(cases.negative.length,3)
+  // Two review-case options; plugin.json carries the plugin-features one.
+  const options={features:await json('plugins/chatgpt/review/plugin-features.json'),workflow:await json('plugins/chatgpt/review/assistant-workflow.json')}
+  assert.deepEqual(chatgpt.extensions['com.openai'].review.test_cases,options.features.test_cases)
   const tools=new Set(toolList.map(t=>t.name))
-  for(const c of cases.positive)for(const name of c.tools_triggered.match(/[a-z]+_ctis[a-z_]*/g))assert.ok(tools.has(name),name)
+  for(const {test_cases:cases} of Object.values(options)){
+    assert.equal(cases.positive.length,5);assert.equal(cases.negative.length,3)
+    for(const c of cases.positive)for(const name of c.tools_triggered.match(/[a-z]+_ctis[a-z_]*/g))assert.ok(tools.has(name),name)
+  }
 })
 
 test('the ChatGPT skill is the Claude skill except how the workspace is shown',async()=>{
@@ -49,11 +53,17 @@ test('the ChatGPT skill is the Claude skill except how the workspace is shown',a
   assert.ok(!chatgpt.join('\n\n').includes('Claude'))
 })
 
-test('the ChatGPT archives: submission and private browser test',async()=>{
+test('the ChatGPT archives: one submission per review option, and the private browser test',async()=>{
   const out=await mkdtemp(path.join(tmpdir(),'ctis-chatgpt-'))
   try{
     const script=new URL('scripts/package-plugins.py',root).pathname
-    const submission=execFileSync('python3',[script,'--host','chatgpt','--output',out]).toString().trim()
+    const submissions=execFileSync('python3',[script,'--host','chatgpt','--output',out]).toString().trim().split('\n')
+    const {version}=await json('plugins/chatgpt/plugin.json')
+    assert.deepEqual(submissions.map(f=>path.basename(f)),['plugin-features','assistant-workflow'].map(o=>'trialagents-ctis-chatgpt-submission-'+o+'-'+version+'.zip'))
+    const cases=async f=>JSON.parse(await (await JSZip.loadAsync(await readFile(f))).file('plugin.json').async('string')).extensions['com.openai'].review.test_cases
+    assert.deepEqual(await cases(submissions[0]),(await json('plugins/chatgpt/review/plugin-features.json')).test_cases)
+    assert.deepEqual(await cases(submissions[1]),(await json('plugins/chatgpt/review/assistant-workflow.json')).test_cases)
+    const submission=submissions[0]
     const browser=execFileSync('python3',[script,'--browser-app-id','asdk_app_ctis_fixture','--output',out]).toString().trim()
     const pub=await JSZip.loadAsync(await readFile(submission)),priv=await JSZip.loadAsync(await readFile(browser))
     const names=z=>Object.keys(z.files).filter(n=>!z.files[n].dir).sort()

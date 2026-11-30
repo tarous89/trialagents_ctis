@@ -1,7 +1,9 @@
 """Build the directory archives (only on an explicit release request): Claude, ChatGPT submission, ChatGPT browser test.
 
-As in Pipeline: python3 scripts/package-plugins.py [--host claude|chatgpt] [--browser-app-id ID] [--output DIR]
-Without --host both hosts are built. --browser-app-id builds a private ChatGPT web test ZIP bound to the ChatGPT app
+As in Pipeline: python3 scripts/package-plugins.py [--host claude|chatgpt] [--review OPTION] [--browser-app-id ID] [--output DIR]
+Without --host both hosts are built. The ChatGPT submission has two review-case options in plugins/chatgpt/review/:
+plugin-features (one plugin action per case) and assistant-workflow (the assistant's planning and run loop). Without
+--review one submission ZIP is built per option; plugin.json's own cases are the plugin-features option. --browser-app-id builds a private ChatGPT web test ZIP bound to the ChatGPT app
 registered for https://mcp.trialagents.com/ctis/chatgpt (.app.json instead of the portable mcp.json).
 """
 from pathlib import Path
@@ -16,6 +18,7 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--output", type=Path, default=ROOT / "dist")
 parser.add_argument("--host", choices=("claude", "chatgpt"), help="Build only this host's archive")
 parser.add_argument("--browser-app-id", help="Build a private ChatGPT web test ZIP for this registered app ID")
+parser.add_argument("--review", choices=("plugin-features", "assistant-workflow"), help="The ChatGPT review-case option to submit")
 args = parser.parse_args()
 if args.browser_app_id is not None:
     if args.host == "claude" or not re.fullmatch(r"(?:asdk_app_|connector_|templated_apps_)[A-Za-z0-9][A-Za-z0-9_-]*", args.browser_app_id):
@@ -28,6 +31,17 @@ def files(base):
     return {p.relative_to(base).as_posix(): p.read_bytes() for p in base.rglob("*") if p.is_file() and not p.is_symlink()}
 
 
+def write_zip(destination, payload):
+    with zipfile.ZipFile(destination, "w") as archive:
+        for name, content in sorted(payload.items()):
+            item = zipfile.ZipInfo(name, (2026, 11, 26, 0, 0, 0))
+            item.external_attr = 0o100644 << 16
+            archive.writestr(item, content, compress_type=zipfile.ZIP_DEFLATED)
+    with zipfile.ZipFile(destination) as archive:
+        assert archive.testzip() is None
+    print(destination)
+
+
 def square_png(data, minimum):
     assert data[:16] == b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR", "expected a PNG"
     width, height = struct.unpack(">II", data[16:24])
@@ -37,6 +51,8 @@ def square_png(data, minimum):
 claude = json.loads((ROOT / "plugins/claude/.claude-plugin/plugin.json").read_text())
 for host in ((args.host,) if args.host else ("claude", "chatgpt")):
     payload = files(ROOT / "plugins" / host)
+    # Review-case options are inputs to the build, not part of the plugin.
+    options = {name.removeprefix("review/").removesuffix(".json"): json.loads(payload.pop(name)) for name in sorted(payload) if name.startswith("review/")}
     target = host
     if host == "claude":
         manifest = claude
@@ -60,9 +76,13 @@ for host in ((args.host,) if args.host else ("claude", "chatgpt")):
         prompts = ui["defaultPrompt"]
         assert 1 <= len(prompts) <= 3 and len(set(prompts)) == len(prompts) and all(len(p) <= 128 for p in prompts)
         assert ext["onboardingSkill"] == "./skills/ctis/SKILL.md"
-        cases = ext["review"]["test_cases"]
-        assert len(cases["positive"]) == 5 and len(cases["negative"]) == 3
-        assert all({"description", "prompt", "tools_triggered", "expected_behavior"} <= c.keys() for c in cases["positive"])
+        assert set(options) == {"plugin-features", "assistant-workflow"}, sorted(options)
+        assert ext["review"]["test_cases"] == options["plugin-features"]["test_cases"], "plugin.json carries the plugin-features cases"
+        for option in options.values():
+            cases = option["test_cases"]
+            assert len(cases["positive"]) == 5 and len(cases["negative"]) == 3
+            assert all({"description", "prompt", "tools_triggered", "expected_behavior"} <= c.keys() for c in cases["positive"])
+            assert all({"description", "prompt"} <= c.keys() for c in cases["negative"])
         server = json.loads(payload["mcp.json"])["mcpServers"]["trialagents-ctis"]
         assert server["url"] == "https://mcp.trialagents.com/ctis/chatgpt" and server["extensions"]["com.openai"]["auth"]["type"] == "oauth", server
         assert ".app.json" not in payload and "apps" not in ext
@@ -80,12 +100,11 @@ for host in ((args.host,) if args.host else ("claude", "chatgpt")):
             payload[".app.json"] = (json.dumps({"apps": {"trialagents-ctis": {"id": args.browser_app_id, "required": True}}}, indent=2) + "\n").encode()
             payload["plugin.json"] = (json.dumps(manifest, indent=2, ensure_ascii=False) + "\n").encode()
     assert "skills/ctis/SKILL.md" in payload
-    destination = args.output / f"trialagents-ctis-{target}-{manifest['version']}.zip"
-    with zipfile.ZipFile(destination, "w") as archive:
-        for name, content in sorted(payload.items()):
-            item = zipfile.ZipInfo(name, (2026, 11, 26, 0, 0, 0))
-            item.external_attr = 0o100644 << 16
-            archive.writestr(item, content, compress_type=zipfile.ZIP_DEFLATED)
-    with zipfile.ZipFile(destination) as archive:
-        assert archive.testzip() is None
-    print(destination)
+    if target != "chatgpt-submission":
+        write_zip(args.output / f"trialagents-ctis-{target}-{manifest['version']}.zip", payload)
+        continue
+    for option in ((args.review,) if args.review else ("plugin-features", "assistant-workflow")):
+        ext["review"]["test_cases"] = options[option]["test_cases"]
+        ext["review"]["prompts"] = [c["prompt"] for c in options[option]["test_cases"]["positive"]]
+        payload["plugin.json"] = (json.dumps(manifest, indent=2, ensure_ascii=False) + "\n").encode()
+        write_zip(args.output / f"trialagents-ctis-{target}-{option}-{manifest['version']}.zip", payload)
