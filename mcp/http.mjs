@@ -15,7 +15,7 @@ const assistantFor=audience=>new URL(audience).pathname==='/ctis/chatgpt'?'ChatG
 // ChatGPT shows the same bundled view, which makes no requests either. Its domain is the app origin (as Pipeline's
 // ChatGPT view uses pipeline.trialagents.com); links from the view open the app there without a warning.
 export const chatgptWidgetMeta={ui:{domain:origin,csp:{connectDomains:[],resourceDomains:[]}},'openai/widgetDomain':origin,
-  'openai/widgetCSP':{connect_domains:[],resource_domains:[],redirect_domains:[origin]},
+  'openai/widgetCSP':{connect_domains:[],resource_domains:[],redirect_domains:[origin,'https://checkout.stripe.com','https://billing.stripe.com']},
   'openai/ui':{preferredDisplayMode:'fullscreen',availableDisplayModes:['fullscreen']}}
 const viewFor=audience=>assistantFor(audience)==='ChatGPT'
   ?{uri:chatgptWidgetUri,accepted:[chatgptWidgetUri],meta:chatgptWidgetMeta}
@@ -50,7 +50,7 @@ export function ctisHttp({authorize,run,readWidget,audience=claudeResource,versi
       const server=new Server({name:'TrialAgents CTIS',version},{capabilities:{tools:{},resources:{}},instructions:assistant==='ChatGPT'?chatgptInstructions:instructions})
       server.setRequestHandler('tools/list',()=>({tools}))
       server.setRequestHandler('tools/call',({params})=>{
-        if(params.name===workspaceRequestTool)return invokeWorkspaceRequest(params.arguments,r=>run(user,r,assistant+' workspace'),assistant)
+        if(params.name===workspaceRequestTool)return invokeWorkspaceRequest(params.arguments,r=>run(user,r,assistant+' workspace'))
         // As in Pipeline: workspace_context ties later calls to a workspace shown in this conversation (open_ctis or a save).
         // It cannot be guessed, so a new conversation must open the workspace first.
         const session=params._meta?.['openai/session']

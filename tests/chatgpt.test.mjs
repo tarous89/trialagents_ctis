@@ -91,7 +91,8 @@ test('ChatGPT runs a submission over its own endpoint and is recorded as ChatGPT
   await pg.exec(await readFile(new URL('../app/server/schema.sql',import.meta.url),'utf8'))
   const db={transaction:fn=>pg.transaction(tx=>fn(async(sql,p)=>(await tx.query(sql,p)).rows))}
   await publishCatalog(db,await loadCatalogDir(fileURLToPath(new URL('../catalog',import.meta.url))))
-  const store=ctis(db),user={id:'u:sam',email:'sam@example.org',firstName:'Sam',lastName:'Lee'},sources=[]
+  const billing={checkout:async()=>({url:'https://checkout.stripe.com/c/test'}),portal:async()=>({url:'https://billing.stripe.com/p/test'})}
+  const store=ctis(db,{billing}),user={id:'u:sam',email:'sam@example.org',firstName:'Sam',lastName:'Lee'},sources=[]
   const run=(u,r,source)=>{sources.push(source);return store(u,r,source)}
   const serve=ctisHttp({audience:chatgptResource,authorize:(token,aud)=>token==='good'&&aud===chatgptResource?user:null,run,readWidget:async()=>'<html>chatgpt view</html>'})
   let id=0
@@ -122,7 +123,7 @@ test('ChatGPT runs a submission over its own endpoint and is recorded as ChatGPT
   for(const m of [listed[0]._meta,view._meta]){
     assert.deepEqual(m.ui,{domain:'https://ctis.trialagents.com',csp:{connectDomains:[],resourceDomains:[]}})
     assert.equal(m['openai/widgetDomain'],'https://ctis.trialagents.com')
-    assert.deepEqual(m['openai/widgetCSP'],{connect_domains:[],resource_domains:[],redirect_domains:['https://ctis.trialagents.com']})
+    assert.deepEqual(m['openai/widgetCSP'],{connect_domains:[],resource_domains:[],redirect_domains:['https://ctis.trialagents.com','https://checkout.stripe.com','https://billing.stripe.com']})
     assert.deepEqual(m['openai/ui'],{preferredDisplayMode:'fullscreen',availableDisplayModes:['fullscreen']})
   }
   await assert.rejects(rpc('resources/read',{uri:'ui://trialagents-ctis/claude-workspace-v3.html'}),'ChatGPT does not serve Claude’s view')
@@ -142,8 +143,9 @@ test('ChatGPT runs a submission over its own endpoint and is recorded as ChatGPT
   assert.ok(wrong.isError,'a context from another conversation does not run')
   assert.ok(sources.length&&sources.every(s=>s==='ChatGPT'),sources.join())
   for(const op of ['billing.checkout','billing.portal']){
-    const handoff=await rpc('tools/call',{name:'ctis_workspace_request',arguments:{request:{op}}})
-    assert.equal(handoff.structuredContent.result.url,'https://ctis.trialagents.com/?tab=settings&section=Billing')
+    const response=await rpc('tools/call',{name:'ctis_workspace_request',arguments:{request:{op,requestId:randomUUID()}}})
+    assert.equal(response.structuredContent.result.url,(await billing[op.split('.')[1]]()).url)
+    assert.equal(sources.at(-1),'ChatGPT workspace')
   }
   const override=await rpc('tools/call',{name:'ctis_create_project',arguments:{action:'save_plan',workspace_context:opened.workspace_context,code:'X',name:'X',request_id:randomUUID()},...session})
   assert.ok(override.isError)
