@@ -12,7 +12,7 @@ import {ctis} from '../app/server/store.mjs'
 import {publishCatalog} from '../app/server/catalog.mjs'
 import {loadCoreCatalogDir as loadCatalogDir} from '../app/server/catalog-files.mjs'
 import {seedExamples,people} from '../app/server/examples.mjs'
-import {ctisHttp,claudeResource} from '../mcp/http.mjs'
+import {ctisHttp,claudeResource,chatgptResource} from '../mcp/http.mjs'
 
 const root=new URL('../',import.meta.url)
 const read=f=>readFile(new URL('dist/'+f,root),'utf8')
@@ -24,15 +24,16 @@ test('the Claude view is self-contained and uses Claude wording',async()=>{
   assert.ok(!/<script[^>]+src=/.test(html),'no external scripts');assert.ok(!html.includes('/ctis-assets/'))
 })
 
-test('Claude shows the workspace, works through the app-only tool, and sends assistant actions to the chat',async t=>{
+for(const [assistant,audience] of [['Claude',claudeResource],['ChatGPT',chatgptResource]])
+test(assistant+' shows the workspace, runs app-only requests and sends workflow actions to chat',async t=>{
   const pg=new PGlite();t.after(()=>pg.close())
   await pg.exec(await readFile(new URL('app/server/schema.sql',root),'utf8'))
   const db={transaction:fn=>pg.transaction(tx=>fn(async(sql,p)=>(await tx.query(sql,p)).rows))}
   await publishCatalog(db,await loadCatalogDir(fileURLToPath(new URL('catalog',root))))
   const store=ctis(db),ids=await seedExamples(store,{db}),user=people.alex
-  const serve=ctisHttp({audience:claudeResource,authorize:async()=>user,run:store,readWidget:()=>read('ctis-claude.html')})
+  const serve=ctisHttp({audience,authorize:async()=>user,run:store,readWidget:()=>read('ctis-'+assistant.toLowerCase()+'.html')})
   async function mcp(method,params){
-    const res=await serve(new Request(claudeResource,{method:'POST',headers:{authorization:'Bearer x','content-type':'application/json',accept:'application/json, text/event-stream'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})}))
+    const res=await serve(new Request(audience,{method:'POST',headers:{authorization:'Bearer x','content-type':'application/json',accept:'application/json, text/event-stream'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})}))
     const raw=await res.text(),json=JSON.parse(raw.startsWith('{')?raw:raw.split('\n').find(l=>l.startsWith('data: ')).slice(6))
     assert.ifError(json.error);return json.result
   }
@@ -75,7 +76,7 @@ test('Claude shows the workspace, works through the app-only tool, and sends ass
   assert.match(await frame.locator('#planpage h1').innerText(),/EX-101/)
   // As Intel's workspace: the view asks Claude, once, to open in the panel next to the chat.
   assert.deepEqual(modes,['fullscreen'])
-  if(process.env.CTIS_SCREENSHOT)await page.screenshot({path:process.env.CTIS_SCREENSHOT})
+  if(assistant==='Claude'&&process.env.CTIS_SCREENSHOT)await page.screenshot({path:process.env.CTIS_SCREENSHOT})
   // Header: back to the app.
   await frame.locator('[data-open-app]').click()
   await page.waitForFunction(()=>true);await new Promise(r=>setTimeout(r,200))
@@ -92,11 +93,19 @@ test('Claude shows the workspace, works through the app-only tool, and sends ass
   // People's actions run through the app-only tool and are recorded as the workspace in Claude.
   await frame.locator('[data-continue]').click();await frame.locator('[data-undo-continue]').waitFor()
   const {entries}=await store(user,{op:'logs',project:ids.ex101,input:{limit:5}})
-  assert.ok(entries.some(e=>e.action==='continue.set'&&e.source==='Claude workspace'))
+  assert.ok(entries.some(e=>e.action==='continue.set'&&e.source===assistant+' workspace'))
   assert.ok(calls.every(c=>c==='ctis_workspace_request'||typeof c==='string'))
   // Links open through Claude; nothing is fetched from the app origin.
   await frame.locator('[data-close-reader]').click()
   await frame.locator('a:has-text("Download all")').click();await new Promise(r=>setTimeout(r,200))
   assert.match(links.at(-1),/^https:\/\/ctis\.trialagents\.com\/api\/ctis\/export\?project=/)
+  if(assistant==='ChatGPT'){
+    await frame.locator('.sidebar-toggle').click()
+    await frame.locator('[data-tab="settings"]').first().click()
+    await frame.locator('[data-settings-section="Team"]').click()
+    await frame.locator('[data-manage-team]').click()
+    await page.waitForFunction(()=>true);assert.equal(links.at(-1),'https://ctis.trialagents.com/?tab=settings&section=Team')
+    assert.equal(await frame.locator('[data-settings-section="Billing"],[data-upgrade],[data-billing-portal]').count(),0)
+  }
   assert.deepEqual(appOrigin,[]);assert.deepEqual(errors,[])
 })

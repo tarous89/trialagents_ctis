@@ -27,12 +27,12 @@ const pages = {
       <h2>Connect Claude</h2>
       <p>Open Customize → Connectors and select TrialAgents CTIS if it is available. For a custom connection, add a remote connector with <code>https://mcp.trialagents.com/ctis/claude</code> and sign in to TrialAgents when asked. In Claude Code, install the plugin with <code>/plugin install trialagents-ctis --marketplace tarous89/trialagents_ctis</code>.</p>
       <p>Claude reads with three read-only tools and saves with one, <code>save_ctis</code>. Allow each once (or set them to Always allow in Claude's connector settings) to let Claude run a whole submission. Every save is a new version or record; nothing is overwritten or deleted.</p>
-      <h2>Connect ChatGPT</h2>
-      <p>The ChatGPT app is coming. Until then, use Claude or the browser.</p>
+      <h2 id="chatgpt">Connect ChatGPT</h2>
+      <p>For private testing, enable developer mode in ChatGPT web settings, create a custom app with the MCP URL <code>https://mcp.trialagents.com/ctis/chatgpt</code>, choose OAuth with dynamic client registration, and sign in to TrialAgents. Select the connected app in a fresh chat. Use study-level or fictional materials only.</p>
       <h2>Try it in a conversation</h2>
       <p>Ask “Prepare a CTIS initial application for our study in Germany and Spain.” The plan opens in the conversation. Ask for changes, then say “Start.” Later, in any conversation, “Continue EX-101” picks up where the work stopped.</p>
       <h2>Access and troubleshooting</h2>
-      <p>If a project is missing, check the email address you signed in with. If you can comment but not run steps, ask the owner for edit access. If Claude says sign-in expired, reconnect TrialAgents CTIS in Claude’s connector settings. Files over 8 MB upload in the browser rather than inside Claude.</p>
+      <p>If a project is missing, check the email address you signed in with. If you can comment but not run steps, ask the owner for edit access. If Claude says sign-in expired, reconnect TrialAgents CTIS in Claude’s connector settings. Files over 8 MB upload in the browser rather than inside an assistant. The browser accepts files up to 25 MB.</p>
     </>,
   },
   support: {

@@ -9,6 +9,14 @@ const stepOutput={draft:'Draft text',qc:'Annotated text',style:'Styled Word docu
 export async function openDeliverable(project,code,{n,onChange,onClose}={}){
   ctx={project,code,n,history:false,compose:null,onChange,onClose}
   await load()
+  if(host==='browser'&&ctx?.project===project&&ctx.code===code&&ctx.data.role==='owner'){
+    const url=new URL(location.href)
+    if(url.searchParams.get('action')==='invite'){
+      url.searchParams.delete('action')
+      history.replaceState(null,'',url)
+      inviteDialog()
+    }
+  }
 }
 async function load(){
   ctx.data=await call('deliverable.read',{project:ctx.project,input:{deliverable:ctx.code,...(ctx.n?{n:ctx.n}:{})}})
@@ -149,7 +157,7 @@ function inviteDialog(){
     +'<form class="modalbody pad gearform" id="inviteform">'+field('Email','<input type="email" name="email" required placeholder="name@company.com">')
     +field('Share','<select name="scope">'+options([['deliverable','This deliverable ('+ctx.code+')'],['document','This document: '+doc.name],['project','The whole project']])+'</select>')
     +field('Access','<select name="role">'+options([['commenter','Can comment'],['editor','Can edit (also asks their own assistant for revisions)']])+'</select>')
-    +'<p class="note">Access starts immediately; there is nothing to accept. Sharing is part of the Team plan.</p><div class="rowbtns"><button class="btn primary">Invite</button><button type="button" class="btn" data-back-reader>Cancel</button></div><output></output></form>',{drawer:true})
+    +'<p class="note">Access starts immediately; there is nothing to accept. '+(host==='chatgpt'?'':'Sharing is part of the Team plan.')+'</p><div class="rowbtns"><button class="btn primary">Invite</button><button type="button" class="btn" data-back-reader>Cancel</button></div><output></output></form>',{drawer:true})
 }
 
 // ---------- events ----------
@@ -178,7 +186,13 @@ document.addEventListener('click',async e=>{
     if(d.docSources!==undefined)return sourcesDialog()
     if(d.docResRemove)return write('document.resources.set',{project:ctx.project,input:{document:ctx.data.document.id,remove:[d.docResRemove]}}).then(async()=>{await load();sourcesDialog()})
     if(d.docResAdd!==undefined)return write('document.resources.set',{project:ctx.project,input:{document:ctx.data.document.id,add:[$('#docresadd').value]}}).then(async()=>{await load();sourcesDialog()})
-    if(d.invite!==undefined)return inviteDialog()
+    if(d.invite!==undefined){
+      if(host==='chatgpt'){
+        const query=new URLSearchParams({project:ctx.project,deliverable:ctx.code,action:'invite'})
+        return await window.ctisHost.openLink('https://ctis.trialagents.com/?'+query)
+      }
+      return inviteDialog()
+    }
     if(d.revise!==undefined&&host!=='browser')return askAssistant('Revise '+ctx.code+' in TrialAgents CTIS (project '+ctx.project+'), using the open comments and any changed sources.')
     if(b.id==='selection-toolbar'){const sel=getSelection(),node=sel.anchorNode?.parentElement?.closest('.para');ctx.compose={quote:sel.toString().trim().slice(0,2000),section:node?.dataset.section};sel.removeAllRanges();return redraw()}
   }catch(err){toast(err.message)}
@@ -208,6 +222,6 @@ document.addEventListener('submit',async e=>{
     const f=formData(form),doc=ctx.data.document
     const input={email:f.email,scope:f.scope,role:f.role,...(f.scope!=='project'?{document:doc.id}:{}),...(f.scope==='deliverable'?{step:ctx.data.step.id}:{})}
     try{await write('share.create',{project:ctx.project,input});toast('Shared with '+f.email);draw()}
-    catch(err){form.querySelector('output').innerHTML=err.status===402?'Sharing is part of the Team plan. <a href="/?tab=settings&section=Billing">See the Team plan</a>':E(err.message)}
+    catch(err){form.querySelector('output').innerHTML=err.status===402&&host==='chatgpt'?'Sharing is unavailable for this account.':err.status===402?'Sharing is part of the Team plan. <a href="/?tab=settings&section=Billing">See the Team plan</a>':E(err.message)}
   }
 },true)

@@ -1,6 +1,6 @@
 # TrialAgents CTIS: MCP server, Claude plugin and ChatGPT plugin
 
-This file defines what Claude and ChatGPT see: the plugins, their one skill, the MCP tools and their permissions, the assistant loop and Word filling. It replaces the tool list in [TECHNICAL.md §7](TECHNICAL.md#7-mcp-tools). The ChatGPT plugin uses the same server, tools, skill and workspace; [§11](#11-chatgpt) lists the few differences.
+This file defines what Claude and ChatGPT see: the plugins, their one skill, the MCP tools and their permissions, the assistant loop and Word filling. It replaces the tool list in [TECHNICAL.md §7](TECHNICAL.md#7-mcp-tools). The ChatGPT plugin uses the shared store and workspace with its own operation names; [§11](#11-chatgpt) lists the few differences.
 
 ## 1. Goals
 
@@ -155,19 +155,8 @@ Empty states point to the assistant first.
 
 ## 11. ChatGPT
 
-The ChatGPT plugin is the Claude plugin in ChatGPT's format. It follows what Pipeline and Intel learned from shipping to both assistants: one handler and store with one route and OAuth audience per assistant (Pipeline), the same plugin identity, server name and skill on both (Pipeline), the same tools and text on both rather than a separate tool set to keep in step (where Intel's two plugins drifted apart), one packager for both hosts with a private browser-test ZIP (both), and tests that fail if the two drift.
+The root manifest and MCP configuration in `plugins/chatgpt` use the ChatGPT OAuth audience at `https://mcp.trialagents.com/ctis/chatgpt`. The two reviewer case sets use the same runtime. ChatGPT releases can advance independently of Claude.
 
-| | Claude | ChatGPT |
-|---|---|---|
-| Plugin | `plugins/claude`: `.claude-plugin/plugin.json`, `.mcp.json`, README; root `marketplace.json` | `plugins/chatgpt`: `plugin.json` with the `com.openai` listing, `mcp.json` (OAuth, dynamic client registration), and two review-case options of 5 positive and 3 negative cases in `review/` (one goes into each submission ZIP) |
-| Name, version, publisher, links, keywords | `trialagents-ctis` | The same (checked by `package-plugins.py` and `tests/chatgpt.test.mjs`) |
-| MCP | `https://mcp.trialagents.com/ctis/claude` | `https://mcp.trialagents.com/ctis/chatgpt`, same handler and store, own OAuth audience and discovery document |
-| Tools | `open_ctis`, `read_ctis`, `get_ctis_step`, `save_ctis`, app-only `ctis_workspace_request` | The same names, schemas, titles, descriptions and annotations. ChatGPT's own keys only: `openai/outputTemplate` on the two tools that show the workspace, `openai/visibility: private` on the app-only tool |
-| Skill | `skills/ctis/SKILL.md` | The same file except the paragraph on how the workspace is shown; `agents/openai.yaml` names the server |
-| Workspace view | `dist/ctis-claude.html` at `ui://trialagents-ctis/claude-workspace-v3.html`, domain: Claude's sandbox host | `dist/ctis-chatgpt.html` (same bundle, assistant named ChatGPT) at `ui://trialagents-ctis/chatgpt-workspace-v1.html`, domain `https://ctis.trialagents.com`, full screen, links to the app allowed |
-| Logs | Claude, Claude workspace | ChatGPT, ChatGPT workspace |
-| Listing images | `assets/claude-mark.png` | `assets/chatgpt-mark-light.png`, `assets/chatgpt-mark-dark.png` (the TrialAgents mark Pipeline's ChatGPT listing uses) |
+`open_ctis` opens the panel. Reads use `ctis_read_<subject>`; writes use `ctis_<action>`. Each operation has its own schema and annotations in `mcp/chatgpt-operations.mjs`. Catalog guides refer to these operations using the Claude read/write shorthand. Use `get_ctis_step` for workflow context and the dedicated redaction or deviation context tool when preparing those outputs. The shared store applies the same roles, request receipts and revisions.
 
-`workspace_context` includes ChatGPT's conversation (`openai/session`), so each ChatGPT conversation opens its own workspace first.
-
-Build: `python3 scripts/package-plugins.py` (both hosts), `--host chatgpt` (submission ZIP), or `--browser-app-id <ChatGPT app ID>` (private web test ZIP: `.app.json` instead of `mcp.json`, no review cases).
+A complete plan replacement removes omitted rows from the active plan. Skipping a blocked document preserves its findings. An explicit override applies only to earlier steps of the same document. ChatGPT accepts study-level material and files up to 8 MB per upload. Use the browser for larger files up to 25 MB. Subscription management is available in the standalone app.
