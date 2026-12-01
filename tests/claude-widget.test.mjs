@@ -25,12 +25,14 @@ test('the Claude view is self-contained and uses Claude wording',async()=>{
 })
 
 for(const [assistant,audience] of [['Claude',claudeResource],['ChatGPT',chatgptResource]])
-test(assistant+' shows the workspace, runs app-only requests and sends workflow actions to chat',async t=>{
+test(assistant+' shows the workspace, runs app-only requests and sends workflow actions to chat',{timeout:60000},async t=>{
   const pg=new PGlite();t.after(()=>pg.close())
   await pg.exec(await readFile(new URL('app/server/schema.sql',root),'utf8'))
   const db={transaction:fn=>pg.transaction(tx=>fn(async(sql,p)=>(await tx.query(sql,p)).rows))}
   await publishCatalog(db,await loadCatalogDir(fileURLToPath(new URL('catalog',root))))
-  const store=ctis(db),ids=await seedExamples(store,{db}),user=people.alex
+  const checkoutUrl='https://checkout.stripe.com/c/test'
+  const store=ctis(db,{billing:{checkout:async()=>({url:checkoutUrl})}}),ids=await seedExamples(store,{db}),user=people.alex
+  if(assistant==='ChatGPT')await db.transaction(q=>q("UPDATE ctis.account SET plan='individual' WHERE user_id=$1",[user.id]))
   const serve=ctisHttp({audience,authorize:async()=>user,run:store,readWidget:()=>read('ctis-'+assistant.toLowerCase()+'.html')})
   async function mcp(method,params){
     const res=await serve(new Request(audience,{method:'POST',headers:{authorization:'Bearer x','content-type':'application/json',accept:'application/json, text/event-stream'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})}))
@@ -59,7 +61,13 @@ test(assistant+' shows the workspace, runs app-only requests and sends workflow 
   page.on('pageerror',e=>errors.push(e.message))
   await page.exposeFunction('sent',p=>messages.push(p.content?.[0]?.text))
   const modes=[];await page.exposeFunction('display',m=>modes.push(m))
-  await page.exposeFunction('opened',u=>links.push(u))
+  let receivedLink
+  await page.exposeFunction('opened',u=>{links.push(u);receivedLink?.(u)})
+  async function clickLink(button){
+    const opened=new Promise(resolve=>{receivedLink=resolve})
+    await button.click()
+    return await opened
+  }
   await page.exposeFunction('dispatch',async p=>{calls.push(p.arguments?.request?.op??p.name);return tool(p.name,p.arguments)})
   // Claude's sandbox: nothing from outside origins.
   const csp="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; frame-src blob: data:"
@@ -86,6 +94,7 @@ test(assistant+' shows the workspace, runs app-only requests and sends workflow 
   assert.match(messages.at(-1),/Continue the TrialAgents CTIS plan for EX-101/)
   // Revise is enabled here and sends the request to the chat.
   await frame.locator('[data-cell="D04-QC"]').click();await frame.locator('.threadcard').first().waitFor()
+  if(assistant==='ChatGPT')assert.equal(await clickLink(frame.locator('[data-invite]')),'https://ctis.trialagents.com/?project='+ids.ex101+'&deliverable=D04-QC&action=invite')
   const revise=frame.locator('[data-revise]')
   assert.ok(!(await revise.isDisabled()))
   await revise.click();await new Promise(r=>setTimeout(r,200))
@@ -103,10 +112,9 @@ test(assistant+' shows the workspace, runs app-only requests and sends workflow 
     await frame.locator('.sidebar-toggle').click()
     await frame.locator('[data-tab="settings"]').first().click()
     await frame.locator('[data-settings-section="Team"]').click()
-    await frame.locator('[data-manage-team]').click()
-    await page.waitForFunction(()=>true);assert.equal(links.at(-1),'https://ctis.trialagents.com/?tab=settings&section=Team')
+    assert.equal(await clickLink(frame.locator('[data-manage-team]')),'https://ctis.trialagents.com/?tab=settings&section=Team')
     await frame.locator('[data-settings-section="Billing"]').click()
-    await frame.locator('.settings-sections .pad, .settings-sections [data-upgrade]').first().waitFor()
+    assert.equal(await clickLink(frame.locator('[data-upgrade]')),checkoutUrl)
   }
   assert.deepEqual(appOrigin,[]);assert.deepEqual(errors,[])
 })
