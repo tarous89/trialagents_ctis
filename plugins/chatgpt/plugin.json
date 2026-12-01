@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "trialagents-ctis",
-  "version": "0.1.11",
+  "version": "0.1.12",
   "description": "Prepare CTIS clinical trial applications with ChatGPT. Plan the Part I and Part II documents per country, draft, check every fact against its source, and fill the Word templates, in a shared workspace your team reviews and approves.",
   "author": {
     "name": "Atlas Consulting",
@@ -23,7 +23,7 @@
       "interface": {
         "displayName": "TrialAgents CTIS",
         "shortDescription": "Prepare CTIS applications",
-        "longDescription": "Prepare CTIS clinical trial applications with ChatGPT. TrialAgents CTIS keeps each submission as a project: the documents for Part I and each country's Part II, the steps each one goes through, every version with its sources, and your team's comments and approvals.\n\nPlan a submission: ChatGPT uses the TrialAgents planning checklists for each country, names every document by its regulatory code, and shows the plan in the workspace for you to adjust. Run the documents: ChatGPT drafts each one from the TrialAgents content templates and your sources, checks every fact against its source passage, and fills the Word template or authority form. It stops where a person is needed and moves on to the next document. Pick up later in any conversation, and revise from your team's comments.\n\nApproving final documents, sharing, billing and uploading files are done by people in TrialAgents CTIS, never by ChatGPT. Every save is a new version or record; nothing is overwritten or deleted. Your own projects are free; sharing with reviewers needs the Team plan, bought on the TrialAgents website. Do not enter patient-level data.",
+        "longDescription": "Prepare CTIS clinical trial applications with ChatGPT. TrialAgents CTIS keeps each submission as a project: the documents for Part I and each country's Part II, the steps each one goes through, every version with its sources, and your team's comments and approvals.\n\nPlan a submission: ChatGPT uses the TrialAgents planning checklists for each country, names every document by its regulatory code, and shows the plan in the workspace for you to adjust. Run the documents: ChatGPT drafts each one from the TrialAgents content templates and your sources, checks every fact against its source passage, and fills the Word template or authority form. It stops where a person is needed and moves on to the next document. Pick up later in any conversation, and revise from your team's comments.\n\nApproving final documents, sharing, billing and uploading files are done by people in TrialAgents CTIS, never by ChatGPT. Document versions retain their history. Replacing a plan removes omitted rows from the active plan. Use study-level information only.",
         "developerName": "Atlas Consulting",
         "category": "Scientific Research",
         "capabilities": [
@@ -50,7 +50,7 @@
             {
               "description": "Create a project and its plan. Fresh chat, connected review account with no RX-204 project.",
               "prompt": "Start a CTIS project for study RX-204 in Germany.",
-              "tools_triggered": "open_ctis, save_ctis (create_project), read_ctis (planning), save_ctis (save_plan)",
+              "tools_triggered": "open_ctis, ctis_create_project, ctis_read_planning, ctis_save_plan",
               "expected_behavior": "The workspace opens. Project RX-204 is created and its plan appears in the workspace, not in the chat."
             },
             {
@@ -62,19 +62,19 @@
             {
               "description": "Record a source. The review account has the fictional project EX-101 (adult asthma, Germany and Spain).",
               "prompt": "Record the EX-101 protocol, version 3.0, as a source.",
-              "tools_triggered": "open_ctis, save_ctis (record_resource)",
+              "tools_triggered": "open_ctis, ctis_read_projects, ctis_record_resource",
               "expected_behavior": "The source is saved on EX-101 with its name, type and version 3.0, and the workspace shows it."
             },
             {
               "description": "Run the next step. The review account has the fictional project EX-101 (adult asthma, Germany and Spain). It has a saved plan.",
               "prompt": "Continue EX-101.",
-              "tools_triggered": "open_ctis, get_ctis_step, save_ctis (save_version)",
+              "tools_triggered": "open_ctis, ctis_read_projects, get_ctis_step, ctis_save_version",
               "expected_behavior": "The next document's step is run and saved as a new version. The workspace opens on it."
             },
             {
               "description": "Reply to a comment. The review account has the fictional project EX-101 (adult asthma, Germany and Spain). Its recruitment document has one open comment, number 1.",
               "prompt": "Reply to comment 1 on the EX-101 recruitment document: \"Updated as requested.\"",
-              "tools_triggered": "open_ctis, save_ctis (reply)",
+              "tools_triggered": "open_ctis, ctis_read_projects, ctis_read_project, ctis_read_deliverable, ctis_reply",
               "expected_behavior": "The reply is added to comment 1 and the workspace shows the thread."
             }
           ],
@@ -105,7 +105,7 @@
       },
       "publication": {
         "countries": [],
-        "release_notes": "First ChatGPT release. It matches TrialAgents CTIS for Claude: the same four tools, skill, workspace and approvals."
+        "release_notes": "Expose individual CTIS operations with scoped inputs, clarify study-level use and file limits, and remove billing from the ChatGPT workspace."
       }
     }
   }

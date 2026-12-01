@@ -1,6 +1,3 @@
-// TrialAgents CTIS for ChatGPT matches the Claude plugin: the same server, tools, skill, workspace and approvals.
-// What differs is only what ChatGPT needs: its own route and OAuth audience, the view's address and metadata,
-// the plugin manifest format, and the skill's paragraph on how the workspace is shown.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
@@ -23,7 +20,7 @@ const json=async p=>JSON.parse(await read(p))
 test('the ChatGPT plugin is the Claude plugin in ChatGPT’s format',async()=>{
   const claude=await json('plugins/claude/.claude-plugin/plugin.json'),chatgpt=await json('plugins/chatgpt/plugin.json')
   const ui=chatgpt.extensions['com.openai'].interface
-  for(const k of ['name','version','author','homepage','repository','license','keywords'])assert.deepEqual(chatgpt[k],claude[k],k)
+  for(const k of ['name','author','homepage','repository','license','keywords'])assert.deepEqual(chatgpt[k],claude[k],k)
   assert.equal(chatgpt.description,claude.description.replace('with Claude','with ChatGPT'))
   assert.equal(ui.displayName,claude.displayName);assert.equal(ui.developerName,claude.author.name)
   assert.deepEqual([ui.websiteURL,ui.supportURL,ui.privacyPolicyURL,ui.termsOfServiceURL],[claude.homepage,claude.supportUrl,claude.privacyPolicyUrl,claude.termsOfServiceUrl])
@@ -35,22 +32,18 @@ test('the ChatGPT plugin is the Claude plugin in ChatGPT’s format',async()=>{
   // Two review-case options; plugin.json carries the plugin-features one.
   const options={features:await json('plugins/chatgpt/review/plugin-features.json'),workflow:await json('plugins/chatgpt/review/assistant-workflow.json')}
   assert.deepEqual(chatgpt.extensions['com.openai'].review.test_cases,options.features.test_cases)
-  const tools=new Set(toolList.map(t=>t.name))
+  const tools=new Set(toolListFor('ChatGPT').map(t=>t.name))
   for(const {test_cases:cases} of Object.values(options)){
     assert.equal(cases.positive.length,5);assert.equal(cases.negative.length,3)
-    for(const c of cases.positive)for(const name of c.tools_triggered.match(/[a-z]+_ctis[a-z_]*/g))assert.ok(tools.has(name),name)
+    for(const c of cases.positive)for(const name of c.tools_triggered.split(', '))assert.ok(tools.has(name),name)
   }
 })
 
-test('the ChatGPT skill is the Claude skill except how the workspace is shown',async()=>{
-  const paragraphs=async p=>(await read(p)).toString().split('\n\n')
-  const claude=await paragraphs('plugins/claude/skills/ctis/SKILL.md'),chatgpt=await paragraphs('plugins/chatgpt/skills/ctis/SKILL.md')
-  assert.equal(chatgpt.length,claude.length)
-  const differ=claude.map((p,i)=>p===chatgpt[i]?null:i).filter(i=>i!==null)
-  assert.equal(differ.length,1,'one paragraph differs')
-  assert.match(claude[differ[0]],/^Where Claude shows MCP Apps/);assert.match(chatgpt[differ[0]],/^ChatGPT shows the workspace/)
-  assert.match(chatgpt[differ[0]],/Never build links or IDs yourself\.$/)
-  assert.ok(!chatgpt.join('\n\n').includes('Claude'))
+test('the ChatGPT skill gates source recording and refers to available tools',async()=>{
+  const skill=(await read('plugins/chatgpt/skills/ctis/SKILL.md')).toString()
+  assert.ok(skill.indexOf('decline material containing identifiable patient information')<skill.indexOf('call `open_ctis`'))
+  const names=new Set(toolListFor('ChatGPT').map(t=>t.name))
+  for(const [name] of skill.matchAll(/\bctis_[a-z_]+/g))assert.ok(names.has(name),name)
 })
 
 test('the ChatGPT archives: one submission per review option, and the private browser test',async()=>{
@@ -76,21 +69,21 @@ test('the ChatGPT archives: one submission per review option, and the private br
   }finally{await rm(out,{recursive:true,force:true})}
 })
 
-test('ChatGPT gets the same tools as Claude; only the view address and ChatGPT’s own keys differ',()=>{
-  const chatgpt=toolListFor('ChatGPT'),claude=toolListFor('Claude')
-  assert.equal(claude,toolList,'Claude’s list is unchanged')
-  assert.deepEqual(chatgpt.map(t=>t.name),claude.map(t=>t.name))
-  for(const [i,t] of chatgpt.entries()){
-    const c=claude[i]
-    for(const k of ['title','description','inputSchema','annotations','securitySchemes'])assert.deepEqual(t[k],c[k],t.name+' '+k)
-    if(c._meta.ui?.resourceUri){
-      assert.equal(t._meta.ui.resourceUri,'ui://trialagents-ctis/chatgpt-workspace-v1.html')
-      assert.equal(t._meta['openai/outputTemplate'],t._meta.ui.resourceUri)
-    }
-    if(c._meta.ui?.visibility){
-      assert.deepEqual(t._meta.ui.visibility,['app']);assert.equal(t._meta['openai/visibility'],'private');assert.equal(t._meta['openai/widgetAccessible'],true)
-    }
+test('ChatGPT exposes scoped operations and advertises the effect of replacing a plan',()=>{
+  const tools=Object.fromEntries(toolListFor('ChatGPT').map(t=>[t.name,t]))
+  assert.ok(!tools.save_ctis&&!tools.read_ctis)
+  for(const t of Object.values(tools)){
+    assert.equal(t.inputSchema.additionalProperties,false)
+    assert.ok(!t.inputSchema.properties.action&&!t.inputSchema.properties.what)
+    for(const key of t.inputSchema.required??[])assert.ok(t.inputSchema.properties[key],t.name+' '+key)
   }
+  assert.equal(tools.ctis_save_plan.annotations.destructiveHint,true)
+  assert.equal(tools.ctis_create_project.annotations.destructiveHint,false)
+  assert.equal(tools.ctis_read_project.annotations.readOnlyHint,true)
+  assert.equal(tools.ctis_workspace_request._meta['openai/visibility'],'private')
+  assert.equal(tools.ctis_workspace_request.annotations.destructiveHint,true)
+  assert.match(tools.ctis_save_plan.description,/omitted/i)
+  assert.equal(tools.ctis_save_plan._meta['openai/outputTemplate'],tools.open_ctis._meta.ui.resourceUri)
 })
 
 test('ChatGPT runs a submission over its own endpoint and is recorded as ChatGPT',async t=>{
@@ -134,7 +127,7 @@ test('ChatGPT runs a submission over its own endpoint and is recorded as ChatGPT
   }
   await assert.rejects(rpc('resources/read',{uri:'ui://trialagents-ctis/claude-workspace-v3.html'}),'ChatGPT does not serve Claude’s view')
   const init=await rpc('initialize',{protocolVersion:'2025-11-25',clientInfo:{name:'chatgpt',version:'1'},capabilities:{}})
-  assert.match(init.instructions,/call open_ctis before any other TrialAgents CTIS tool/)
+  assert.match(init.instructions,/First call open_ctis/)
 
   // The same workspace-first loop, recorded as ChatGPT. ChatGPT's session makes its own workspace_context.
   const session={_meta:{'openai/session':'conversation-1'}}
@@ -142,12 +135,20 @@ test('ChatGPT runs a submission over its own endpoint and is recorded as ChatGPT
   assert.equal(opened.view,'projects');assert.ok(opened.workspace_context)
   const other=(await rpc('tools/call',{name:'open_ctis',arguments:{},_meta:{'openai/session':'conversation-2'}})).structuredContent.result
   assert.notEqual(other.workspace_context,opened.workspace_context,'another ChatGPT conversation must open its own workspace')
-  const created=await rpc('tools/call',{name:'save_ctis',arguments:{workspace_context:opened.workspace_context,action:'create_project',request_id:randomUUID(),code:'RX-204',name:'RX-204 initial application',countries:['DE']},...session})
+  const created=await rpc('tools/call',{name:'ctis_create_project',arguments:{workspace_context:opened.workspace_context,request_id:randomUUID(),code:'RX-204',name:'RX-204 initial application',countries:['DE']},...session})
   assert.ok(!created.isError,created.content?.[0]?.text)
   assert.deepEqual(created.structuredContent.result.open,{view:'plan',project:created.structuredContent.result.project.id})
-  const wrong=await rpc('tools/call',{name:'read_ctis',arguments:{workspace_context:other.workspace_context,what:'projects'},...session})
+  const wrong=await rpc('tools/call',{name:'ctis_read_projects',arguments:{workspace_context:other.workspace_context},...session})
   assert.ok(wrong.isError,'a context from another conversation does not run')
   assert.ok(sources.length&&sources.every(s=>s==='ChatGPT'),sources.join())
+  for(const op of ['billing.checkout','billing.portal']){
+    const blocked=await rpc('tools/call',{name:'ctis_workspace_request',arguments:{request:{op}}})
+    assert.equal(blocked.structuredContent.status,403)
+  }
+  const override=await rpc('tools/call',{name:'ctis_create_project',arguments:{action:'save_plan',workspace_context:opened.workspace_context,code:'X',name:'X',request_id:randomUUID()},...session})
+  assert.ok(override.isError)
+  const legacy=await rpc('tools/call',{name:'save_ctis',arguments:{}})
+  assert.ok(legacy.isError)
   const panel=await rpc('tools/call',{name:'ctis_workspace_request',arguments:{request:{op:'project.list'}}})
   assert.ok(!panel.isError);assert.equal(sources.at(-1),'ChatGPT workspace')
 })

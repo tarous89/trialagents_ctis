@@ -67,7 +67,7 @@ for host in ((args.host,) if args.host else ("claude", "chatgpt")):
         ext = manifest["extensions"]["com.openai"]
         ui = ext["interface"]
         # The same plugin as for Claude: name, version, publisher, links and keywords.
-        for key in ("name", "version", "author", "homepage", "repository", "license", "keywords"):
+        for key in ("name", "author", "homepage", "repository", "license", "keywords"):
             assert manifest[key] == claude[key], key
         assert ui["displayName"] == claude["displayName"]
         assert (ui["supportURL"], ui["privacyPolicyURL"], ui["termsOfServiceURL"]) == (claude["supportUrl"], claude["privacyPolicyUrl"], claude["termsOfServiceUrl"])

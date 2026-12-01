@@ -12,7 +12,7 @@ const sourceName=s=>s==='web'?'Browser':s
 let logState={project:'',q:'',entries:[],before:null}
 
 export async function settingsPage(state){
-  const sections=['Personal','Team','Logs','Billing','Notifications','Support']
+  const sections=['Personal','Team','Logs',...(host==='chatgpt'?[]:['Billing']),'Notifications','Support']
   const sec=sections.includes(state.section)?state.section:'Personal'
   const menu='<div class="pipeline-settings"><nav class="settings-tabs" aria-label="Settings sections">'+sections.map(n=>'<button type="button" data-settings-section="'+n+'" aria-pressed="'+(sec===n)+'" class="'+(sec===n?'active':'')+'">'+sectionIcon(n)+n+'</button>').join('')+'</nav></div>'
   return '<div class="title"><h1>Settings</h1></div><div class="settings-page">'+menu+'<div class="settings-sections">'+await sections_[sec](state)+'</div></div>'
@@ -25,7 +25,7 @@ const sections_={
   async Team(state){
     const {shares}=await call('share.list')
     const team=state.account.team
-    if(!shares.length)return (team?'':'<section class="panel upsell"><div class="pad"><strong>Sharing is part of TrialAgents CTIS Team.</strong><p>Share a deliverable, a document or a whole project. People you share with comment, or edit through their own assistant.</p><button type="button" class="primary" data-settings-section="Billing">See the Team plan</button></div></section>')
+    if(!shares.length)return (team||host==='chatgpt'?'':'<section class="panel upsell"><div class="pad"><strong>Sharing is part of TrialAgents CTIS Team.</strong><p>Share a deliverable, a document or a whole project. People you share with comment, or edit through their own assistant.</p><button type="button" class="primary" data-settings-section="Billing">See the Team plan</button></div></section>')
       +panel('People you share with','<p class="pad muted">You are not sharing anything yet. Use Invite in a deliverable to share it, its document or the whole project.</p>')
     const byPerson=new Map();for(const s of shares){if(!byPerson.has(s.email))byPerson.set(s.email,[]);byPerson.get(s.email).push(s)}
     const what=s=>E(s.code)+' · '+(s.scope==='project'?'Whole project':s.scope==='document'?E(s.document_name??s.document):E((s.document_name??s.document)+' · '+s.step))
