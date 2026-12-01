@@ -9,6 +9,14 @@ const stepOutput={draft:'Draft text',qc:'Annotated text',style:'Styled Word docu
 export async function openDeliverable(project,code,{n,onChange,onClose}={}){
   ctx={project,code,n,history:false,compose:null,onChange,onClose}
   await load()
+  if(host==='browser'&&ctx?.project===project&&ctx.code===code&&ctx.data.role==='owner'){
+    const url=new URL(location.href)
+    if(url.searchParams.get('action')==='invite'){
+      url.searchParams.delete('action')
+      history.replaceState(null,'',url)
+      inviteDialog()
+    }
+  }
 }
 async function load(){
   ctx.data=await call('deliverable.read',{project:ctx.project,input:{deliverable:ctx.code,...(ctx.n?{n:ctx.n}:{})}})
@@ -178,7 +186,13 @@ document.addEventListener('click',async e=>{
     if(d.docSources!==undefined)return sourcesDialog()
     if(d.docResRemove)return write('document.resources.set',{project:ctx.project,input:{document:ctx.data.document.id,remove:[d.docResRemove]}}).then(async()=>{await load();sourcesDialog()})
     if(d.docResAdd!==undefined)return write('document.resources.set',{project:ctx.project,input:{document:ctx.data.document.id,add:[$('#docresadd').value]}}).then(async()=>{await load();sourcesDialog()})
-    if(d.invite!==undefined)return inviteDialog()
+    if(d.invite!==undefined){
+      if(host==='chatgpt'){
+        const query=new URLSearchParams({project:ctx.project,deliverable:ctx.code,action:'invite'})
+        return await window.ctisHost.openLink('https://ctis.trialagents.com/?'+query)
+      }
+      return inviteDialog()
+    }
     if(d.revise!==undefined&&host!=='browser')return askAssistant('Revise '+ctx.code+' in TrialAgents CTIS (project '+ctx.project+'), using the open comments and any changed sources.')
     if(b.id==='selection-toolbar'){const sel=getSelection(),node=sel.anchorNode?.parentElement?.closest('.para');ctx.compose={quote:sel.toString().trim().slice(0,2000),section:node?.dataset.section};sel.removeAllRanges();return redraw()}
   }catch(err){toast(err.message)}

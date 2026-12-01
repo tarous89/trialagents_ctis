@@ -153,7 +153,10 @@ export async function invokeWorkspaceRequest(args,run,assistant){
   if(!parsed.success)return {isError:true,content:[{type:'text',text:'Invalid workspace request.'}],structuredContent:{status:400}}
   const {request}=parsed.data
   try{
-    if(assistant==='ChatGPT'&&request.op.startsWith('billing.'))throw Object.assign(new Error('Billing is unavailable in this workspace.'),{status:403})
+    if(assistant==='ChatGPT'&&['billing.checkout','billing.portal'].includes(request.op)){
+      const url=origin+'/?tab=settings&section=Billing'
+      return {content:[{type:'text',text:'Manage your account in TrialAgents CTIS.'}],structuredContent:{result:{url}}}
+    }
     if(notFromView.has(request.op))throw Object.assign(new Error('Ask in the chat to do this.'),{status:403})
     const result=await run(request)
     return {content:[{type:'text',text:'TrialAgents CTIS workspace data.'}],structuredContent:{result:result??{}}}

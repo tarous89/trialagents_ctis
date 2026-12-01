@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "trialagents-ctis",
-  "version": "0.1.12",
+  "version": "0.1.13",
   "description": "Prepare CTIS clinical trial applications with ChatGPT. Plan the Part I and Part II documents per country, draft, check every fact against its source, and fill the Word templates, in a shared workspace your team reviews and approves.",
   "author": {
     "name": "Atlas Consulting",
@@ -105,7 +105,7 @@
       },
       "publication": {
         "countries": [],
-        "release_notes": "Expose individual CTIS operations with scoped inputs, clarify study-level use and file limits, and remove billing from the ChatGPT workspace."
+        "release_notes": "Expose individual CTIS operations with scoped inputs, clarify study-level use and file limits, and open the standalone app for team management and invitations."
       }
     }
   }

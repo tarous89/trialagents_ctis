@@ -23,6 +23,7 @@ const sections_={
   // Profile, password and support are the shared TrialAgents account settings (as in Pipeline), embedded here.
   async Personal(state){return accountFrame('account','Personal')},
   async Team(state){
+    if(host==='chatgpt')return panel('Team','<div class="pad"><button type="button" class="primary" data-manage-team>Manage team in TrialAgents</button></div>')
     const {shares}=await call('share.list')
     const team=state.account.team
     if(!shares.length)return (team||host==='chatgpt'?'':'<section class="panel upsell"><div class="pad"><strong>Sharing is part of TrialAgents CTIS Team.</strong><p>Share a deliverable, a document or a whole project. People you share with comment, or edit through their own assistant.</p><button type="button" class="primary" data-settings-section="Billing">See the Team plan</button></div></section>')
@@ -83,6 +84,7 @@ export function mountAccountFrame(){
 
 export async function settingsEvents(b,state){
   const d=b.dataset
+  if(d.manageTeam!==undefined){await window.ctisHost.openLink('https://ctis.trialagents.com/?tab=settings&section=Team');return true}
   if(d.openAccount){await window.ctisHost.openLink('https://ctis.trialagents.com/?tab=settings&section='+(d.openAccount==='support'?'Support':'Personal'));return true}
   if(d.upgrade!==undefined||d.billingPortal!==undefined){
     const out=b.parentElement.querySelector('output')

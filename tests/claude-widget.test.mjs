@@ -103,6 +103,8 @@ test(assistant+' shows the workspace, runs app-only requests and sends workflow 
     await frame.locator('.sidebar-toggle').click()
     await frame.locator('[data-tab="settings"]').first().click()
     await frame.locator('[data-settings-section="Team"]').click()
+    await frame.locator('[data-manage-team]').click()
+    await page.waitForFunction(()=>true);assert.equal(links.at(-1),'https://ctis.trialagents.com/?tab=settings&section=Team')
     assert.equal(await frame.locator('[data-settings-section="Billing"],[data-upgrade],[data-billing-portal]').count(),0)
   }
   assert.deepEqual(appOrigin,[]);assert.deepEqual(errors,[])

@@ -142,8 +142,8 @@ test('ChatGPT runs a submission over its own endpoint and is recorded as ChatGPT
   assert.ok(wrong.isError,'a context from another conversation does not run')
   assert.ok(sources.length&&sources.every(s=>s==='ChatGPT'),sources.join())
   for(const op of ['billing.checkout','billing.portal']){
-    const blocked=await rpc('tools/call',{name:'ctis_workspace_request',arguments:{request:{op}}})
-    assert.equal(blocked.structuredContent.status,403)
+    const handoff=await rpc('tools/call',{name:'ctis_workspace_request',arguments:{request:{op}}})
+    assert.equal(handoff.structuredContent.result.url,'https://ctis.trialagents.com/?tab=settings&section=Billing')
   }
   const override=await rpc('tools/call',{name:'ctis_create_project',arguments:{action:'save_plan',workspace_context:opened.workspace_context,code:'X',name:'X',request_id:randomUUID()},...session})
   assert.ok(override.isError)
