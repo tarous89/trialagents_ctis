@@ -148,15 +148,11 @@ export function toolListFor(assistant){
 }
 // Not reachable from the view: creating projects and recording sources are the assistant's work.
 const notFromView=new Set(['project.create','resource.record'])
-export async function invokeWorkspaceRequest(args,run,assistant){
+export async function invokeWorkspaceRequest(args,run){
   const parsed=workspaceRequest.safeParse(args??{})
   if(!parsed.success)return {isError:true,content:[{type:'text',text:'Invalid workspace request.'}],structuredContent:{status:400}}
   const {request}=parsed.data
   try{
-    if(assistant==='ChatGPT'&&['billing.checkout','billing.portal'].includes(request.op)){
-      const url=origin+'/?tab=settings&section=Billing'
-      return {content:[{type:'text',text:'Manage your account in TrialAgents CTIS.'}],structuredContent:{result:{url}}}
-    }
     if(notFromView.has(request.op))throw Object.assign(new Error('Ask in the chat to do this.'),{status:403})
     const result=await run(request)
     return {content:[{type:'text',text:'TrialAgents CTIS workspace data.'}],structuredContent:{result:result??{}}}

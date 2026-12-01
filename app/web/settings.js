@@ -12,7 +12,7 @@ const sourceName=s=>s==='web'?'Browser':s
 let logState={project:'',q:'',entries:[],before:null}
 
 export async function settingsPage(state){
-  const sections=['Personal','Team','Logs',...(host==='chatgpt'?[]:['Billing']),'Notifications','Support']
+  const sections=['Personal','Team','Logs','Billing','Notifications','Support']
   const sec=sections.includes(state.section)?state.section:'Personal'
   const menu='<div class="pipeline-settings"><nav class="settings-tabs" aria-label="Settings sections">'+sections.map(n=>'<button type="button" data-settings-section="'+n+'" aria-pressed="'+(sec===n)+'" class="'+(sec===n?'active':'')+'">'+sectionIcon(n)+n+'</button>').join('')+'</nav></div>'
   return '<div class="title"><h1>Settings</h1></div><div class="settings-page">'+menu+'<div class="settings-sections">'+await sections_[sec](state)+'</div></div>'
