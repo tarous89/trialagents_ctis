@@ -168,7 +168,7 @@ for cdir in sorted(glob.glob(f'{SRC}/countries/*')):
     if not ref and isinstance(srcs,dict): ref=next((v for v in srcs.values() if isinstance(v,str) and v.startswith('http')),None)
     h={'id':CC,'name':f"{R.get('name',CC)} – Part II planning checklist",'part':'II','country':'GR' if CC=='GR' else CC,'version':'1.0','effective':EFF,
        'use_when':f"Part II documents for {R.get('name',CC)}.",**({'reference':ref} if ref else {}),'checked':str(R.get('reviewed') or EFF)[:10],
-       'naming':'Use the CTCG title for each document (see each row’s CTIS title); filename <study code>_<code>[_<variant>]_'+CC+'_<language>.','documents':rows}
+       'naming':'Use the CTCG title for each document (see each row’s CTIS title); filename <code>[_<variant>]_'+CC+'_<language>.','documents':rows}
     body=[f"# National rules – {R.get('name',CC)}"]
     for k,label in (('authorities','Authorities and fee'),('language_rules','Language rules'),('answer_languages','Answer languages for forms'),('population_rules','Populations, age bands and representatives'),
                     ('drafting_rules','Drafting rules'),('study_facts_used','Study facts that decide which documents are needed'),('participant_templates_missing','Participant templates not yet supplied'),('sources','Sources')):

@@ -5,7 +5,7 @@
       {
         "description": "Create a project and its plan. Fresh chat, connected review account with no RX-204 project.",
         "prompt": "Start a CTIS project for study RX-204 in Germany.",
-        "tools_triggered": "open_ctis, ctis_create_project, ctis_read_planning, ctis_save_plan",
+        "tools_triggered": "open_ctis, ctis_create_project, ctis_read_planning, ctis_save_plan, open_ctis",
         "expected_behavior": "The workspace opens. Project RX-204 is created and its plan appears in the workspace, not in the chat."
       },
       {
@@ -17,19 +17,19 @@
       {
         "description": "Record a source. The review account has the fictional project EX-101 (adult asthma, Germany and Spain).",
         "prompt": "Record the EX-101 protocol, version 3.0, as a source.",
-        "tools_triggered": "open_ctis, ctis_read_projects, ctis_record_resource",
+        "tools_triggered": "open_ctis, ctis_read_projects, ctis_record_resource, open_ctis",
         "expected_behavior": "The source is saved on EX-101 with its name, type and version 3.0, and the workspace shows it."
       },
       {
         "description": "Run the next step. The review account has the fictional project EX-101 (adult asthma, Germany and Spain). It has a saved plan.",
         "prompt": "Continue EX-101.",
-        "tools_triggered": "open_ctis, ctis_read_projects, get_ctis_step, ctis_save_version",
+        "tools_triggered": "open_ctis, ctis_read_projects, get_ctis_step, ctis_save_version, open_ctis",
         "expected_behavior": "The next document's step is run and saved as a new version. The workspace opens on it."
       },
       {
         "description": "Reply to a comment. The review account has the fictional project EX-101 (adult asthma, Germany and Spain). Its recruitment document has one open comment, number 1.",
         "prompt": "Reply to comment 1 on the EX-101 recruitment document: \"Updated as requested.\"",
-        "tools_triggered": "open_ctis, ctis_read_projects, ctis_read_project, ctis_read_deliverable, ctis_reply",
+        "tools_triggered": "open_ctis, ctis_read_projects, ctis_read_project, ctis_read_deliverable, ctis_reply, open_ctis",
         "expected_behavior": "The reply is added to comment 1 and the workspace shows the thread."
       }
     ],

@@ -19,7 +19,7 @@ Always save a rough plan before asking anything. Never open with questions: the 
 3. Then, in the chat, summarise it in a few lines and ask the open questions together, at most five, each with the answer you assumed, so the user can just confirm or correct.
 4. Save again with the answers. Repeat until the user says to start.
 
-Defaults when not given: submission type initial application; the member states the user named (if none, a plan of Part I only, and ask for the countries); each country's main official language; one population, "All study participants", unless the protocol clearly shows more (section 2); Part I in the plan; the first country named as the reference package, in its main language; `country_format`; steps Draft, Source QC, Style. For a new project without a study code, use the protocol's code, or a provisional one (for example `DRAFT-1`) that the user can change.
+Defaults when not given: submission type initial application; the member states the user named (if none, a plan of Part I only, and ask for the countries); each country's main official language; one population, "All study participants", unless the protocol clearly shows more (section 2); Part I in the plan; the first country named as the reference package, in its main language; `country_format`; steps Draft, Source QC, Style. For a new project without a study code, use the protocol's code, or the provisional code `TRIAL-1` with the name "Trial 1"; as soon as the protocol gives the study code and title, update the project with them. Document filenames do not contain the study code, so nothing else changes when it does.
 
 ## 1. Establish the facts
 

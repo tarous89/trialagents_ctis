@@ -2,8 +2,15 @@
 // The store and Claude adapter continue to use their existing dispatch contracts.
 const operations = new Map()
 function define(name, handler, selector, description, required, optional = [], destructive = false) {
-  operations.set(name, {handler, selector, description, required, optional, destructive})
+  operations.set(name, {handler, selector, description, required, optional, destructive, files: optional.filter(key => fileParams.has(key))})
 }
+// Files the user attached in ChatGPT, declared in the tool's _meta as openai/fileParams: ChatGPT replaces the value
+// with {download_url, file_id, mime_type, file_name}, and the server fetches the file (mcp/tools.mjs). The model
+// cannot read an attachment's bytes, so without these the protocol was recorded by name only and could not be read.
+export const fileParams = new Map([
+  ['file', 'The file the user attached in this conversation (the protocol, IB, a template): pass the attachment itself. TrialAgents CTIS downloads and stores it, so every step can search and quote it.'],
+  ['redacted_file', 'supply_document: the sponsor\'s redacted version (for example …_redacted.pdf) as an attachment of this conversation.'],
+])
 
 const projectFields = ['sponsor','phase','submission_type','eu_ct_number','countries']
 function write(action, description, required, optional, destructive) {
@@ -12,10 +19,10 @@ function write(action, description, required, optional, destructive) {
 write('create_project','Create a new submission project.', ['code','name'], projectFields)
 write('update_project','Change the supplied fields of an existing project. Their previous values are replaced.', ['project','revision'], ['code','name',...projectFields], true)
 write('save_plan','Replace the complete active plan. Omitted documents and steps are removed from the active plan. Prior revisions are retained.', ['project','revision','documents','steps'], ['planning','not_applicable'], true)
-write('record_resource','Record a study-level source or template, optionally with its text or file. Exclude identifiable patient data.', ['category','name','type'], ['project','version','doc_date','notes','link','attach_to_project','text','file_base64','file_name'])
+write('record_resource','Record a study-level source or template, optionally with its text or file. Exclude identifiable patient data.', ['category','name','type'], ['project','version','doc_date','notes','link','attach_to_project','text','file','file_base64','file_name'])
 write('save_version','Save a deliverable version and its findings. Addressed findings and explicit same-document overrides can change review state.', ['project','deliverable','base'], ['content','changes','claims','findings','addressed','fill','note','continue_past','checks'], true)
 write('reply','Post a reply to the selected comment or finding. Recipients may be notified.', ['project','deliverable','thread','text'], [], true)
-write('supply_document','Record the supplied file or external-file status as the current document version.', ['project','document'], ['resource','file_base64','file_name','held_outside','redacted_resource','redacted_file_base64','redacted_file_name','sponsor_version','note'], true)
+write('supply_document','Record the supplied file or external-file status as the current document version.', ['project','document'], ['resource','file','file_base64','file_name','held_outside','redacted_resource','redacted_file','redacted_file_base64','redacted_file_name','sponsor_version','note'], true)
 write('save_redaction','Generate and save a redacted copy of an approved document for publication.', ['project','document','terms'], ['pdf_method','note'])
 write('save_deviation','Save a deviation statement for an approved document against its national template.', ['project','document','deviations'], [])
 function read(what, description, required = [], optional = []) {

@@ -83,7 +83,16 @@ test('ChatGPT exposes scoped operations and advertises the effect of replacing a
   assert.equal(tools.ctis_workspace_request._meta['openai/visibility'],'private')
   assert.equal(tools.ctis_workspace_request.annotations.destructiveHint,true)
   assert.match(tools.ctis_save_plan.description,/omitted/i)
-  assert.equal(tools.ctis_save_plan._meta['openai/outputTemplate'],tools.open_ctis._meta.ui.resourceUri)
+  // Only open_ctis shows the workspace; saves do not re-render it on every call of an answer.
+  assert.equal(tools.open_ctis._meta['openai/outputTemplate'],tools.open_ctis._meta.ui.resourceUri)
+  for(const t of Object.values(tools).filter(t=>t.name!=='open_ctis')){
+    assert.equal(t._meta['openai/outputTemplate'],undefined,t.name);assert.equal(t._meta.ui?.resourceUri,undefined,t.name)
+  }
+  // Attachments reach the server as files (openai/fileParams), so a protocol given in the chat is stored and searchable.
+  assert.deepEqual(tools.ctis_record_resource._meta['openai/fileParams'],['file'])
+  assert.deepEqual(tools.ctis_supply_document._meta['openai/fileParams'],['file','redacted_file'])
+  assert.equal(tools.ctis_save_plan._meta['openai/fileParams'],undefined)
+  assert.equal(tools.ctis_record_resource.inputSchema.properties.file.type,undefined,'ChatGPT fills in the attachment object')
 })
 
 test('ChatGPT runs a submission over its own endpoint and is recorded as ChatGPT',async t=>{
@@ -94,13 +103,13 @@ test('ChatGPT runs a submission over its own endpoint and is recorded as ChatGPT
   const billing={checkout:async()=>({url:'https://checkout.stripe.com/c/test'}),portal:async()=>({url:'https://billing.stripe.com/p/test'})}
   const store=ctis(db,{billing}),user={id:'u:sam',email:'sam@example.org',firstName:'Sam',lastName:'Lee'},sources=[]
   const run=(u,r,source)=>{sources.push(source);return store(u,r,source)}
-  const serve=ctisHttp({audience:chatgptResource,authorize:(token,aud)=>token==='good'&&aud===chatgptResource?user:null,run,readWidget:async()=>'<html>chatgpt view</html>'})
+  const serve=ctisHttp({audience:chatgptResource,authorize:(token,aud)=>token.startsWith('good')&&aud===chatgptResource?user:null,run,readWidget:async()=>'<html>chatgpt view</html>'})
   let id=0
   const post=(url,method,params,token='good')=>serve(new Request(url,{method:'POST',
     headers:{authorization:'Bearer '+token,'content-type':'application/json',accept:'application/json, text/event-stream'},
     body:JSON.stringify({jsonrpc:'2.0',id:++id,method,params})}))
-  async function rpc(method,params={}){
-    const res=await post(chatgptResource,method,params),raw=await res.text();assert.equal(res.status,200,raw)
+  async function rpc(method,params={},token='good'){
+    const res=await post(chatgptResource,method,params,token),raw=await res.text();assert.equal(res.status,200,raw)
     const body=JSON.parse(raw.startsWith('{')?raw:raw.split('\n').find(l=>l.startsWith('data: ')).slice(6));assert.ifError(body.error);return body.result
   }
 
@@ -139,6 +148,9 @@ test('ChatGPT runs a submission over its own endpoint and is recorded as ChatGPT
   const created=await rpc('tools/call',{name:'ctis_create_project',arguments:{workspace_context:opened.workspace_context,request_id:randomUUID(),code:'RX-204',name:'RX-204 initial application',countries:['DE']},...session})
   assert.ok(!created.isError,created.content?.[0]?.text)
   assert.deepEqual(created.structuredContent.result.open,{view:'plan',project:created.structuredContent.result.project.id})
+  // ChatGPT refreshes its access token every 15 minutes in a long conversation: the workspace stays the same one.
+  const refreshed=await rpc('tools/call',{name:'ctis_read_projects',arguments:{workspace_context:opened.workspace_context},...session},'good-refreshed')
+  assert.ok(!refreshed.isError,'a refreshed token keeps this conversation\'s workspace: '+refreshed.content?.[0]?.text)
   const wrong=await rpc('tools/call',{name:'ctis_read_projects',arguments:{workspace_context:other.workspace_context},...session})
   assert.ok(wrong.isError,'a context from another conversation does not run')
   assert.ok(sources.length&&sources.every(s=>s==='ChatGPT'),sources.join())

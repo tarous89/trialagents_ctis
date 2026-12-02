@@ -8,7 +8,7 @@ effective: '2026-11-29'
 use_when: Part I documents of any CTIS application, and the national-language versions of Part I documents some member states require.
 reference: https://health.ec.europa.eu/medicinal-products/eudralex/eudralex-volume-10_en
 checked: '2026-11-28'
-naming: 'CTCG best practice guide v3.0 titles (see the naming instructions); filename <study code>_<code>[_<variant>]_EU_<language>.'
+naming: 'CTCG best practice guide v3.0 titles (see the naming instructions); filename <code>[_<variant>]_EU_<language>.'
 documents:
 - code: B1_cover-letter
   name: Cover letter

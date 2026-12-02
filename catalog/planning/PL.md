@@ -8,7 +8,7 @@ effective: '2026-11-27'
 use_when: Part II documents for Poland.
 reference: https://trialagents.com/ctis/poland/en
 checked: '2026-11-27'
-naming: Use the CTCG title for each document (see each row’s CTIS title); filename <study code>_<code>[_<variant>]_PL_<language>.
+naming: Use the CTCG title for each document (see each row’s CTIS title); filename <code>[_<variant>]_PL_<language>.
 documents:
 - code: K1_recruitment-arrangements
   name: Recruitment arrangements and informed consent procedure

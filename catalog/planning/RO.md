@@ -8,7 +8,7 @@ effective: '2026-11-27'
 use_when: Part II documents for Romania.
 reference: https://trialagents.com/ctis/romania/en
 checked: '2026-11-27'
-naming: Use the CTCG title for each document (see each row’s CTIS title); filename <study code>_<code>[_<variant>]_RO_<language>.
+naming: Use the CTCG title for each document (see each row’s CTIS title); filename <code>[_<variant>]_RO_<language>.
 documents:
 - code: L1_SIS-ICF
   name: Patient Information Sheet and Informed Consent Form, one set per population

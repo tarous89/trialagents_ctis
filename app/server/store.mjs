@@ -1,6 +1,6 @@
 import {createHash,randomUUID} from 'node:crypto'
 import {z} from 'zod'
-import {check,parse,inputs,splitDeliverable,stepTypes,stepNames,uuid} from './rules.mjs'
+import {check,parse,inputs,splitDeliverable,stepTypes,stepNames,uuid,planFilename} from './rules.mjs'
 import {redactDocx,redactPdf,redactContent} from './redact.mjs'
 import {projectAccess,requireOwner,requireEdit,requireComment,teamActive} from './access.mjs'
 import {loadBoard,visibleBoard,effectiveResources} from './board.mjs'
@@ -262,6 +262,7 @@ const ops={
   'plan.save':{project:true,write:true,async run(c){
     requireOwner(c.access);expectRevision(c)
     const {documents,steps,not_applicable,planning}=c.input,pid=c.access.project.id,q=c.q
+    for(const d of documents)d.filename=planFilename(d,c.access.project.code)
     // Steps: standard types keep their code (DR, CL, QC, ST, TR, IG); custom steps are CS1, CS2, ...
     const existing=await q('SELECT id,type,removed_at FROM ctis.step WHERE project_id=$1',[pid])
     const taken=new Set(),resolved=[],reserved=new Set([...existing.map(e=>e.id),...steps.map(s=>s.id).filter(Boolean)])
