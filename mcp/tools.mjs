@@ -24,6 +24,7 @@ export const instructions='TrialAgents CTIS keeps CTIS submission projects: a pl
   +'Take everything a step needs from get_ctis_step, never from earlier messages, so a run can continue in any conversation. '
   +'For a new submission, create the project at once without asking: take the study code and name from the user or the protocol, or use a provisional code TRIAL-1 and name "Trial 1", and change them with save_ctis action update_project as soon as the protocol gives the study code and title. Every save_ctis also shows the workspace, opened on the plan or on the deliverable just saved, so the user sees new documents, plan changes and what needs action without asking; do not call open_ctis again after a save. '
   +'Whenever the user shares a document (the protocol, IB, a sponsor template), you must record it at once with save_ctis action record_resource, before planning or drafting from it: always its name, type and version; with file_base64 if you can read the file\'s bytes, or text if it is short enough to send; otherwise ask the user to upload the file on the Sources page so every step can search and quote it. Projects and plans do not need a source. '
+  +'TrialAgents CTIS does not read scanned PDFs. When a result, a source or get_ctis_step says text: no_text or partial, tell the user its note plainly and ask for a text-based PDF or the Word (.docx) file, or for the synopsis or the sections needed pasted into the chat; record pasted text with save_ctis action record_resource (text). Never take facts from a file you could not read, and never guess them. '
   +'Supplied documents (most of Part I, and certificates or CVs in Part II) are not drafted: record the sponsor\'s file with save_ctis action supply_document, then run their Checklist. A file the user shares that is one of the plan\'s supplied documents (the protocol, the IB, …) is that document: record it as a source and also supply it (resource). A sponsor-redacted file (for example …_redacted.pdf) is the document\'s redacted version: supply it as redacted_resource, so no redaction is needed; if it is the only file, add held_outside: true for the full version. '
   +'Where a document\'s content template is a required national template, its deviation statement is made after the final document is approved, when the user asks or clicks Create in the workspace: get_ctis_step with deviation, then save_ctis action save_deviation. '
   +'Redacted documents for publication are made only from an approved final version, and only when the user asks or clicks Redact: get_ctis_step with redaction, then save_ctis action save_redaction. '
@@ -261,7 +262,7 @@ const handlers={
           ...(a.file_base64?{file:{name:a.file_name,content_base64:a.file_base64}}:{})}})
         const plan=a.project&&r.stored?await run({op:'project.read',project:a.project,input:{}}).catch(()=>null):null
         return {...r,open:a.project?{view:'plan',project:a.project}:{view:'projects'},url:link(a.project),
-          next_hint:(plan?suggestionText(plan.documents)+provisionalText(plan.project):'')+(r.stored?'Stored: the steps can search and quote it with read_ctis (what: sources).':'Recorded by name and version only. Ask the user to upload the file on the Sources page of the workspace (or the app) so the steps can search and quote it.')}
+          next_hint:(r.note?'Tell the user now, in plain words: '+r.note+' ':'')+(plan?suggestionText(plan.documents)+provisionalText(plan.project):'')+(r.stored?(r.note?'':'Stored: the steps can search and quote it with read_ctis (what: sources).'):'Recorded by name and version only. Ask the user to upload the file on the Sources page of the workspace (or the app) so the steps can search and quote it.')}
       }
       case 'save_version':{
         needs(a,['project','deliverable','base'])
@@ -275,7 +276,7 @@ const handlers={
         if(a.redacted_file_base64&&!a.redacted_file_name)throw Object.assign(new Error('save_ctis supply_document with redacted_file_base64 needs redacted_file_name'),{status:400})
         const redacted_file=a.redacted_file_base64?{name:a.redacted_file_name,content_base64:a.redacted_file_base64}:undefined
         const r=await run({...base,op:'document.supply',project:a.project,input:{document:a.document,...(file?{file}:{}),...(redacted_file?{redacted_file}:{}),...pick(a,['resource','held_outside','sponsor_version','note','redacted_resource'])}})
-        return {...r,open:{view:'plan',project:a.project,deliverable:r.deliverable},url:link(a.project,{deliverable:r.deliverable}),next_hint:redactedNameText(r)+(nextText(r)??'')}
+        return {...r,open:{view:'plan',project:a.project,deliverable:r.deliverable},url:link(a.project,{deliverable:r.deliverable}),next_hint:(r.note?'Tell the user now, in plain words: '+r.note+' ':'')+redactedNameText(r)+(nextText(r)??'')}
       }
       case 'save_redaction':{
         needs(a,['project','document','terms'])

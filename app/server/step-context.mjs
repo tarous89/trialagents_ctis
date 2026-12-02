@@ -1,6 +1,7 @@
 // The bundle get_ctis_step returns (docs/MCP.md §4): everything one step needs, from the server, never from chat history.
 import {cell,documentStatuses,nextStep,referenceOf,applicableSteps,needsRedaction} from './status.mjs'
 import {effectiveResources} from './board.mjs'
+import {sourceStates} from './sources.mjs'
 
 const outputs={
   draft:'save_ctis action save_version with content (all sections, ids from the content template), claims for the facts you wrote where you have the passage, a one-line note, and findings only for what a person must supply or decide (usually none).',
@@ -38,7 +39,7 @@ export async function stepContext({q,project,board,catalog,deliverable,revise=fa
   const input=prev?await versionOf(prev.step,prev.version):null
   const cat=catalog.forDeliverable(doc,step.type,{submission_type:project.submission_type})
   const threads=await q(threadSql,[project.id,docId,stepId])
-  const resources=await effectiveResources(q,project.id,docId)
+  const resources=await effectiveResources(q,project.id,docId),states=await sourceStates(q,resources.map(r=>r.id))
   // Earlier steps the user moved past keep their open issues visible here.
   const earlier=[]
   for(const s of applicable.slice(0,Math.max(idx,0)).filter(x=>x.status==='action_required'))
@@ -86,7 +87,9 @@ export async function stepContext({q,project,board,catalog,deliverable,revise=fa
     styling:cat.styling,
     input:input?{deliverable:docId+'-'+prev.step,...input}:null,
     current:current??null,
-    sources:resources.map(r=>({id:r.id,category:r.category,name:r.name,type:r.type,version:r.version,searchable:r.file_mode==='stored'})),
+    // A stored scan is not searchable: its note says what to ask the user for (text-based PDF, Word file or pasted text).
+    sources:resources.map(r=>{const st=states.get(r.id);return {id:r.id,category:r.category,name:r.name,type:r.type,version:r.version,searchable:r.file_mode==='stored'&&st?.text!=='no_text',
+      ...(st?.note?{text:st.text,note:st.note}:{})}}),
     threads,revision,
     output:supplyStep?'save_ctis action supply_document with document '+docId+' and one of: file_base64 and file_name (a file the user gave you, if you can read its bytes), resource (a stored source holding the file), or held_outside: true (the user confirms the final file is ready outside TrialAgents CTIS). Add sponsor_version when you know it.'
       :revise?'save_ctis action save_version with base '+base+' and changes (only the changed sections), claims for those sections, and addressed (each comment you answered, with a one-line reply).'
