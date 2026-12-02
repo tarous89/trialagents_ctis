@@ -78,7 +78,7 @@ export const inputs={
   'project.duplicate':z.strictObject({code:text(40).min(1).optional(),name:name.optional()}),
   'plan.save':z.strictObject({
     documents:z.array(z.strictObject({id:documentId,name,part:z.enum(['I','II']),country:z.union([country,z.literal('EU')]),language:z.string().regex(/^[a-z]{2}$/),
-      variant:text(100).default(''),code:z.string().regex(/^([A-Za-z0-9][A-Za-z0-9_.-]{0,60})?$/,'use the regulatory code, for example L1_SIS-ICF').default(''),filename:text(200).min(1),catalog:z.record(z.string(),z.string()).default({}),
+      variant:text(100).default(''),code:z.string().regex(/^([A-Za-z0-9][A-Za-z0-9_.-]{0,60})?$/,'use the regulatory code, for example L1_SIS-ICF').default(''),filename:text(200).default(''),catalog:z.record(z.string(),z.string()).default({}),
       population:text(60).default(''),based_on:documentId.optional(),supplied:z.boolean().default(false),redact:z.boolean().optional()})).max(300),
     planning:planning.optional(),
     steps:z.array(z.strictObject({id:stepId.optional(),type:z.enum(Object.keys(stepTypes)),name:text(100).optional(),instruction:text(4000).default(''),paused:z.boolean().default(false)})).min(1).max(20),
@@ -154,3 +154,20 @@ export const inputs={
 }
 
 export const splitDeliverable=code=>{const i=code.indexOf('-');return [code.slice(0,i),code.slice(i+1)]}
+
+// A plan document's filename (catalog/planning/naming.md): <code>[_<variant>]_<country>_<language>. It never carries the
+// study code, so files keep their names when a provisional code (TRIAL-1) becomes the real one: a study-code prefix the
+// assistant adds anyway is removed, and a missing filename is made from the document's code.
+export function planFilename(d,studyCode=''){
+  const made=[d.code||d.name,d.variant,d.country,d.language].filter(Boolean).join('_').replace(/\s+/g,'-').replace(/[^A-Za-z0-9_.-]/g,'')
+  let f=String(d.filename??'').trim().replace(/\s+/g,'_')
+  // Anything before the document code (EX101_, DRAFT_1_, Trial-1_) is a study-code prefix.
+  const at=d.code?f.toLowerCase().indexOf('_'+d.code.toLowerCase()):-1
+  if(d.code&&f.toLowerCase().startsWith(d.code.toLowerCase()))return f
+  if(at>=0&&(f.length===at+1+d.code.length||/[_.]/.test(f[at+1+d.code.length])))f=f.slice(at+1)
+  else{
+    const squash=t=>String(t).toLowerCase().replace(/[^a-z0-9]/g,''),prefix=/^([^_]+)_(.+)$/.exec(f)
+    if(prefix&&(squash(prefix[1])&&squash(prefix[1])===squash(studyCode)||/^(draft|trial)-?\d+$/i.test(prefix[1])))f=prefix[2]
+  }
+  return f||made
+}

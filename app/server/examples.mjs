@@ -21,13 +21,13 @@ export async function seedExamples(run,{db}){
   await w(alex,'resource.record',p,{category:'source',name:'Investigator’s brochure EX-101',type:'Investigator’s brochure',version:'7.0',doc_date:'2026-06-01'})
   await w(alex,'resource.record',p,{category:'template',name:'Sponsor consent outline',type:'Writing template',version:'2.1',notes:'Sections: purpose, visits, expenses, local contact.'})
   await w(alex,'plan.save',p,{documents:[
-    {id:'D02',name:'Protocol',part:'I',country:'EU',language:'en',code:'D1_protocol',filename:'EX101_D1_protocol_EU_en',supplied:true},
-    {id:'D01',name:'Protocol synopsis',part:'I',country:'EU',language:'en',code:'D1_protocol-synopsis',filename:'EX101_D1_protocol-synopsis_EU_en'},
-    {id:'D03',name:'Investigator’s brochure',part:'I',country:'EU',language:'en',code:'E1_IB',filename:'EX101_E1_IB_EU_en',supplied:true},
-    {id:'D06',name:'IMPD – quality',part:'I',country:'EU',language:'en',code:'G1_IMPD-Q',filename:'EX101_G1_IMPD-Q_EU_en',supplied:true},
-    {id:'D04',name:'Subject information sheet and informed consent form – adults',part:'II',country:'DE',language:'de',code:'L1_SIS-ICF',variant:'adults',filename:'EX101_L1_SIS-ICF_adults_DE_de'},
-    {id:'D05',name:'Recruitment arrangements',part:'II',country:'DE',language:'en',code:'K1_recruitment-arrangements',filename:'EX101_K1_recruitment-arrangements_DE_en'},
-    {id:'D07',name:'Subject information sheet and informed consent form – adults',part:'II',country:'ES',language:'es',code:'L1_SIS-ICF',variant:'adults',filename:'EX101_L1_SIS-ICF_adults_ES_es'}],
+    {id:'D02',name:'Protocol',part:'I',country:'EU',language:'en',code:'D1_protocol',filename:'D1_protocol_EU_en',supplied:true},
+    {id:'D01',name:'Protocol synopsis',part:'I',country:'EU',language:'en',code:'D1_protocol-synopsis',filename:'D1_protocol-synopsis_EU_en'},
+    {id:'D03',name:'Investigator’s brochure',part:'I',country:'EU',language:'en',code:'E1_IB',filename:'E1_IB_EU_en',supplied:true},
+    {id:'D06',name:'IMPD – quality',part:'I',country:'EU',language:'en',code:'G1_IMPD-Q',filename:'G1_IMPD-Q_EU_en',supplied:true},
+    {id:'D04',name:'Subject information sheet and informed consent form – adults',part:'II',country:'DE',language:'de',code:'L1_SIS-ICF',variant:'adults',filename:'L1_SIS-ICF_adults_DE_de'},
+    {id:'D05',name:'Recruitment arrangements',part:'II',country:'DE',language:'en',code:'K1_recruitment-arrangements',filename:'K1_recruitment-arrangements_DE_en'},
+    {id:'D07',name:'Subject information sheet and informed consent form – adults',part:'II',country:'ES',language:'es',code:'L1_SIS-ICF',variant:'adults',filename:'L1_SIS-ICF_adults_ES_es'}],
     steps:[{type:'draft'},{type:'qc'},{type:'checklist'},{type:'style'}],not_applicable:[{document:'D01',step:'ST'},{document:'D01',step:'CL'},
       ...['D02','D03','D06'].flatMap(d=>[{document:d,step:'QC'},{document:d,step:'ST'}]),...['D04','D05','D07'].map(d=>({document:d,step:'CL'}))]},{revision:0})
   // Part I documents supplied by the sponsor: the protocol as a PDF (checked, approved and redacted), the IB held outside, the IMPD awaiting its file.
@@ -65,7 +65,7 @@ export async function seedExamples(run,{db}){
   const n=(await run(alex,{op:'deliverable.read',project:p,input:{deliverable:'D04-QC'}})).version.n
   await w(sofia,'comment.create',p,{deliverable:'D04-QC',version:n,text:'Please keep the cap and the condition about documented expenses.',anchor:{section:'S03',quote:'50 € pro Besuch'}},{},'web')
   const bx=(await w(maria,'project.create',null,{code:'BX-212',name:'CTIS initial application BX-212',sponsor:'Nordic Biotech AB',countries:['SE']})).project.id
-  await w(maria,'plan.save',bx,{documents:[{id:'D02',name:'Subject information sheet and informed consent form – adults',part:'II',country:'SE',language:'sv',code:'L1_SIS-ICF',variant:'adults',filename:'BX212_L1_SIS-ICF_adults_SE_sv'}],steps:[{type:'draft'},{type:'qc'},{type:'style'}]},{revision:0})
+  await w(maria,'plan.save',bx,{documents:[{id:'D02',name:'Subject information sheet and informed consent form – adults',part:'II',country:'SE',language:'sv',code:'L1_SIS-ICF',variant:'adults',filename:'L1_SIS-ICF_adults_SE_sv'}],steps:[{type:'draft'},{type:'qc'},{type:'style'}]},{revision:0})
   await w(maria,'version.save',bx,{deliverable:'D02-DR',base:0,content:doc('Information till forskningspersoner',['S01','Inledning','Vi vill fråga dig om du vill delta i en studie.'])})
   await db.transaction(q=>q("UPDATE ctis.account SET plan='team' WHERE user_id=$1",[maria.id]))
   await w(maria,'share.create',bx,{email:alex.email,scope:'document',document:'D02',role:'commenter'},{},'web')

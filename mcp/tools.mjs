@@ -1,7 +1,7 @@
 // Claude's TrialAgents CTIS tools (docs/MCP.md §3): three read-only tools and one write tool, so a user approves at most four.
 // Reads and writes stay in separate tools so each tool's annotations are exact.
 // Every call runs through the same store as the browser, as the signed-in person, recorded with the assistant as source.
-import {chatgptOperations} from './chatgpt-operations.mjs'
+import {chatgptOperations,fileParams} from './chatgpt-operations.mjs'
 import {z} from 'zod'
 import {content,changes,claim,finding,addressed,redactionCategories} from '../app/server/rules.mjs'
 
@@ -22,8 +22,9 @@ export const instructions='TrialAgents CTIS keeps CTIS submission projects: a pl
   +'Draft first, then ask: never open with questions. Always save a rough plan first, assuming what you do not know (the planning guide gives the defaults), so the workspace shows it; then ask the open questions in the chat, each with the answer you assumed, and save again with the answers. A plan always goes into the workspace with save_plan, never as a table, list or spreadsheet in the chat. If the catalog cannot be read, plan from your knowledge of CTIS, save it anyway and say so. '
   +'To run: get_ctis_step (without a deliverable it returns the next one), do the work, save with save_ctis action save_version, and follow the returned next until it says to stop. '
   +'Take everything a step needs from get_ctis_step, never from earlier messages, so a run can continue in any conversation. '
-  +'For a new submission, create the project at once without asking: take the study code and name from the user or the protocol, or use a provisional code (for example DRAFT-1) the user can change later. Every save_ctis also shows the workspace, opened on the plan or on the deliverable just saved, so the user sees new documents, plan changes and what needs action without asking; do not call open_ctis again after a save. '
+  +'For a new submission, create the project at once without asking: take the study code and name from the user or the protocol, or use a provisional code TRIAL-1 and name "Trial 1", and change them with save_ctis action update_project as soon as the protocol gives the study code and title. Every save_ctis also shows the workspace, opened on the plan or on the deliverable just saved, so the user sees new documents, plan changes and what needs action without asking; do not call open_ctis again after a save. '
   +'Whenever the user shares a document (the protocol, IB, a sponsor template), you must record it at once with save_ctis action record_resource, before planning or drafting from it: always its name, type and version; with file_base64 if you can read the file\'s bytes, or text if it is short enough to send; otherwise ask the user to upload the file on the Sources page so every step can search and quote it. Projects and plans do not need a source. '
+  +'TrialAgents CTIS does not read scanned PDFs. When a result, a source or get_ctis_step says text: no_text or partial, tell the user its note plainly and ask for a text-based PDF or the Word (.docx) file, or for the synopsis or the sections needed pasted into the chat; record pasted text with save_ctis action record_resource (text). Never take facts from a file you could not read, and never guess them. '
   +'Supplied documents (most of Part I, and certificates or CVs in Part II) are not drafted: record the sponsor\'s file with save_ctis action supply_document, then run their Checklist. A file the user shares that is one of the plan\'s supplied documents (the protocol, the IB, …) is that document: record it as a source and also supply it (resource). A sponsor-redacted file (for example …_redacted.pdf) is the document\'s redacted version: supply it as redacted_resource, so no redaction is needed; if it is the only file, add held_outside: true for the full version. '
   +'Where a document\'s content template is a required national template, its deviation statement is made after the final document is approved, when the user asks or clicks Create in the workspace: get_ctis_step with deviation, then save_ctis action save_deviation. '
   +'Redacted documents for publication are made only from an approved final version, and only when the user asks or clicks Redact: get_ctis_step with redaction, then save_ctis action save_redaction. '
@@ -134,13 +135,19 @@ export function toolListFor(assistant){
   for(const [name,op] of chatgptOperations){
     const base=toolList.find(t=>t.name===op.handler)
     const fields=['workspace_context',...op.required,...op.optional]
-    const properties=Object.fromEntries(fields.map(key=>[key,base.inputSchema.properties[key]]))
+    // A file parameter takes no type: ChatGPT turns the attachment the model names into {download_url, file_id, …}.
+    const properties=Object.fromEntries(fields.map(key=>[key,fileParams.has(key)?{description:fileParams.get(key)}:base.inputSchema.properties[key]]))
     exposed.push({...base,name,title:name.replaceAll('_',' '),description:op.description,
       inputSchema:{type:'object',properties,required:['workspace_context',...op.required],additionalProperties:false},
+      _meta:{...base._meta,...(op.files.length?{'openai/fileParams':op.files}:{})},
       annotations:{...base.annotations,destructiveHint:op.destructive}})
   }
   return exposed.map(t=>{
     const meta={...t._meta}
+    // ChatGPT shows the workspace for open_ctis only. A save there would re-render it on every call of an answer (create
+    // project, record the protocol, save the plan, …), so the workspace flickered several times per answer; instead the
+    // assistant calls open_ctis once, after the answer's last save (chatgptInstructions in mcp/http.mjs).
+    if(meta.ui?.resourceUri&&t.name!=='open_ctis'){const {resourceUri,...ui}=meta.ui;if(Object.keys(ui).length)meta.ui=ui;else delete meta.ui}
     if(meta.ui?.resourceUri)Object.assign(meta,{ui:{...meta.ui,resourceUri:chatgptWidgetUri},'openai/outputTemplate':chatgptWidgetUri})
     if(meta.ui?.visibility?.includes('app'))Object.assign(meta,{'openai/widgetAccessible':true,'openai/visibility':'private'})
     return {...t,_meta:meta,...(t.name===workspaceRequestTool?{annotations:{...t.annotations,destructiveHint:true,openWorldHint:true}}:{})}
@@ -173,6 +180,19 @@ function suggestionText(documents){
     d.suggested_redacted&&d.suggested_redacted.resource!==d.suggested_source?.resource?d.id+' ('+d.name+') redacted version ← source '+d.suggested_redacted.resource+' "'+(d.suggested_redacted.file||d.suggested_redacted.name)+'"':null].filter(Boolean))
   if(!lines.length)return ''
   return 'Already recorded sources look like supplied documents of the plan: '+lines.join('; ')+'. Unless the user says otherwise, record each with save_ctis action supply_document: the full file as resource; a redacted file as redacted_resource (and, if it is the only file, with held_outside: true for the full version). Tell the user what you matched. '
+}
+
+// A project created before its study code was known (TRIAL-1, "Trial 1"; earlier DRAFT-1): rename it from the protocol.
+export const isProvisionalCode=code=>/^(trial|draft)-?\d+$/i.test(String(code??''))
+function provisionalText(project){
+  if(!project||!isProvisionalCode(project.code))return ''
+  return 'The project still has the provisional code '+project.code+'. If this source gives the study code and title (the protocol does), change them now with save_ctis action update_project (project '+project.id+', revision '+project.revision+', code, name). Document filenames do not contain the study code, so nothing else changes. '
+}
+// A file named as a redacted version, supplied as the full document: most likely the sponsor's redacted version.
+function redactedNameText(r){
+  const name=r?.supplied?.name
+  if(!name||r.redacted||!/redact/i.test(name))return ''
+  return 'The supplied file "'+name+'" is named as a redacted version but was recorded as the full document, so the plan still shows a redaction to make. If it is the sponsor\'s redacted version, supply it again as redacted_resource (with held_outside: true if the full version stays with the sponsor); ask the user if unsure. '
 }
 
 function nextText(result){
@@ -242,7 +262,7 @@ const handlers={
           ...(a.file_base64?{file:{name:a.file_name,content_base64:a.file_base64}}:{})}})
         const plan=a.project&&r.stored?await run({op:'project.read',project:a.project,input:{}}).catch(()=>null):null
         return {...r,open:a.project?{view:'plan',project:a.project}:{view:'projects'},url:link(a.project),
-          next_hint:(plan?suggestionText(plan.documents):'')+(r.stored?'Stored: the steps can search and quote it with read_ctis (what: sources).':'Recorded by name and version only. Ask the user to upload the file on the Sources page of the workspace (or the app) so the steps can search and quote it.')}
+          next_hint:(r.note?'Tell the user now, in plain words: '+r.note+' ':'')+(plan?suggestionText(plan.documents)+provisionalText(plan.project):'')+(r.stored?(r.note?'':'Stored: the steps can search and quote it with read_ctis (what: sources).'):'Recorded by name and version only. Ask the user to upload the file on the Sources page of the workspace (or the app) so the steps can search and quote it.')}
       }
       case 'save_version':{
         needs(a,['project','deliverable','base'])
@@ -256,7 +276,7 @@ const handlers={
         if(a.redacted_file_base64&&!a.redacted_file_name)throw Object.assign(new Error('save_ctis supply_document with redacted_file_base64 needs redacted_file_name'),{status:400})
         const redacted_file=a.redacted_file_base64?{name:a.redacted_file_name,content_base64:a.redacted_file_base64}:undefined
         const r=await run({...base,op:'document.supply',project:a.project,input:{document:a.document,...(file?{file}:{}),...(redacted_file?{redacted_file}:{}),...pick(a,['resource','held_outside','sponsor_version','note','redacted_resource'])}})
-        return {...r,open:{view:'plan',project:a.project,deliverable:r.deliverable},url:link(a.project,{deliverable:r.deliverable}),next_hint:nextText(r)}
+        return {...r,open:{view:'plan',project:a.project,deliverable:r.deliverable},url:link(a.project,{deliverable:r.deliverable}),next_hint:(r.note?'Tell the user now, in plain words: '+r.note+' ':'')+redactedNameText(r)+(nextText(r)??'')}
       }
       case 'save_redaction':{
         needs(a,['project','document','terms'])
@@ -274,15 +294,51 @@ const handlers={
   }
 }
 
+// A file the user attached in ChatGPT (openai/fileParams): fetched from ChatGPT's file store only, never from an
+// address taken from document text, and only over https. Up to 25 MB, as in the browser app.
+export const attachmentHosts=[/(^|\.)oaiusercontent\.com$/,/(^|\.)openai\.com$/,/(^|\.)oaistatic\.com$/]
+// Where ChatGPT's file store may redirect a download to (its storage). Never accepted as the link itself.
+const storageHosts=[/\.blob\.core\.windows\.net$/]
+const MAX_ATTACHMENT=25*1024*1024
+const attachmentError=text=>Object.assign(new Error(text+' Ask the user to upload the file on the Sources page of the workspace instead.'),{status:400})
+export async function fetchAttachment(ref,fetcher=fetch){
+  const url=typeof ref==='object'&&ref?ref.download_url:null
+  if(typeof url!=='string')throw attachmentError('The attachment could not be read: pass the file the user attached, not its name or text.')
+  let u
+  for(let hop=0,next=url;hop<4;hop++){
+    try{u=new URL(next)}catch{throw attachmentError('The attachment link is not valid.')}
+    if(u.protocol!=='https:'||![...attachmentHosts,...(hop?storageHosts:[])].some(h=>h.test(u.hostname)))throw attachmentError('The attachment is not on ChatGPT\'s file store ('+u.hostname+').')
+    const res=await fetcher(u.href,{redirect:'manual'})
+    if(res.status>=300&&res.status<400&&res.headers.get('location')){next=new URL(res.headers.get('location'),u).href;continue}
+    if(!res.ok)throw attachmentError('The attachment could not be downloaded ('+res.status+').')
+    if(Number(res.headers.get('content-length'))>MAX_ATTACHMENT)throw Object.assign(new Error('Files can be up to 25 MB.'),{status:413})
+    const buffer=Buffer.from(await res.arrayBuffer())
+    if(buffer.length>MAX_ATTACHMENT)throw Object.assign(new Error('Files can be up to 25 MB.'),{status:413})
+    const disposition=/filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(res.headers.get('content-disposition')??'')?.[1]
+    const ext={'application/pdf':'.pdf','application/vnd.openxmlformats-officedocument.wordprocessingml.document':'.docx','text/plain':'.txt'}[ref.mime_type??res.headers.get('content-type')?.split(';')[0]]??''
+    let fromHeader=null;try{fromHeader=disposition&&decodeURIComponent(disposition)}catch{fromHeader=disposition}
+    const name=ref.file_name||fromHeader||'attachment'+ext
+    return {name,content_base64:buffer.toString('base64')}
+  }
+  throw attachmentError('The attachment link redirects too often.')
+}
+
 // context: this conversation's workspace_context (mcp/http.mjs). Without it (direct calls in tests) nothing is gated.
-export async function invoke(name,args,run,context,assistant){
+// fetcher: how attachments are downloaded (tests pass their own).
+export async function invoke(name,args,run,context,assistant,fetcher=fetch){
+  let attachments={}
   if(assistant==='ChatGPT'&&name!=='open_ctis'){
     const op=chatgptOperations.get(name)
     if(!op)return {isError:true,content:[{type:'text',text:'Unknown CTIS operation.'}]}
     const fields=['workspace_context',...op.required,...op.optional]
     if(!args||op.required.some(key=>args[key]===undefined)||Object.keys(args).some(key=>!fields.includes(key)))
       return {isError:true,content:[{type:'text',text:'Use the required fields and supported arguments for '+name+'.'}]}
-    args={...args,...op.selector}
+    // Attachments are downloaded once the call is known to run (below); the shared contract takes their bytes.
+    const {file,redacted_file,...rest}=args
+    attachments=Object.fromEntries(Object.entries({file,redacted_file}).filter(([,v])=>v!==undefined&&v!==null))
+    if(attachments.file&&rest.file_base64||attachments.redacted_file&&rest.redacted_file_base64)
+      return {isError:true,content:[{type:'text',text:'Send a file either as an attachment or as file_base64, not both.'}]}
+    args={...rest,...op.selector}
     name=op.handler
   }
   const schema=schemas[name]
@@ -295,6 +351,8 @@ export async function invoke(name,args,run,context,assistant){
     return {isError:true,content:[{type:'text',text:'Send up to 8 MB of files per call. Upload larger files in the browser app.'}]}
   if(context&&needsContext.has(name)&&workspace_context!==context)return {isError:true,content:[{type:'text',text:contextMissing}],structuredContent:{status:409}}
   try{
+    if(attachments.file){const f=await fetchAttachment(attachments.file,fetcher);a.file_base64=f.content_base64;a.file_name=a.file_name||f.name}
+    if(attachments.redacted_file){const f=await fetchAttachment(attachments.redacted_file,fetcher);a.redacted_file_base64=f.content_base64;a.redacted_file_name=a.redacted_file_name||f.name}
     const result=await handlers[name](a,run)
     if(context&&showsWorkspace.has(name))result.workspace_context=context
     return {content:[{type:'text',text:JSON.stringify(result)}],structuredContent:{result}}

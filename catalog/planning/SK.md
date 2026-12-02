@@ -8,7 +8,7 @@ effective: '2026-11-27'
 use_when: Part II documents for Slovakia.
 reference: https://trialagents.com/ctis/slovakia/en
 checked: '2026-11-27'
-naming: Use the CTCG title for each document (see each row’s CTIS title); filename <study code>_<code>[_<variant>]_SK_<language>.
+naming: Use the CTCG title for each document (see each row’s CTIS title); filename <code>[_<variant>]_SK_<language>.
 documents:
 - code: K1_recruitment-arrangements
   name: Recruitment and informed consent procedure

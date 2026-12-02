@@ -231,3 +231,8 @@ CREATE TABLE IF NOT EXISTS ctis.deviation (
  PRIMARY KEY(project_id,document_id,n),
  FOREIGN KEY(project_id,document_id) REFERENCES ctis.document ON DELETE CASCADE
 );
+
+-- Pages of a stored PDF without machine-readable text (a scan), of its total pages: said to the user, who gives a
+-- text-based PDF, the Word file, or pastes the text instead (sources.mjs readableNote).
+ALTER TABLE ctis.resource ADD COLUMN IF NOT EXISTS scanned_pages integer NOT NULL DEFAULT 0;
+ALTER TABLE ctis.resource ADD COLUMN IF NOT EXISTS total_pages integer;

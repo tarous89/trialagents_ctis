@@ -161,7 +161,7 @@ test('Claude runs a submission over MCP: plan, loop, block, resume in a new conv
     const bad=await fails('save_ctis',{action:'save_version',request_id:randomUUID(),project,deliverable:'D05-ST',base:0,content:doc,fill:{wrong:'x'}})
     assert.match(bad,/Unknown Word fields: wrong/)
     const r=await save({action:'save_version',project,deliverable:'D05-ST',base:0,content:doc,fill:{kv101:'EX-101',kv102:'2026-500123-45-00',date:'1 Dec 2026',kv107:'false',kv108:'false',kv109:'false',kv110:'false'}})
-    assert.equal(r.file,'EX101_K1_recruitment-arrangements_DE_en_v1.docx')
+    assert.equal(r.file,'K1_recruitment-arrangements_DE_en_v1.docx')
     assert.ok(r.findings.every(f=>f.category==='missing'),'required answers not given are reported')
     assert.match(r.url,/deliverable=D05-ST/)
   })

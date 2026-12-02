@@ -1,12 +1,12 @@
 import {createHash,randomUUID} from 'node:crypto'
 import {z} from 'zod'
-import {check,parse,inputs,splitDeliverable,stepTypes,stepNames,uuid} from './rules.mjs'
+import {check,parse,inputs,splitDeliverable,stepTypes,stepNames,uuid,planFilename} from './rules.mjs'
 import {redactDocx,redactPdf,redactContent} from './redact.mjs'
 import {projectAccess,requireOwner,requireEdit,requireComment,teamActive} from './access.mjs'
 import {loadBoard,visibleBoard,effectiveResources} from './board.mjs'
 import {cell,documentStatuses,finalStatus,nextStep,canApprove,orderedDocuments,issueCount,referenceOf,inReferencePackage,applicableSteps,redactionStatus,deviationStatus,awaitingFile,needsRedaction,sourceMatches,isRedactedName,ACTION_REQUIRED,APPROVED} from './status.mjs'
 import {applyChanges} from './content.mjs'
-import {attachUpload,searchPassages,snippet,storeFile,readFile as readStoredFile,extractChunks,kindOf,MAX_FILE_BYTES} from './sources.mjs'
+import {attachUpload,searchPassages,snippet,storeFile,readFile as readStoredFile,extractText,textState,readableNote,sourceStates,kindOf,MAX_FILE_BYTES} from './sources.mjs'
 import {currentCatalog,catalogFile,submissionNote} from './catalog.mjs'
 import {fillTemplate} from './word.mjs'
 import {stepContext} from './step-context.mjs'
@@ -262,6 +262,7 @@ const ops={
   'plan.save':{project:true,write:true,async run(c){
     requireOwner(c.access);expectRevision(c)
     const {documents,steps,not_applicable,planning}=c.input,pid=c.access.project.id,q=c.q
+    for(const d of documents)d.filename=planFilename(d,c.access.project.code)
     // Steps: standard types keep their code (DR, CL, QC, ST, TR, IG); custom steps are CS1, CS2, ...
     const existing=await q('SELECT id,type,removed_at FROM ctis.step WHERE project_id=$1',[pid])
     const taken=new Set(),resolved=[],reserved=new Set([...existing.map(e=>e.id),...steps.map(s=>s.id).filter(Boolean)])
@@ -512,29 +513,31 @@ const ops={
     async function fromResource(id){
       const ok=await one(q,`SELECT 1 FROM ctis.project_resource WHERE project_id=$1 AND resource_id=$2 UNION SELECT 1 FROM ctis.document_resource_override WHERE project_id=$1 AND resource_id=$2 AND op='add'`,[pid,id])
       check(ok,'That source is not used in this project',404)
-      const r=await one(q,'SELECT r.name,r.file_id,f.name AS file_name,f.mime FROM ctis.resource r LEFT JOIN ctis.file f ON f.id=r.file_id WHERE r.id=$1',[id])
+      const r=await one(q,'SELECT r.name,r.file_id,r.scanned_pages,r.total_pages,f.name AS file_name,f.mime FROM ctis.resource r LEFT JOIN ctis.file f ON f.id=r.file_id WHERE r.id=$1',[id])
       check(r.file_id,'That source has no stored file. Ask the user to upload it in the workspace.',409)
-      return {fileId:r.file_id,name:r.file_name,kind:kindOf(r.file_name,r.mime)}
+      return {fileId:r.file_id,name:r.file_name,kind:kindOf(r.file_name,r.mime),scanned:r.scanned_pages,pages:r.total_pages}
     }
     async function fromUpload(file){
       const buffer=Buffer.from(file.content_base64,'base64'),kind=kindOf(file.name,file.mime)
       check(kind,'Upload a PDF, Word (.docx) or text file')
       check(buffer.length<=MAX_FILE_BYTES,'Files can be up to 25 MB',413)
-      let chunks=[];try{chunks=await extractChunks(buffer,kind)}catch{check(false,'The file could not be read. Check that it is not password protected or damaged.')}
-      return {fileId:await storeFile(q,{ownerId:owner,name:file.name,mime:mimeOfKind[kind],buffer}),name:file.name,kind,chunks}
+      let text;try{text=await extractText(buffer,kind)}catch{check(false,'The file could not be read. Check that it is not password protected or damaged.')}
+      return {fileId:await storeFile(q,{ownerId:owner,name:file.name,mime:mimeOfKind[kind],buffer}),name:file.name,kind,chunks:text.chunks,scanned:text.scanned,pages:text.pages}
     }
-    let n=board.current.get(key)?.n||0,supplied=board.current.get(key)?.supplied??null,chunks=[],name='',kind=null
+    let n=board.current.get(key)?.n||0,supplied=board.current.get(key)?.supplied??null,chunks=[],name='',kind=null,scan={scanned:0,pages:null}
     if(givesFull){
       let fileId=null,resource=null
-      if(i.file){const u=await fromUpload(i.file);fileId=u.fileId;name=u.name;kind=u.kind;chunks=u.chunks}
-      else if(i.resource){const r=await fromResource(i.resource);fileId=r.fileId;name=r.name;kind=r.kind;resource=i.resource
+      if(i.file){const u=await fromUpload(i.file);fileId=u.fileId;name=u.name;kind=u.kind;chunks=u.chunks;scan=u}
+      else if(i.resource){const r=await fromResource(i.resource);fileId=r.fileId;name=r.name;kind=r.kind;resource=i.resource;scan=r
         chunks=await q('SELECT locator,text FROM ctis.resource_text WHERE resource_id=$1 ORDER BY chunk',[i.resource])}
       const when=new Date().toISOString().slice(0,10)
       const content=i.held_outside
         ?{title:d.name,sections:[{id:'S01',heading:'Held outside TrialAgents CTIS',blocks:[{type:'note',tone:'info',
           text:'The final file is held by the sponsor outside TrialAgents CTIS'+(i.sponsor_version?' (version '+i.sponsor_version+')':'')+'. Confirmed as ready by '+person(c.user)+' ('+c.source+') on '+when+'.'}]}]}
         :suppliedContent(d.name,chunks)
-      if(!content.sections.length)content.sections.push({id:'S01',heading:'',blocks:[{type:'note',tone:'warning',text:'No text was found in '+name+' (it may be a scan). The file is stored, but its text cannot be checked or redacted.'}]})
+      const readable=readableNote(name,textState(chunks.length,scan.scanned,scan.pages))
+      if(!content.sections.length)content.sections.push({id:'S01',heading:'',blocks:[{type:'note',tone:'warning',text:readable}]})
+      else if(readable)content.sections[0].blocks=[{type:'note',tone:'warning',text:readable},...content.sections[0].blocks].slice(0,400)
       supplied={name:i.held_outside?'':name,kind:kind??null,held_outside:i.held_outside,sponsor_version:i.sponsor_version,...(resource?{resource}:{})}
       n=n+1
       await q(`INSERT INTO ctis.version(project_id,document_id,step_id,n,content,claims,file_id,basis,resources,catalog,note,actor,actor_name,source,supplied)
@@ -558,7 +561,7 @@ const ops={
     await touch(c)
     const after=await loadBoard(q,c.access.project)
     return {deliverable:d.id+'-'+first.id,n,supplied,...(redacted?{redacted}:{}),passages:chunks.length,
-      note:givesFull&&kind==='pdf'&&!chunks.length&&!i.held_outside?'No text was found: the PDF may be a scan. It is stored, but cannot be checked or redacted; ask for the Word version.':null,
+      ...(givesFull&&!i.held_outside&&kind==='pdf'?(st=>({text:st.text,note:readableNote(name,st)}))(textState(chunks.length,scan.scanned,scan.pages)):{note:null}),
       next:c.access.owner||c.access.projectRole==='editor'?nextStep(after):null}
   }},
 
@@ -766,7 +769,7 @@ const ops={
     if(older){const to=(await one(c.q,'SELECT email FROM ctis.account WHERE user_id=$1',[ownerId]))?.email
       await enqueue(c.q,{owner:ownerId,project:c.access?.project.id,recipient:to,category:'source',dedupe:'source:'+id,subject:'New version of '+i.name,
         message:i.name+(i.version?' v'+i.version:'')+' was recorded'+(older.version?' (earlier: v'+older.version+')':'')+'. Documents made with the earlier version may need a rerun.',link:mailLink(c.access?.project.id)})}
-    return {resource:id,attached,...(stored?{stored:true,passages:stored.chunks}:{stored:false})}
+    return {resource:id,attached,...(stored?{stored:true,passages:stored.chunks,text:stored.text,note:stored.note}:{stored:false})}
   }},
   // Uploads come through the app (browser or the workspace inside an assistant), never as tool arguments.
   'resource.upload':{write:true,people:true,async run(c){
@@ -781,7 +784,7 @@ const ops={
     try{out=await attachUpload(c.q,{resourceId:r.id,ownerId:r.owner_id,name:i.name,mime:i.mime,buffer})}
     catch(e){check(false,e.message,e.status??400)}
     await audit(c,'resource.uploaded',r.name,{id:r.id,file:i.name,size:buffer.length,passages:out.chunks},c.access?.project??{owner_id:r.owner_id,id:null})
-    return {resource:r.id,passages:out.chunks,note:out.scanned?'No text was found: the PDF may be a scan. It is stored, but cannot be searched or quoted.':null}
+    return {resource:r.id,passages:out.chunks,text:out.text,note:out.note}
   }},
   'source.search':{project:true,async run(c){
     check(c.access.canSeeResources,'Sources are visible to the owner and to people the whole project is shared with',403)
@@ -792,8 +795,10 @@ const ops={
     check(!i.resource||ids.length,'That source is not used in this project',404)
     const names=new Map((await c.q('SELECT id,name,version,file_mode FROM ctis.resource WHERE id=ANY($1::uuid[])',[allowed])).map(r=>[r.id,r]))
     const rows=await searchPassages(c.q,ids,i.query,i.limit)
+    // Stored sources whose text cannot (all) be read: scans. The note says what to ask the user for.
+    const states=await sourceStates(c.q,ids),unreadable=[...states].filter(([,st])=>st.note).map(([id,st])=>({name:names.get(id).name,text:st.text,note:st.note}))
     return {query:i.query,passages:rows.map(r=>({resource:r.resource_id,name:names.get(r.resource_id).name,version:names.get(r.resource_id).version,passage:r.chunk,locator:r.locator,text:snippet(r.text,i.query)})),
-      not_stored:[...names.values()].filter(r=>ids.includes(r.id)&&r.file_mode!=='stored').map(r=>r.name)}
+      not_stored:[...names.values()].filter(r=>ids.includes(r.id)&&r.file_mode!=='stored').map(r=>r.name),...(unreadable.length?{not_machine_readable:unreadable}:{})}
   }},
   'source.read':{project:true,async run(c){
     check(c.access.canSeeResources,'Sources are visible to the owner and to people the whole project is shared with',403)
@@ -803,7 +808,8 @@ const ops={
     const r=await one(c.q,'SELECT name,version FROM ctis.resource WHERE id=$1',[i.resource])
     const rows=await c.q('SELECT chunk,locator,text FROM ctis.resource_text WHERE resource_id=$1 AND chunk>=$2 ORDER BY chunk LIMIT $3',[i.resource,i.from,i.count])
     const total=(await one(c.q,'SELECT count(*)::int AS n FROM ctis.resource_text WHERE resource_id=$1',[i.resource])).n
-    return {resource:i.resource,name:r.name,version:r.version,passages:rows.map(x=>({passage:x.chunk,locator:x.locator,text:x.text})),total}
+    const st=(await sourceStates(c.q,[i.resource])).get(i.resource)
+    return {resource:i.resource,name:r.name,version:r.version,passages:rows.map(x=>({passage:x.chunk,locator:x.locator,text:x.text})),total,...(st?{text:st.text,...(st.note?{note:st.note}:{})}:{})}
   }},
   'version.file':{project:true,async run(c){
     const i=c.input,board=await loadBoard(c.q,c.access.project),{doc,step,key}=deliverableOf(c,board,i.deliverable)
@@ -896,7 +902,8 @@ const ops={
           WHERE pr.resource_id=r.id AND p.archived_at IS NULL),'[]') AS projects,
         (SELECT count(DISTINCT (v.project_id,v.document_id,v.step_id))::int FROM ctis.version v,jsonb_array_elements(v.resources) e WHERE e->>'id'=r.id::text) AS used_in
       FROM ctis.resource r LEFT JOIN ctis.file f ON f.id=r.file_id WHERE r.owner_id=$1 AND r.category=$2 ORDER BY r.name`,[c.user.id,c.input.category])
-    return {resources:rows}
+    const states=await sourceStates(c.q,rows.filter(r=>r.file_mode==='stored').map(r=>r.id))
+    return {resources:rows.map(r=>states.get(r.id)?.note?{...r,text:states.get(r.id)}:r)}
   }},
   'resource.update':{write:true,async run(c){
     const {id,...fields}=c.input

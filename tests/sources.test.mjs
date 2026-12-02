@@ -76,7 +76,7 @@ test('a Style step fills the default layout and reports required fields left emp
   await run(owner,w('version.save',{deliverable:'D04-DR',base:0,content}),'Claude')
   await assert.rejects(run(owner,w('version.save',{deliverable:'D04-ST',base:0,content,fill:{nonsense:'x'}}),'Claude'),/Unknown Word fields: nonsense/)
   const st=await run(owner,w('version.save',{deliverable:'D04-ST',base:0,content,fill:{subtitle:'Erwachsene',page_label:'Seite ',page_of:' von '}}),'Claude')
-  assert.equal(st.file,'EX101_L1_SIS-ICF_adults_DE_de_v1.docx')
+  assert.equal(st.file,'L1_SIS-ICF_adults_DE_de_v1.docx')
   assert.deepEqual(st.findings.map(f=>f.category+':'+f.text.split(':')[0]),['missing:Fill the Word field footer'])
   const f=await run(owner,r('version.file',{deliverable:'D04-ST'}))
   const zip=await JSZip.loadAsync(Buffer.from(f.content_base64,'base64'))
@@ -86,7 +86,7 @@ test('a Style step fills the default layout and reports required fields left emp
   assert.deepEqual(v.catalog.map(x=>x.id),['L1_SIS-ICF','default'],'the styling used and the base it took its Word file from')
   // The footer arrives in a revision: the Word finding is closed and the file is rebuilt.
   const fixed=await run(owner,w('version.save',{deliverable:'D04-ST',base:1,content,fill:{subtitle:'Erwachsene',footer:'Patienteninformation - v1.0'}}),'Claude')
-  assert.equal(fixed.status.status,'done');assert.equal(fixed.file,'EX101_L1_SIS-ICF_adults_DE_de_v2.docx')
+  assert.equal(fixed.status.status,'done');assert.equal(fixed.file,'L1_SIS-ICF_adults_DE_de_v2.docx')
 })
 
 test('a Style step fills the authority form, choosing which sections it keeps',async()=>{

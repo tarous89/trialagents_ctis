@@ -8,7 +8,7 @@ effective: '2026-11-27'
 use_when: Part II documents for Czechia.
 reference: https://trialagents.com/ctis/czechia/en
 checked: '2026-11-27'
-naming: Use the CTCG title for each document (see each row’s CTIS title); filename <study code>_<code>[_<variant>]_CZ_<language>.
+naming: Use the CTCG title for each document (see each row’s CTIS title); filename <code>[_<variant>]_CZ_<language>.
 documents:
 - code: B1_cover-letter
   name: Machine-readable list of the documentation under review, with version and date of each document
