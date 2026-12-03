@@ -20,7 +20,7 @@ const read=f=>readFile(new URL('dist/'+f,root),'utf8')
 test('the Claude view is self-contained and uses Claude wording',async()=>{
   execFileSync(process.execPath,[fileURLToPath(new URL('scripts/build.mjs',root))],{stdio:'ignore'})
   const html=await read('ctis-claude.html')
-  for(const phrase of ['ctis_workspace_request','Open TrialAgents app'])assert.ok(html.includes(phrase),phrase)
+  for(const phrase of ['ctis_workspace_request','Open TrialAgents app','Send for revision'])assert.ok(html.includes(phrase),phrase)
   assert.ok(!/<script[^>]+src=/.test(html),'no external scripts');assert.ok(!html.includes('/ctis-assets/'))
 })
 
@@ -47,6 +47,9 @@ test(assistant+' shows the workspace, runs app-only requests and sends workflow 
   assert.ok((await tool('ctis_workspace_request',{request:{op:'project.create',input:{code:'X',name:'X'},requestId:randomUUID()}})).isError,'projects are created in the chat')
   const open=await tool('open_ctis',{project:ids.ex101})
   assert.equal(open.structuredContent.result.view,'plan')
+  // The view's first data travels with the result, hidden from the model.
+  assert.deepEqual(open._meta['trialagents/prefetch'].map(p=>p.op),['account.read','project.read'])
+  assert.ok(!open.content[0].text.includes('prefetch')&&!('prefetch' in open.structuredContent.result))
 
   const host=await build({stdin:{resolveDir:fileURLToPath(root),contents:`
     import {AppBridge,PostMessageTransport} from '@modelcontextprotocol/ext-apps/app-bridge';
@@ -54,7 +57,7 @@ test(assistant+' shows the workspace, runs app-only requests and sends workflow 
     bridge.onrequestdisplaymode=p=>window.display(p.mode).then(()=>({mode:p.mode}));
     bridge.oncalltool=p=>window.dispatch(p);bridge.onopenlink=p=>window.opened(p.url).then(()=>({}));
     bridge.onmessage=p=>window.sent(p).then(()=>({}));
-    bridge.oninitialized=()=>bridge.sendToolResult(${JSON.stringify({content:open.content,structuredContent:open.structuredContent})});
+    bridge.oninitialized=()=>bridge.sendToolResult(${JSON.stringify({content:open.content,structuredContent:open.structuredContent,_meta:open._meta})});
     bridge.connect(new PostMessageTransport(iframe.contentWindow,iframe.contentWindow)).then(()=>iframe.src='/widget');`},bundle:true,write:false,format:'iife'})
   const browser=await chromium.launch();t.after(()=>browser.close())
   const page=await browser.newPage({viewport:{width:1200,height:860}}),links=[],messages=[],calls=[],errors=[],appOrigin=[]
@@ -89,18 +92,64 @@ test(assistant+' shows the workspace, runs app-only requests and sends workflow 
   await frame.locator('[data-open-app]').click()
   await page.waitForFunction(()=>true);await new Promise(r=>setTimeout(r,200))
   assert.equal(links.at(-1),'https://ctis.trialagents.com/?project='+ids.ex101)
-  // Continue sends the loop request to the chat.
-  await frame.locator('[data-continue-plan]').click();await new Promise(r=>setTimeout(r,200))
-  assert.match(messages.at(-1),/Continue the TrialAgents CTIS plan for EX-101/)
-  // Revise is enabled here and sends the request to the chat.
+  // The first screen came from the tool result: no request through the assistant for it.
+  assert.ok(!calls.includes('project.read')&&!calls.includes('account.read'),JSON.stringify(calls))
+  // No Continue button: the assistant is asked in the chat. A waiting step opens nothing and says what starts it.
+  assert.equal(await frame.locator('[data-continue-plan]').count(),0)
+  const waiting=frame.locator('.waitcell').first()
+  assert.equal(await waiting.locator('button').count(),0)
+  const tips=await frame.locator('.waitcell').evaluateAll(els=>els.map(e=>e.dataset.tip))
+  assert.ok(tips.some(t=>t==='Ask '+assistant+' to generate this document.'||t.startsWith('Ask '+assistant+' to run ')),tips.join(' | '))
+  await waiting.hover();assert.equal(await waiting.evaluate(e=>getComputedStyle(e,'::after').display),'block')
+  // Review: reply in place, comment on selected words, edit your own comment, resolve; each without reloading.
   await frame.locator('[data-cell="D04-QC"]').click();await frame.locator('.threadcard').first().waitFor()
+  const before=calls.length
+  const replyBox=frame.locator('[data-reply-form] textarea').first()
+  await replyBox.fill('The manual caps it at €50; use that.');await replyBox.press('Enter')
+  await frame.locator('.reply:has-text("caps it at €50")').waitFor()
+  await frame.locator('.threadcard.pending').waitFor({state:'detached'})
+  await frame.locator('.para .prose').first().evaluate(el=>{
+    document.activeElement?.blur() // as a press in the document would
+    const node=document.createTreeWalker(el,NodeFilter.SHOW_TEXT).nextNode(),r=document.createRange(),i=node.data.indexOf(' ')+1
+    r.setStart(node,i);r.setEnd(node,node.data.indexOf(' ',i));getSelection().removeAllRanges();getSelection().addRange(r)
+    el.dispatchEvent(new MouseEvent('mouseup',{bubbles:true}));el.dispatchEvent(new MouseEvent('click',{bubbles:true}))
+  })
+  const word=await frame.locator('.para .prose').first().evaluate(()=>getSelection().toString())
+  assert.ok(word.length>1,'the selection survives the click on its section')
+  await frame.locator('#selection-toolbar').click()
+  assert.equal(await frame.locator('#threadform .selectedquote').innerText(),word)
+  await frame.locator('#thread-text').fill('Use the participant’s wording here.');await frame.locator('#threadform button.primary').click()
+  await frame.locator('.threadcard.usercomment:has-text("participant’s wording")').waitFor()
+  await frame.locator('.threadcard.pending').waitFor({state:'detached'})
+  const after=await store(user,{op:'deliverable.read',project:ids.ex101,input:{deliverable:'D04-QC'}})
+  const mine=after.threads.find(t=>t.text==='Use the participant’s wording here.')
+  assert.equal(mine.anchor.quote,word);assert.ok(mine.anchor.section,'saved with its section')
+  assert.ok(after.threads.some(t=>t.replies.some(r=>r.text==='The manual caps it at €50; use that.')))
+  await frame.locator('.threadcard.usercomment [data-edit="comment"]').click()
+  await frame.locator('[data-edit-form] textarea').fill('Use the participant’s own wording here.');await frame.locator('[data-edit-form] button.primary').click()
+  await frame.locator('.threadcard.usercomment:has-text("own wording") .edited').waitFor()
+  await frame.locator('.threadcard.pending').waitFor({state:'detached'})
+  const ownCard=frame.locator('.threadcard.usercomment:has-text("own wording")')
+  await ownCard.locator('[data-resolve]').click();await ownCard.waitFor({state:'detached'})
+  await new Promise(r=>setTimeout(r,300))
+  assert.equal((await store(user,{op:'deliverable.read',project:ids.ex101,input:{deliverable:'D04-QC'}})).threads.find(t=>t.number===mine.number).status,'resolved')
+  // Each change is one request (and the plan refreshes behind); the document is never read again.
+  const ops=calls.slice(before)
+  assert.ok(!ops.includes('deliverable.read'),JSON.stringify(ops))
+  assert.deepEqual(ops.filter(o=>o!=='project.read'),['thread.reply','comment.create','comment.edit','thread.resolve'])
+  // What to do, above the comments; Revise is "Send for revision" and says exactly what to call.
   if(assistant==='ChatGPT')assert.equal(await clickLink(frame.locator('[data-invite]')),'https://ctis.trialagents.com/?project='+ids.ex101+'&deliverable=D04-QC&action=invite')
   const revise=frame.locator('[data-revise]')
   assert.ok(!(await revise.isDisabled()))
-  await revise.click();await new Promise(r=>setTimeout(r,200))
-  assert.match(messages.at(-1),/Revise D04-QC/)
+  assert.match(await frame.locator('.reviewGuide').innerText(),/open comment.*Send for revision/s)
+  assert.match(await revise.innerText(),/Send for revision/)
+  await revise.click();await frame.locator('.readerBottom .tag:has-text("Sent for revision")').waitFor()
+  assert.match(messages.at(-1),/^Revise #4 .+ \(Source QC, D04-QC\) in TrialAgents CTIS project .* Call get_ctis_step with project [0-9a-f-]{36}, deliverable D04-QC and revise: true, workspace_context [\w-]{24}\./)
   // People's actions run through the app-only tool and are recorded as the workspace in Claude.
   await frame.locator('[data-continue]').click();await frame.locator('[data-undo-continue]').waitFor()
+  await new Promise(r=>setTimeout(r,200))
+  // Ignore and continue also asks the assistant for the next document.
+  assert.match(messages.at(-1),/^I moved on past the open comments on #4 .+ Continue the plan: call get_ctis_step with project [0-9a-f-]{36} and workspace_context [\w-]{24}, without a deliverable, and generate the next document it returns\.$/)
   const {entries}=await store(user,{op:'logs',project:ids.ex101,input:{limit:5}})
   assert.ok(entries.some(e=>e.action==='continue.set'&&e.source===assistant+' workspace'))
   assert.ok(calls.every(c=>c==='ctis_workspace_request'||typeof c==='string'))

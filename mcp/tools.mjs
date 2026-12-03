@@ -210,12 +210,18 @@ function nextText(result){
   return 'Continue with get_ctis_step (next is '+n.deliverable+').'+waiting
 }
 
+// Data for the view only, sent in the result's _meta (the model does not see it): see host-claude.js.
+const prefetchKey=Symbol('prefetch')
 // One tool call -> one or two store requests. run(request) executes as the signed-in person.
 const handlers={
   async open_ctis(a,run){
-    if(!a.project){const r=await run({op:'project.list',input:{}});return {view:'projects',url:link(),projects:r.projects.length,shared:r.shared.length}}
+    // The view's first requests, answered now: it shows the plan and the document without waiting for the bridge.
+    const account=await run({op:'account.read',input:{}}).then(result=>[{op:'account.read',input:{},result}],()=>[])
+    if(!a.project){const r=await run({op:'project.list',input:{}});return {view:'projects',url:link(),projects:r.projects.length,shared:r.shared.length,[prefetchKey]:[...account,{op:'project.list',input:{},result:r}]}}
     const r=await run({op:'project.read',project:a.project,input:{}})
-    return {view:'plan',project:a.project,deliverable:a.deliverable??null,url:link(a.project,{deliverable:a.deliverable}),name:r.project.name,summary:r.summary}
+    const prefetch=[...account,{op:'project.read',project:a.project,input:{},result:r}]
+    if(a.deliverable){try{prefetch.push({op:'deliverable.read',project:a.project,input:{deliverable:a.deliverable},result:await run({op:'deliverable.read',project:a.project,input:{deliverable:a.deliverable}})})}catch{/* the view asks again */}}
+    return {view:'plan',project:a.project,deliverable:a.deliverable??null,url:link(a.project,{deliverable:a.deliverable}),name:r.project.name,summary:r.summary,[prefetchKey]:prefetch}
   },
   async read_ctis(a,run){
     switch(a.what){
@@ -353,9 +359,10 @@ export async function invoke(name,args,run,context,assistant,fetcher=fetch){
   try{
     if(attachments.file){const f=await fetchAttachment(attachments.file,fetcher);a.file_base64=f.content_base64;a.file_name=a.file_name||f.name}
     if(attachments.redacted_file){const f=await fetchAttachment(attachments.redacted_file,fetcher);a.redacted_file_base64=f.content_base64;a.redacted_file_name=a.redacted_file_name||f.name}
-    const result=await handlers[name](a,run)
+    const result=await handlers[name](a,run),prefetch=result[prefetchKey]
+    delete result[prefetchKey]
     if(context&&showsWorkspace.has(name))result.workspace_context=context
-    return {content:[{type:'text',text:JSON.stringify(result)}],structuredContent:{result}}
+    return {content:[{type:'text',text:JSON.stringify(result)}],structuredContent:{result},...(prefetch?{_meta:{'trialagents/prefetch':prefetch}}:{})}
   }catch(e){
     const status=e.status??500
     const text=status<500?e.message+(e.details?' '+JSON.stringify(e.details):''):'TrialAgents CTIS could not complete the request. Try again; a retry with the same request_id is safe.'

@@ -4,7 +4,7 @@ import {E,icon,host,sectionIcon,fmtDate,fmtTime,initials,toast,options,formData}
 import {nav} from './nav.js'
 
 const actions={'project.created':'Created project','project.updated':'Changed project details','project.duplicated':'Duplicated project','project.archived':'Archived project','project.restored':'Restored project',
-  'plan.saved':'Saved the plan','version.saved':'Saved a version','version.restored':'Restored a version','comment.created':'Commented','thread.replied':'Replied',
+  'plan.saved':'Saved the plan','version.saved':'Saved a version','version.restored':'Restored a version','comment.created':'Commented','thread.replied':'Replied','comment.edited':'Edited a comment','reply.edited':'Edited a reply',
   'thread.resolved':'Resolved a thread','thread.reopened':'Reopened a thread','continue.set':'Ignore and continue','continue.undone':'Undid continue',
   'final.approved':'Approved the final document','resource.recorded':'Recorded a source or template','resource.uploaded':'Uploaded a file','resource.updated':'Corrected source details',
   'resources.changed':'Changed project sources','document.resources.changed':'Changed document sources','share.created':'Shared','share.updated':'Changed access','share.revoked':'Stopped sharing'}

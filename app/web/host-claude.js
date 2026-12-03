@@ -8,7 +8,10 @@ import {nav} from './nav.js'
 export const appOrigin='https://ctis.trialagents.com'
 // As Intel's workspace: the view offers only the panel next to the chat (fullscreen), so Claude opens it there.
 const app=new App({name:'TrialAgents CTIS',version:'0.2.0'},{tools:{},availableDisplayModes:['fullscreen']},{autoResize:false})
-let target=null,mounted=false,gotTarget
+let target=null,mounted=false,gotTarget,workspaceContext=null
+// Answers the tool result already carried (open_ctis sends the plan and the document in _meta): used once, while fresh,
+// so opening a document right after the assistant wrote it needs no round trip through the assistant.
+const prefetched=new Map(),prefetchKey=(op,project,input)=>JSON.stringify([op,project??null,input??{}])
 // Where to start: the tool result that opened this view. It arrives just after the handshake; wait for it briefly so
 // the first screen is the plan it points to, never the project list in between.
 const firstTarget=new Promise(r=>{gotTarget=r;setTimeout(()=>r(null),2500)})
@@ -34,7 +37,14 @@ window.ctisHost={
   initial:async()=>{await firstTarget;return target},
   // Called by main.js once the first screen is rendered.
   mounted(){mounted=true;void showNextToChat(app.getHostContext())},
+  // The conversation's workspace_context, for messages the view sends to the assistant.
+  get workspaceContext(){return workspaceContext},
   async request(request){
+    if(!request.requestId){
+      const key=prefetchKey(request.op,request.project,request.input),hit=prefetched.get(key)
+      prefetched.delete(key)
+      if(hit&&Date.now()-hit.at<60_000)return hit.result
+    }
     await ready
     const r=await app.callServerTool({name:'ctis_workspace_request',arguments:{request}})
     if(r.isError)throw Object.assign(new Error(r.content?.find(c=>c.type==='text')?.text||'TrialAgents CTIS request failed'),{status:r.structuredContent?.status,details:r.structuredContent?.details})
@@ -56,6 +66,8 @@ window.ctisHost={
 app.ontoolresult=result=>{
   // open_ctis returns the view itself; every save_ctis result says where to open in "open".
   const r=result.structuredContent?.result,next=r?.open??(r?.view?r:null)
+  if(r?.workspace_context)workspaceContext=r.workspace_context
+  for(const p of result._meta?.['trialagents/prefetch']??[])prefetched.set(prefetchKey(p.op,p.project,p.input),{result:p.result,at:Date.now()})
   if(!next?.view)return
   const first=!target
   target={view:next.view,project:next.project??null,deliverable:next.deliverable??null}

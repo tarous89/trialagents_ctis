@@ -6,7 +6,7 @@ import {randomUUID} from 'node:crypto'
 import {PGlite} from '@electric-sql/pglite'
 import {ctis} from '../app/server/store.mjs'
 import {stripeBilling} from '../app/server/billing.mjs'
-import {deliverMail} from '../app/server/mail.mjs'
+import {deliverMail,renderMail} from '../app/server/mail.mjs'
 
 // Just enough of Stripe: prices, customers, Checkout sessions, subscriptions and the portal.
 function fakeStripe(){
@@ -105,23 +105,34 @@ test('notifications: shared with you, first opened, findings, comments and menti
   await pg.query("UPDATE ctis.mail SET due_at=now()")
   await deliverMail(db,send)
   const s=subjects()
-  assert.ok(s.includes('owner@example.org | Drafts saved in EX-101'))
-  assert.ok(s.includes('owner@example.org | D04-QC needs action'))
-  assert.ok(s.includes('owner@example.org | Sofia Ruiz mentioned you on D04-QC'))
+  // No email for a saved draft: one when a document needs the owner, named by document and step, never by its ID.
+  assert.ok(!s.some(x=>/Drafts? saved/.test(x)),'no email per saved draft')
+  assert.ok(s.includes('owner@example.org | Action needed: Consent form (Source QC)'),s.join('\n'))
+  assert.ok(s.includes('owner@example.org | Sofia Ruiz mentioned you on Consent form (Source QC)'))
   assert.ok(!s.some(x=>x.startsWith('reviewer@')),'nobody is told about their own comment')
-  // Switches: the owner turns off drafts; ready-for-approval still arrives.
-  await w(owner,'preferences.save',{draft:false})
+  const action=sent.find(j=>j.subject.startsWith('Action needed')),mail=renderMail(action)
+  assert.match(action.message,/^#4 Consent form in .* needs your input\. The Source QC \(version 1\) has one question for you:\n\n• PI name missing\./)
+  assert.doesNotMatch(action.message+action.subject,/D04/)
+  assert.match(mail.html,/<li[^>]*>PI name missing\.<\/li>/);assert.match(mail.html,/href="https:\/\/ctis\.trialagents\.com\/\?project=[^"]+&amp;deliverable=D04-QC"/)
+  assert.match(mail.text,/Open in TrialAgents CTIS: https:/);assert.match(mail.text,/Settings → Notifications/)
+  // A queued email of a kind no longer sent (the former draft email) is dropped.
+  await pg.query("INSERT INTO ctis.mail(id,owner_id,project_id,recipient,category,subject,message,link,dedupe) VALUES(gen_random_uuid(),$1,NULL,'owner@example.org','draft','Drafts saved in EX-101','x','','old-draft')",[owner.id])
+  // Switches: the owner turns off action-needed emails; ready-for-approval still arrives.
+  await w(owner,'preferences.save',{finding:false})
   const prefs=await run(owner,{op:'preferences.read',input:{}})
-  assert.equal(prefs.types.find(t=>t.id==='draft').on,false);assert.equal(prefs.types.find(t=>t.id==='source').on,false,'source changes are off by default')
+  assert.ok(!prefs.types.some(t=>t.id==='draft'),'no switch for draft emails')
+  assert.equal(prefs.types.find(t=>t.id==='finding').on,false);assert.equal(prefs.types.find(t=>t.id==='source').on,false,'source changes are off by default')
   sent.length=0
   await w(owner,'thread.resolve',{deliverable:'D04-QC',number:2})
   await w(owner,'version.save',{deliverable:'D04-DR',base:1,content:doc('Draft 2')},{},'Claude')
-  await w(owner,'version.save',{deliverable:'D04-QC',base:1,content:doc('Draft 2')},{},'Claude')
+  await w(owner,'version.save',{deliverable:'D04-QC',base:1,content:doc('Draft 2'),findings:[{category:'missing',text:'Site address missing.',section:'S01'}]},{},'Claude')
+  await w(owner,'thread.resolve',{deliverable:'D04-QC',number:3})
+  await w(owner,'version.save',{deliverable:'D04-QC',base:2,content:doc('Draft 3')},{},'Claude')
   await pg.query("UPDATE ctis.mail SET due_at=now()")
   await deliverMail(db,send)
   assert.deepEqual(subjects(),['owner@example.org | Consent form is ready for your approval'])
   // A revoked person gets nothing that was still queued.
-  await w(owner,'comment.create',{deliverable:'D04-QC',version:2,text:'FYI @Sofia',mentions:[reviewer.email]})
+  await w(owner,'comment.create',{deliverable:'D04-QC',version:3,text:'FYI @Sofia',mentions:[reviewer.email]})
   const share=(await run(owner,{op:'share.list',input:{}})).shares[0]
   await w(owner,'share.revoke',{id:share.id})
   sent.length=0;await pg.query("UPDATE ctis.mail SET due_at=now()");await deliverMail(db,send)

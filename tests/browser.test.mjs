@@ -129,10 +129,10 @@ test('Settings: Personal embeds the TrialAgents account page; Billing offers the
   await page.goto(dev.url+'/?as=alex');await page.waitForSelector('#page h1');await page.click('[data-tab="settings"]')
   await page.click('[data-settings-section="Notifications"]');await page.waitForSelector('#prefsform')
   assert.equal(await page.locator('#prefsform input[name=source]').isChecked(),false,'source changes are off by default')
-  await page.uncheck('#prefsform input[name=draft]');await page.click('#prefsform button.primary')
+  await page.uncheck('#prefsform input[name=finding]');await page.click('#prefsform button.primary')
   await page.waitForSelector('#prefsform output:has-text("Saved")')
   await page.click('[data-settings-section="Logs"]');await page.click('[data-settings-section="Notifications"]');await page.waitForSelector('#prefsform')
-  assert.equal(await page.locator('#prefsform input[name=draft]').isChecked(),false)
+  assert.equal(await page.locator('#prefsform input[name=finding]').isChecked(),false)
 })
 
 test('no page errors',()=>assert.deepEqual(errors,[]))

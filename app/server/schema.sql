@@ -77,6 +77,8 @@ CREATE TABLE IF NOT EXISTS ctis.thread_reply (
  text text NOT NULL, mentions text[] NOT NULL DEFAULT '{}',
  actor text NOT NULL, actor_name text NOT NULL, source text NOT NULL, created_at timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE ctis.thread ADD COLUMN IF NOT EXISTS edited_at timestamptz;
+ALTER TABLE ctis.thread_reply ADD COLUMN IF NOT EXISTS edited_at timestamptz;
 
 -- "Ignore and continue": bound to one version number of one deliverable.
 CREATE TABLE IF NOT EXISTS ctis.continued (
