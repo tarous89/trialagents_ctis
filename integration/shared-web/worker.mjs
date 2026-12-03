@@ -2,6 +2,7 @@
 // Intel's scripts/service-workers.mjs runs it as a worker thread beside the Pipeline and Outsource loops (one process
 // for the three, to fit the shared 512 MiB service); it restarts 15 s after it exits.
 import {readFile} from 'node:fs/promises'
+import {Worker,workerData} from 'node:worker_threads'
 import {fileURLToPath} from 'node:url'
 import postgres from 'postgres'
 import {deliverMail,renderMail} from '../app/lib/ctis/app/server/mail.mjs'
@@ -12,15 +13,26 @@ const sql=postgres(process.env.DATABASE_URL,{max:1})
 // JSON is sent and read as text (pg.mjs); without it the catalog was stored double-encoded.
 const db=postgresStore(sql)
 const lib=new URL('../app/lib/ctis/',import.meta.url)
-try{
-  await sql.begin(async tx=>{
-    await tx`SELECT pg_advisory_xact_lock(hashtext('ctis.schema.v1'))`
-    await tx.unsafe(await readFile(new URL('app/server/schema.sql',lib),'utf8')).simple()
-  })
-  // Reads and parses catalog/ only when its files (or the code that parses them) changed since the latest release.
-  const release=await publishCatalogDir(db,fileURLToPath(new URL('catalog',lib)),{sha:process.env.RENDER_GIT_COMMIT??''})
-  console.log('ctis_catalog_release',release.release,release.published?'published':release.read?'unchanged':'unchanged_not_read')
-}catch(e){console.error('ctis_start_failed',e.message);await sql.end();process.exit(1)}
+// Schema and catalog run in a short-lived thread of their own: reading a changed catalog takes about 140 MB, which
+// V8 would otherwise keep for the life of the email loop; a thread's memory is returned when it ends.
+if(workerData?.ctisStart){
+  try{
+    await sql.begin(async tx=>{
+      await tx`SELECT pg_advisory_xact_lock(hashtext('ctis.schema.v1'))`
+      await tx.unsafe(await readFile(new URL('app/server/schema.sql',lib),'utf8')).simple()
+    })
+    // Reads and parses catalog/ only when its files (or the code that parses them) changed since the latest release.
+    const release=await publishCatalogDir(db,fileURLToPath(new URL('catalog',lib)),{sha:process.env.RENDER_GIT_COMMIT??''})
+    console.log('ctis_catalog_release',release.release,release.published?'published':release.read?'unchanged':'unchanged_not_read')
+  }catch(e){console.error('ctis_start_failed',e.message);await sql.end();process.exit(1)}
+  await sql.end();process.exit(0)
+}
+const started=await new Promise(resolve=>{
+  const start=new Worker(new URL(import.meta.url),{workerData:{ctisStart:true}})
+  start.once('error',e=>{console.error('ctis_start_failed',e?.message);resolve(false)})
+  start.once('exit',code=>resolve(code===0))
+})
+if(!started){await sql.end();process.exit(1)}
 const from=process.env.CTIS_MAIL_FROM||'TrialAgents CTIS <no-reply@trialagents.com>'
 while(true){
   try{await deliverMail(db,async job=>{
