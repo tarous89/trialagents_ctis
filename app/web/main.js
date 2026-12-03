@@ -1,7 +1,7 @@
 // TrialAgents CTIS browser app: navigation, Projects and the document plan.
 import {call,write,exportUrl,redactedUrl,deviationUrl} from './api.js'
 import {E,$,all,icon,railIcon,host,ctry,countryName,languageName,fmtDate,plural,statusLabel,statusClass,finalLabel,categories,tone,
-  toast,modal,closeModal,drawer,closeDrawer,field,options,formData,memberStates,assistantOnly,initials,askAssistant,docNo,deliverableLabel} from './ui.js'
+  toast,modal,closeModal,drawer,closeDrawer,field,options,formData,memberStates,assistantOnly,initials,askAssistant,docNo} from './ui.js'
 import {marks,pencil,dupIcon} from './icons.js'
 import {openDeliverable} from './reader.js'
 import {registryPage,registryEvents,registrySubmit} from './registry.js'
@@ -48,6 +48,8 @@ export async function render(){
   try{
     // The plan lives in its own .ctis container, outside the .pl page styles (as in the prototype).
     const view=state.view
+    // The document opens while the plan behind it loads (two requests at once, not one after the other).
+    if(view==='plan'&&state.deliverable)openReader()
     const html=view==='plan'?'<div id="planpage" class="ctis">'+await planPage()+'</div>'
       :view==='sources'||view==='templates'?await registryPage(view==='sources'?'source':'template',state)
       :view==='settings'?await settingsPage(state):await projectsPage()
@@ -55,11 +57,33 @@ export async function render(){
     page.innerHTML=html
     if(view==='settings')mountAccountFrame()
     page.className=state.view==='plan'?'':'pl'
-    if(state.view==='plan'&&state.deliverable)openDeliverable(state.project,state.deliverable,{onChange:()=>render(),onClose:()=>go('plan',{project:state.project,replace:true})})
   }catch(e){
     if(!current())return
     page.innerHTML='<section class="panel empty-panel"><h2>'+(e.status===404?'Not found':e.status===401?'Sign in':'Something went wrong')+'</h2><p>'+E(e.message)+'</p><p><button type="button" class="link" data-tab="projects">Back to projects</button></p></section>'
   }
+}
+
+function openReader(){
+  const project=state.project
+  openDeliverable(project,state.deliverable,{onChange:()=>refreshPlan(project),onClose:()=>go('plan',{project,replace:true})}).catch(e=>toast(e.message))
+}
+// After a change in an open document: only the plan behind it is redrawn; the document stays as it is.
+// One refresh at a time; a change during a refresh runs one more afterwards, so the plan ends up current.
+let refreshing=null,again=false
+export function refreshPlan(project=state.project){
+  if(refreshing){again=true;return refreshing}
+  refreshing=(async()=>{
+    do{
+      again=false
+      try{
+        const html=await planPage()
+        const page=$('#planpage')
+        if(state.view==='plan'&&state.project===project&&page)page.innerHTML=html
+      }catch{/* the next render shows it */}
+    }while(again)
+    refreshing=null
+  })()
+  return refreshing
 }
 
 // ---------- Projects ----------
@@ -151,10 +175,26 @@ async function planPage(){
     if(c.status==='not_applicable')return '<td class="workcell"><span class="state na" title="Not part of the plan for this document">Not applicable</span></td>'
     // Supplied documents: the first step shows the sponsor's file ("Supplied") instead of a draft.
     const label=c.supplied&&c.status!=='waiting'?(c.supplied.held_outside?'Held outside':'Supplied'):c.continued&&c.status==='action_required'?'Continued':statusLabel[c.status]
+    // Nothing to open yet: the cell says what starts it. The assistant generates documents when asked in the chat.
+    if(c.status==='waiting'&&!c.version){const tip=E(waitingTip(d,c))
+      return '<td class="workcell"><span class="waitcell tipcell" tabindex="0" aria-label="Waiting. '+tip+'" data-tip="'+tip+'"><span class="state '+statusClass.waiting+'">'+label+'</span></span></td>'}
     return '<td class="workcell"><button type="button" class="cellbutton" data-cell="'+c.deliverable+'" title="Open '+c.deliverable+' · '+E(steps.find(s=>s.id===c.step).name)+(c.sourceChanged?' · source changed':'')+'"><span class="state '+(c.continued&&c.status==='action_required'?'ignored':statusClass[c.status])+'">'+label+(c.version&&c.status!=='waiting'?' <span class="vtag">v'+c.version+'</span>':'')+'</span></button></td>'
+  }
+  const who=host==='browser'?'Claude or ChatGPT':window.ctisHost?.name??'the assistant',stepName=id=>steps.find(s=>s.id===id)?.name??id
+  const waitingTip=(d,c)=>{
+    if(c.blockedBy)return stepName(c.blockedBy)+' needs your action first: answer its comments, then ask '+who+' for a new version.'
+    const cells=d.cells.filter(x=>x.status!=='not_applicable'),i=cells.indexOf(c),prev=cells[i-1]
+    if(i===0&&d.supplied)return 'Provided by the sponsor: give the file to '+who+' in the chat, or add it under Sources.'
+    if(prev&&!prev.version)return 'Runs after '+stepName(prev.step)+'.'
+    if(i===0&&d.reference&&!d.reference.approved)return 'Adapted from '+docNo(d.reference.document)+', which is not approved yet. Approve it first, or ask '+who+' to go ahead with its current version.'
+    return i===0?'Ask '+who+' to generate this document.':'Ask '+who+' to run '+stepName(c.step)+' on this document.'
   }
   const final=d=>{
     const s=d.final,name=d.filename+(s.version?'_v'+s.version:'')+(s.ext??(steps.find(x=>x.id===s.step)?.type==='style'?'.docx':''))
+    // Before its last step has run there is nothing to open: the name and a tooltip only.
+    const last=d.cells.find(c=>c.step===s.step)
+    if(s.step&&!last?.version){const tip=E('The final document is the result of '+stepName(s.step)+'. '+waitingTip(d,last))
+      return '<td class="lastcol finalcol"><span class="fn tipcell" tabindex="0" aria-label="Final document · '+finalLabel[s.status]+'. '+tip+'" data-tip="'+tip+'"><span class="finalstate">'+finalLabel[s.status]+'</span><span class="fnametxt">'+E(name).replace(/_/g,'_<wbr>')+'</span></span></td>'}
     return '<td class="lastcol finalcol">'+(s.step?'<button type="button" class="fn" data-cell="'+d.id+'-'+s.step+'" aria-label="'+d.id+' · Final document · '+finalLabel[s.status]+'"><span class="finalstate'+(s.status==='approved'?' isready':'')+'">'+finalLabel[s.status]+(s.status==='approved'?' v'+s.version:'')+'</span><span class="fnametxt">'+E(name).replace(/_/g,'_<wbr>')+'</span></button>':'<span class="muted">—</span>')+'</td>'
   }
   // Redacted documents for publication: made from the approved final version only (docs/TECHNICAL.md §12).
@@ -205,7 +245,6 @@ async function planPage(){
   const countries=[...new Set(plan.documents.map(d=>d.country))],langs=[...new Set(plan.documents.map(d=>d.language))]
   return head+'<section class="sheet"><div class="sheethead"><div><h2>Document plan</h2><p id="tally">'+(empty?'No documents yet':plural(total,'document')+' · '+plural(steps.length,'step'))+(plan.summary.need_action?' · '+plan.summary.need_action+' need action':'')+'</p>'+(planInfo.length?'<p class="planinfo">'+planInfo.join(' · ')+'</p>':'')+'</div><div class="tools">'
     +(owner&&!empty?'<button class="btn" data-edit-steps title="Choose which steps run for every document">'+icon('sliders')+'Edit steps</button>':'')
-    +(host!=='browser'&&plan.next?.deliverable?'<button class="btn" data-continue-plan title="Ask '+E(window.ctisHost?.name??'the assistant')+' to run the plan from '+E(deliverableLabel(plan.next.deliverable))+'">'+icon('play')+'Continue ('+E(deliverableLabel(plan.next.deliverable))+')</button>':'')
     +(empty?'':'<a class="btn primary" href="'+exportUrl(p.id)+'" title="Download every approved final document as one ZIP file">'+icon('download')+'Download all</a>')+'</div></div>'
     +(empty?'':'<div class="filterbar"><div class="filters"><span class="ficon">'+icon('filter')+'</span><select data-filter="part" aria-label="Filter by submission part">'+options([['','All parts'],['I','Part I'],['II','Part II']],f.part)+'</select>'
     +'<select data-filter="country" aria-label="Filter by country">'+options([['','All countries'],...countries.map(c=>[c,countryName(c)])],f.country)+'</select>'
@@ -288,7 +327,6 @@ document.addEventListener('click',async e=>{
       return askAssistant('Redact '+doc.id+' ('+doc.name+', approved v'+v+') in TrialAgents CTIS project '+state.plan.project.code+' (project '+state.plan.project.id+'): prepare its redacted version for publication.')}
     if(d.askPlan)return askAssistant(d.askPlan)
     if(d.copyPrompt){try{await navigator.clipboard.writeText(d.copyPrompt);toast('Prompt copied. Paste it in Claude or ChatGPT.')}catch{toast(d.copyPrompt)};return}
-    if(d.continuePlan!==undefined)return askAssistant('Continue the TrialAgents CTIS plan for '+state.plan.project.code+' (project '+state.plan.project.id+').')
     // Inside an assistant, links open through the host; Word files download through it.
     if(host!=='browser'&&b.tagName==='A'){e.preventDefault();return hostLink(b.getAttribute('href'))}
     if(d.useSource){

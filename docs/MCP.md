@@ -136,9 +136,9 @@ Why the server writes the file rather than Claude: Claude can only edit a .docx 
 |---|---|---|
 | Header button | **Open TrialAgents app ↗** | **Open in Claude**, **Open in ChatGPT**: open the plugin's directory page |
 | New project | Posts "Start a new TrialAgents CTIS project." into the chat | Offers Claude or ChatGPT (no form) |
-| Revise | Posts "Revise D04-QC …" into the chat | Disabled, tooltip "Available in Claude or ChatGPT" |
-| Continue the loop | A **Continue (next deliverable)** button posts "Continue the TrialAgents CTIS plan for EX-101 …" into the chat | Not shown: runs start in Claude or ChatGPT |
-| Comment, reply, resolve | Yes | Yes |
+| Send for revision | Saves replies still being typed, then posts "Revise #4 … Call get_ctis_step with project …, deliverable D04-QC and revise: true, workspace_context …" into the chat | Disabled, tooltip "Available in Claude or ChatGPT" |
+| Run the plan | No button: the user asks in the chat. A waiting step opens nothing; its tooltip says what starts it ("Ask ChatGPT to generate this document.", "Runs after Draft.", "Draft needs your action first …") | Same, naming Claude or ChatGPT |
+| Comment (on selected words or the whole document), reply in place, edit your own, resolve | Yes; shown at once and saved behind, one request each | Yes |
 | Ignore and continue, Approve, Share, Download, Versions, Restore, Duplicate, Upload | Yes | Yes |
 
 Empty states point to the assistant first.

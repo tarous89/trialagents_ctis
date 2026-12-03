@@ -17,7 +17,8 @@ import {enqueue,link as mailLink,mailTypes,wants} from './mail.mjs'
 
 // Notifications go to the project owner (and mentioned people); the outbox checks access and switches again at send time.
 async function ownerEmail(q,project){return (await one(q,'SELECT email FROM ctis.account WHERE user_id=$1',[project.owner_id]))?.email}
-const hour=()=>new Date().toISOString().slice(0,13)
+// How people see a document in emails: its number and name, never its ID (#4 Cover letter, not D04).
+const docNumber=id=>{const m=/^D0*(\d+)$/.exec(String(id??''));return m?'#'+m[1]:String(id??'')}
 
 const json=JSON.stringify
 const canonical=v=>Array.isArray(v)?v.map(canonical):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonical(v[k])])):v
@@ -108,6 +109,18 @@ async function mentionable(c,emails){
   const allowed=new Set([owner.email.toLowerCase(),...granted])
   const missing=emails.filter(e=>!allowed.has(e.toLowerCase()))
   check(!missing.length,'Invite '+missing.join(', ')+' before mentioning them',400)
+}
+// The review threads of one deliverable as the workspace shows them; mine: the person may edit it.
+async function threadsOf(c,doc,step){
+  return c.q(`SELECT t.number,t.kind,t.category,t.version_n,t.anchor,t.text,t.status,t.mentions,t.actor_name,t.source,t.created_at,t.resolved_by,t.edited_at,
+      (t.kind='comment' AND t.actor=$4) AS mine,
+      coalesce((SELECT json_agg(json_build_object('id',r.id,'text',r.text,'by',r.actor_name,'source',r.source,'at',r.created_at,'edited_at',r.edited_at,'mine',r.actor=$4) ORDER BY r.id) FROM ctis.thread_reply r WHERE r.thread_id=t.id),'[]') AS replies
+    FROM ctis.thread t WHERE t.project_id=$1 AND t.document_id=$2 AND t.step_id=$3 ORDER BY t.number`,[c.access.project.id,doc,step,c.user.id])
+}
+// What a thread change returns: the deliverable's threads and status, so the workspace needs no second request.
+async function reviewOf(c,doc,step){
+  const board=await loadBoard(c.q,c.access.project)
+  return {threads:await threadsOf(c,doc,step),status:documentStatuses(board,doc).find(x=>x.step===step)}
 }
 async function threadOf(c,doc,step,number){
   const t=await one(c.q,'SELECT * FROM ctis.thread WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND number=$4',[c.access.project.id,doc,step,number])
@@ -361,9 +374,7 @@ const ops={
     const n=c.input.n??versions.at(-1)?.n
     const version=n?await one(c.q,'SELECT n,content,claims,fill,file_id,basis,resources,catalog,note,past_issues,restored_from,supplied,checks,actor_name,source,created_at FROM ctis.version WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND n=$4',[pid,doc,step,n]):null
     check(!c.input.n||version,'Version '+c.input.n+' not found',404)
-    const threads=await c.q(`SELECT t.number,t.kind,t.category,t.version_n,t.anchor,t.text,t.status,t.mentions,t.actor_name,t.source,t.created_at,t.resolved_by,
-        coalesce((SELECT json_agg(json_build_object('text',r.text,'by',r.actor_name,'source',r.source,'at',r.created_at) ORDER BY r.id) FROM ctis.thread_reply r WHERE r.thread_id=t.id),'[]') AS replies
-      FROM ctis.thread t WHERE t.project_id=$1 AND t.document_id=$2 AND t.step_id=$3 ORDER BY t.number`,[pid,doc,step])
+    const threads=await threadsOf(c,doc,step)
     const status=documentStatuses(board,doc).find(x=>x.step===step)
     return {deliverable:c.input.deliverable,document:d,step:s,status,final:finalStatus(board,doc),versions,version,threads,
       first_step:applicableSteps(board,doc)[0]?.id===step,redaction:redactionStatus(board,doc),
@@ -480,18 +491,19 @@ const ops={
     await touch(c)
     await audit(c,'version.saved',i.deliverable,{n,mode:i.changes?'changes':'full',findings:saved.length,addressed:i.addressed.map(a=>a.thread)})
     {
-      const p=c.access.project,to=await ownerEmail(q,p),d=docRow.name,code=p.code
-      if(stepRow.type==='draft')await enqueue(q,{owner:p.owner_id,project:pid,recipient:to,category:'draft',dedupe:'draft:'+pid+':'+hour()+':'+to,delay:600,
-        subject:'Drafts saved in '+code,message:person(c.user)+' ('+c.source+') saved new drafts in '+code+', starting with '+i.deliverable+' · '+d+'.',link:mailLink(pid)})
+      // No email per saved draft. One email when a document needs the owner: its name and step, and what to answer.
+      const p=c.access.project,to=await ownerEmail(q,p),d=docRow.name
       const fresh=saved.filter(f=>!open.some(t=>t.number===f.number))
       if(fresh.length)await enqueue(q,{owner:p.owner_id,project:pid,recipient:to,category:'finding',dedupe:'finding:'+pid+':'+i.deliverable+':'+n,
-        subject:i.deliverable+' needs action',message:fresh.length+(fresh.length===1?' finding':' findings')+' opened on '+i.deliverable+' · '+d+':\n'+fresh.map(f=>'#'+f.number+' '+f.text).join('\n'),link:mailLink(pid,i.deliverable)})
+        subject:'Action needed: '+d+' ('+stepRow.name+')',
+        message:docNumber(doc)+' '+d+' in '+p.name+' needs your input. The '+stepRow.name+' (version '+n+') has '+(fresh.length===1?'one question':fresh.length+' questions')+' for you:\n\n'
+          +fresh.map(f=>'• '+f.text).join('\n')+'\n\nReply in the comments or in the chat, then ask the assistant for a new version.',link:mailLink(pid,i.deliverable)})
     }
     const after=await loadBoard(q,c.access.project)
     const fin=finalStatus(after,doc)
     if(fin.status==='awaiting_approval'&&fin.step===step){const p=c.access.project,to=await ownerEmail(q,p)
       await enqueue(q,{owner:p.owner_id,project:pid,recipient:to,category:'approval',dedupe:'approval:'+pid+':'+i.deliverable+':'+n,
-        subject:docRow.name+' is ready for your approval',message:i.deliverable+' v'+n+' in '+p.code+' is ready. Approve the final document in TrialAgents CTIS.',link:mailLink(pid,i.deliverable)})}
+        subject:docRow.name+' is ready for your approval',message:docNumber(doc)+' '+docRow.name+' in '+p.name+' has finished its last step ('+stepRow.name+', version '+n+'). Read it and approve the final document in TrialAgents CTIS.',link:mailLink(pid,i.deliverable)})}
     return {deliverable:i.deliverable,n,status:documentStatuses(after,doc).find(x=>x.step===step),findings:saved,past_issues:flagged,file:fileId?(stepRow.type==='style'?docRow.filename+'_v'+n+'.docx':supplied?.name??null):null,
       next:c.access.owner||c.access.projectRole==='editor'?nextStep(after):null}
   }},
@@ -698,7 +710,7 @@ const ops={
     await touch(c)
     await audit(c,'comment.created',i.deliverable,{number,mentions:i.mentions})
     await notifyComment(c,i.deliverable,number,i.text,i.mentions)
-    return {deliverable:i.deliverable,number}
+    return {deliverable:i.deliverable,number,...await reviewOf(c,doc,step)}
   }},
   'thread.reply':{project:true,write:true,async run(c){
     const i=c.input,board=await loadBoard(c.q,c.access.project),{doc,step}=deliverableOf(c,board,i.deliverable)
@@ -708,7 +720,28 @@ const ops={
     await touch(c)
     await audit(c,'thread.replied',i.deliverable,{number:i.number})
     await notifyComment(c,i.deliverable,i.number,i.text,i.mentions,true)
-    return {deliverable:i.deliverable,number:i.number}
+    return {deliverable:i.deliverable,number:i.number,...await reviewOf(c,doc,step)}
+  }},
+  'comment.edit':{project:true,write:true,async run(c){
+    const i=c.input,board=await loadBoard(c.q,c.access.project),{doc,step}=deliverableOf(c,board,i.deliverable)
+    requireComment(c.access,doc,step)
+    const t=await threadOf(c,doc,step,i.number)
+    check(t.kind==='comment'&&t.actor===c.user.id,'Only the person who wrote a comment can edit it',403)
+    await c.q('UPDATE ctis.thread SET text=$2,edited_at=now() WHERE id=$1',[t.id,i.text])
+    await touch(c)
+    await audit(c,'comment.edited',i.deliverable,{number:i.number})
+    return {deliverable:i.deliverable,number:i.number,...await reviewOf(c,doc,step)}
+  }},
+  'reply.edit':{project:true,write:true,async run(c){
+    const i=c.input,board=await loadBoard(c.q,c.access.project),{doc,step}=deliverableOf(c,board,i.deliverable)
+    requireComment(c.access,doc,step)
+    const t=await threadOf(c,doc,step,i.number)
+    const r=await one(c.q,'SELECT id,actor FROM ctis.thread_reply WHERE id=$1 AND thread_id=$2',[i.reply,t.id])
+    check(r,'Reply not found',404);check(r.actor===c.user.id,'Only the person who wrote a reply can edit it',403)
+    await c.q('UPDATE ctis.thread_reply SET text=$2,edited_at=now() WHERE id=$1',[r.id,i.text])
+    await touch(c)
+    await audit(c,'reply.edited',i.deliverable,{number:i.number,reply:r.id})
+    return {deliverable:i.deliverable,number:i.number,...await reviewOf(c,doc,step)}
   }},
   'thread.resolve':{project:true,write:true,async run(c){return setThread(c,'resolved')}},
   'thread.reopen':{project:true,write:true,async run(c){return setThread(c,'open')}},
@@ -861,9 +894,9 @@ const ops={
       [id,p.owner_id,i.email,p.id,i.scope,i.document??null,i.step??null,i.role])
     await c.q('UPDATE ctis.account SET access_version=access_version+1 WHERE user_id=$1',[p.owner_id])
     await audit(c,'share.created',i.email,{id,scope:i.scope,document:i.document,step:i.step,role:i.role})
-    const what=i.scope==='project'?'the project '+p.name:(await one(c.q,'SELECT name FROM ctis.document WHERE project_id=$1 AND id=$2',[p.id,i.document])).name+(i.step?' ('+i.document+'-'+i.step+')':'')+' in '+p.code
+    const what=i.scope==='project'?'the project '+p.name:(await one(c.q,'SELECT name FROM ctis.document WHERE project_id=$1 AND id=$2',[p.id,i.document])).name+(i.step?' ('+((await one(c.q,'SELECT name FROM ctis.step WHERE project_id=$1 AND id=$2',[p.id,i.step]))?.name??i.step)+')':'')+' in '+p.name
     await enqueue(c.q,{owner:p.owner_id,project:p.id,recipient:i.email,category:'share',dedupe:'share:'+id,
-      subject:person(c.user)+' shared '+p.code+' with you',message:person(c.user)+' shared '+what+' with you on TrialAgents CTIS. You can '+(i.role==='editor'?'comment and edit':'read and comment')+'. Sign in with this email address to open it.',link:mailLink(p.id,i.scope==='deliverable'?i.document+'-'+i.step:null)})
+      subject:person(c.user)+' shared '+p.name+' with you',message:person(c.user)+' shared '+what+' with you on TrialAgents CTIS. You can '+(i.role==='editor'?'comment and edit':'read and comment')+'. Sign in with this email address to open it.',link:mailLink(p.id,i.scope==='deliverable'?i.document+'-'+i.step:null)})
     return {share:id}
   }},
   'share.update':{project:true,write:true,people:true,async run(c){return changeShare(c,'role')}},
@@ -973,9 +1006,13 @@ async function snapshotFindings(q,pid,doc,step,n){
 async function notifyComment(c,code,number,text,mentions,reply=false){
   const p=c.access.project,owner=await ownerEmail(c.q,p),me=c.user.email.toLowerCase()
   const to=new Set([...(p.owner_id!==c.user.id?[owner]:[]),...mentions].map(e=>e.toLowerCase()).filter(e=>e!==me))
+  if(!to.size)return
+  const [docId,stepId]=code.split('-')
+  const [named]=await c.q('SELECT d.name AS document,s.name AS step FROM ctis.document d JOIN ctis.step s ON s.project_id=d.project_id AND s.id=$3 WHERE d.project_id=$1 AND d.id=$2',[p.id,docId,stepId])
+  const what=(named?.document??code)+(named?.step?' ('+named.step+')':'')
   for(const r of to)await enqueue(c.q,{owner:p.owner_id,project:p.id,recipient:r,category:'comment',dedupe:'comment:'+p.id+':'+code+':'+number+':'+Date.now()+':'+r,
-    subject:(mentions.map(m=>m.toLowerCase()).includes(r)?person(c.user)+' mentioned you on ':person(c.user)+(reply?' replied on ':' commented on '))+code,
-    message:person(c.user)+' on '+code+' #'+number+' in '+p.code+':\n'+text,link:mailLink(p.id,code)})
+    subject:(mentions.map(m=>m.toLowerCase()).includes(r)?person(c.user)+' mentioned you on ':person(c.user)+(reply?' replied on ':' commented on '))+what,
+    message:person(c.user)+(reply?' replied to comment ':' wrote comment ')+'#'+number+' on '+docNumber(docId)+' '+what+' in '+p.name+':\n\n'+text,link:mailLink(p.id,code)})
 }
 async function setThread(c,status){
   const i=c.input,board=await loadBoard(c.q,c.access.project),{doc,step}=deliverableOf(c,board,i.deliverable)
@@ -985,7 +1022,7 @@ async function setThread(c,status){
   await c.q('UPDATE ctis.thread SET status=$2,resolved_by=$3,resolved_at=$4 WHERE id=$1',[t.id,status,status==='resolved'?c.user.id:null,status==='resolved'?new Date():null])
   await touch(c)
   await audit(c,'thread.'+(status==='resolved'?'resolved':'reopened'),i.deliverable,{number:i.number})
-  return {deliverable:i.deliverable,number:i.number,status}
+  return {deliverable:i.deliverable,number:i.number,...await reviewOf(c,doc,step),thread_status:status}
 }
 async function changeShare(c,what){
   requireOwner(c.access)

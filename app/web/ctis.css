@@ -1459,3 +1459,33 @@ main#app{min-height:0;margin-block:0;align-self:stretch;overflow-y:auto;overflow
 .ctis .docnote.suggest:hover,.docnote.suggest.ctis:hover{background:#e3f2e8;border-style:solid}
 /* Scanned sources without readable text (registry.js) */
 .pl .textstate.warn{color:#9a3412!important}
+/* Waiting steps: nothing to open; a tooltip says what starts them (main.js). */
+.ctis .waitcell{display:inline-flex;border-radius:999px}
+.ctis .tipcell{position:relative;cursor:default;outline:none}
+.ctis .tipcell:focus-visible{box-shadow:0 0 0 2px #9fb6a6}
+.ctis .tipcell::after{content:attr(data-tip);display:none;position:absolute;left:0;bottom:calc(100% + 6px);width:max-content;max-width:250px;white-space:normal;padding:6px 9px;background:#1c2922;color:#fff;border-radius:6px;font:500 .78rem/1.4 Inter,system-ui,sans-serif;z-index:30;box-shadow:0 4px 14px #0002;pointer-events:none}
+.ctis .tipcell:hover::after,.ctis .tipcell:focus-visible::after{display:block}
+/* Review panel (reader.js): what to do, comments by kind, replies, inline reply box. */
+.ctis .reviewGuide{display:flex;flex-direction:column;gap:3px;margin:10px 0 4px;padding:10px 12px;border-radius:9px;background:#eef4ff;border:1px solid #d3e0f7;color:#24364f;font-size:.86rem;line-height:1.45}
+.ctis .reviewGuide strong{font-size:.9rem;color:#1b2b44}
+.ctis .railTop .btn.sm{display:inline-flex;align-items:center;gap:5px}
+.ctis .threadcard.finding{background:color-mix(in srgb,var(--tone,#8a9a90) 7%,white);border-left:3px solid var(--tone,#8a9a90)}
+.ctis .threadcard.usercomment{background:#f3f7fd;border-color:#d6e2f3;border-left:3px solid #5b84c4}
+.ctis .threadcard.pending,.ctis .reply.pending{opacity:.65}
+.ctis .threadcard .reply{margin:8px 0 2px 10px;padding:7px 10px;border-left:0;border-radius:7px;background:#ffffffc0;border:1px solid #e2e8e3}
+.ctis .threadcard .reply b{display:block;font-size:.8rem;color:#43554a}
+.ctis .threadcard .reply p{margin:3px 0 0}
+.ctis .edited{color:#7a877e;font-size:.75rem}
+.ctis .editlink{display:inline-flex;align-items:center;gap:4px;font-size:.78rem;color:#4e6157;padding:0;margin:0 0 2px}
+.ctis .editlink svg{width:13px;height:13px}
+.ctis .editform textarea{width:100%;border:1px solid #b9c9be;border-radius:6px;padding:7px 8px;font:inherit;font-size:.9rem;margin:6px 0;resize:vertical}
+.ctis .replyform{display:flex;align-items:flex-end;gap:6px;margin:9px 0 0 10px;padding:4px 4px 4px 9px;border:1px solid #cbd7cf;border-radius:9px;background:#fff}
+.ctis .replyform:focus-within{border-color:#5b84c4;box-shadow:0 0 0 2px #5b84c422}
+.ctis .replyform textarea{flex:1;border:0;outline:0;resize:none;font:inherit;font-size:.9rem;line-height:1.4;padding:5px 0;min-height:22px;max-height:160px;background:transparent}
+.ctis .sendbtn{flex:none;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border:0;border-radius:7px;background:#175c3e;color:#fff;cursor:pointer}
+.ctis .sendbtn:hover{background:#0f4a31}
+.ctis .sendbtn svg{width:15px;height:15px}
+.ctis .resolvebtn{display:inline-flex;align-items:center;gap:4px}
+.ctis .threadFoot .btn.sm svg{width:14px;height:14px}
+.ctis .readerBottom .btn svg,.ctis .readerBottom .tag svg{width:15px;height:15px;vertical-align:-3px}
+::highlight(ctis-comment){background-color:#ffe6a3}

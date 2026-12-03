@@ -120,6 +120,9 @@ export const inputs={
     anchor:z.strictObject({section:sectionId.optional(),quote:text(2000).optional(),parts:z.array(z.unknown()).max(20).optional(),region:z.unknown().optional()}).default({}),
     mentions:z.array(z.email()).max(20).default([])}),
   'thread.reply':z.strictObject({deliverable,number:z.int().positive(),text:text(4000).min(1),mentions:z.array(z.email()).max(20).default([])}),
+  // People edit their own comments and replies (not the assistant's findings).
+  'comment.edit':z.strictObject({deliverable,number:z.int().positive(),text:text(4000).min(1)}),
+  'reply.edit':z.strictObject({deliverable,number:z.int().positive(),reply:z.int().positive(),text:text(4000).min(1)}),
   'thread.resolve':z.strictObject({deliverable,number:z.int().positive()}),
   'thread.reopen':z.strictObject({deliverable,number:z.int().positive()}),
   'continue.set':z.strictObject({deliverable,n:z.int().positive()}),
