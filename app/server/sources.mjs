@@ -77,12 +77,14 @@ export function textState(passages,scanned=0,pages=null){
   if(scanned>=3||(pages&&scanned/pages>=0.2))return {text:'partial',scanned,pages}
   return {text:'searchable'}
 }
-const ask='Ask the user for a text-based PDF (exported from Word, not scanned) or the Word (.docx) file, or to paste the synopsis or the sections needed into the chat.'
+// Two ways on: a readable file (most accurate), or the assistant reads the scan in the chat and records the main
+// information as text, which the user checks. TrialAgents CTIS itself never reads scans.
+const ask='For the best accuracy, ask the user for a text-based PDF (exported from Word, not scanned) or the Word (.docx) file, or to paste the synopsis or the sections needed into the chat. If that is not possible, the assistant can read the scan in the chat and record the main study information as text, for the user to check against the original.'
 // The message for the person (and the assistant) about a stored file's text, or null when it can be used.
 export function readableNote(name,state){
   const file=name?'"'+name+'"':'This file'
   if(state.text==='no_text')return file+' has no machine-readable text (it is probably a scanned PDF). It is stored, but it cannot be searched, quoted, checked or redacted, and TrialAgents CTIS does not read scans. '+ask
-  if(state.text==='partial')return file+': '+state.scanned+' of '+state.pages+' pages have no machine-readable text (scanned), so those pages cannot be searched or quoted. If they hold information the documents need, '+ask[0].toLowerCase()+ask.slice(1)
+  if(state.text==='partial')return file+': '+state.scanned+' of '+state.pages+' pages have no machine-readable text (scanned), so those pages cannot be searched or quoted. If they hold information the documents need, '+ask.replace(/^For the best accuracy, a/,'for the best accuracy a')
   return null
 }
 // Each stored source's text state and note (searches, step contexts, the Sources page).
