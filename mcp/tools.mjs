@@ -78,7 +78,7 @@ const schemas={
     sponsor:s.optional(),phase:s.optional(),submission_type:s.optional(),eu_ct_number:s.optional(),countries:z.array(s).optional(),
     documents:z.array(z.object({}).passthrough()).optional().describe('save_plan: [{id: "D01", name, part: "I"|"II", country: "EU" or member state, language, code (regulatory code), variant, filename, population (id from planning.populations), based_on (the document it is adapted from, for example "D04"), supplied (true: provided by the sponsor, not drafted), redact (only to override whether a redacted version is needed)}] in plan order.'),
     planning:z.object({}).passthrough().optional().describe('save_plan: {populations: [{id, label, description, reason}], part1_scope: in_plan|completed_outside|later, reference_package: {country, language} or null, format_choice: sponsor_format|country_format, notes}. Assume these in the first draft (the planning guide gives the defaults) and confirm them with the user after saving.'),
-    steps:z.array(z.object({}).passthrough()).optional().describe('save_plan: [{type: draft|qc|style|checklist|team|guide|custom, name?, instruction?, paused?}] in order. Default: draft, qc, style.'),
+    steps:z.array(z.object({}).passthrough()).optional().describe('save_plan: [{type: draft|qc|style|checklist|team|guide|custom, name?, instruction?, paused?}] in order. Default: draft, checklist, qc, style.'),
     not_applicable:z.array(z.object({document:s,step:s})).optional().describe('save_plan: cells that do not apply, for example {document: "D01", step: "DR"}.'),
     category:z.enum(['source','template']).optional(),type:s.optional().describe('record_resource: Protocol, Investigator’s brochure, Study manual, Writing template, Checklist, Word layout, SOP or guideline …'),
     version:s.optional().describe('record_resource: the version read from the document.'),doc_date:s.optional(),notes:s.optional(),link:s.optional(),attach_to_project:z.boolean().optional(),
@@ -87,7 +87,7 @@ const schemas={
     base:z.int().min(0).optional().describe('save_version: the current version number from get_ctis_step (0 for the first).'),
     content:content.optional().describe('save_version: the full document: {title, sections: [{id, heading, blocks}]}.'),
     changes:changes.optional().describe('save_version when revising: only the changed sections, and section ids to remove.'),
-    claims:z.array(claim).optional(),findings:z.array(finding).optional().describe('Only what a person must act on: missing (information only the user can supply), conflict (sources contradict each other), decision (the user must choose). Usually none: fix everything else and say what you corrected in note.'),addressed:z.array(addressed).optional(),
+    claims:z.array(claim).optional().describe('Source QC: one per fact. text: the exact words in the document; source.resource and source.passage: the stored passage (read_ctis what: sources). The server adds the source name, version, location and quoted sentence. Not needed in other steps.'),findings:z.array(finding).optional().describe('Only what a person must act on: missing (information only the user can supply), conflict (sources contradict each other), decision (the user must choose). Usually none: fix everything else and say what you corrected in note.'),addressed:z.array(addressed).optional(),
     fill:z.record(s,z.unknown()).optional().describe('save_version for a Style step: a value for each Word slot.'),
     note:s.optional(),continue_past:z.boolean().optional().describe('save_version: true only when the user asked to move on despite unresolved issues on earlier steps.'),
     thread:z.int().positive().optional().describe('reply: the finding or comment number.'),text:s.optional().describe('The reply text or the full study-level text of the recorded source.'),
@@ -103,7 +103,7 @@ const schemas={
     terms:z.array(z.strictObject({text:s.describe('The exact text as it appears in the document.'),category:z.enum(redactionCategories),reason:s.optional()})).optional()
       .describe('save_redaction: every text to redact, each spelling separately, with its category (see the redaction guide).'),
     deviations:z.array(z.strictObject({section:s.optional(),template_text:s.optional(),change:s,reason:s})).optional().describe('save_deviation: each change to the national template\'s fixed text or structure, with the reason; an empty list states there are none.'),
-    checks:z.array(z.strictObject({id:s,result:z.enum(['passed','fixed','finding','not_applicable']),note:s.optional()})).optional().describe('Optional. Not shown to the user; findings are only for what a person must act on.'),
+    checks:z.array(z.strictObject({id:s,result:z.enum(['passed','fixed','finding','not_applicable','source_qc']),note:s.optional(),section:z.string().optional()})).optional().describe('Checklist step: one result per checklist item (C…, and P…/S… from the guide), shown to the user as the checklist. source_qc: a fact-comparison item left to Source QC. section: where the item is met or failed.'),
     pdf_method:z.enum(['pages_as_images']).optional().describe('save_redaction for a PDF, after the user chose it over supplying the Word version: pages with redactions become images.')
   })
 }

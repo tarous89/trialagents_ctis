@@ -25,7 +25,7 @@ export async function openDeliverable(project,code,{n,onChange,onClose}={}){
 async function load(){
   const c=ctx,data=await call('deliverable.read',{project:c.project,input:{deliverable:c.code,...(c.n?{n:c.n}:{})}})
   if(ctx!==c)return // another document was opened meanwhile
-  c.data=data;draw()
+  c.data=data;if(c.claim!=null&&!data.version?.claims?.[c.claim])c.claim=null;draw()
 }
 
 function block(b){
@@ -59,24 +59,107 @@ function paper(){
   }
   const open=data.threads.filter(t=>t.status==='open')
   const markers=id=>open.filter(t=>t.anchor?.section===id).map(t=>'<button type="button" class="marker" style="'+tone(t.category)+'" data-focus-thread="'+t.number+'" aria-label="Open thread '+t.number+'">#'+t.number+'</button>').join('')
-  const claims=id=>v.claims.filter(c=>c.section===id).length
   const sup=v.supplied
   return '<article class="paper" aria-label="Full document"><div class="paperKicker"><span class="frag">'+E(docNo(doc.id))+' · '+E(doc.code||doc.id)+'</span> <span>'+E(languageName(doc.language))+' · v'+v.n+(ctx.n&&ctx.n!==data.versions.at(-1)?.n?' (earlier version)':'')+'</span></div>'
     +(sup?'<div class="noteBox info">'+(sup.held_outside?'Held outside TrialAgents CTIS':'Supplied file: '+E(sup.name))+(sup.sponsor_version?' · version '+E(sup.sponsor_version):'')+(sup.held_outside?'':'. The text below is read from the file, for checking.')+'</div>':'')
     +'<h2>'+inline(v.content.title||doc.name)+'</h2>'
     +v.content.sections.map(s=>'<section class="para'+(ctx.section===s.id?' activePara':'')+'" data-section="'+E(s.id)+'" tabindex="0">'+(s.heading?'<h3>'+inline(s.heading)+'</h3>':'')
-      +'<div class="paraline"><div class="prose">'+s.blocks.map(block).join('')+'</div>'+(markers(s.id)||claims(s.id)?'<span class="inlinetools">'+markers(s.id)+(claims(s.id)?'<span class="claimtag" title="Facts with a source passage">'+icon('book')+claims(s.id)+'</span>':'')+'</span>':'')+'</div></section>').join('')
+      +'<div class="paraline"><div class="prose">'+s.blocks.map(block).join('')+'</div>'+(markers(s.id)?'<span class="inlinetools">'+markers(s.id)+'</span>':'')+'</div></section>').join('')
     +'</article>'
 }
 
-function evidence(){
-  const v=ctx.data.version;if(!v||!ctx.section)return ''
-  const list=v.claims.filter(c=>c.section===ctx.section)
-  if(!list.length)return '<div class="evidenceCard"><div class="railLabel">'+icon('book')+' Source passage</div><p class="muted">No evidence recorded for this section.</p></div>'
-  const kind={source:'Source',standard:'Standard wording',user:'Supplied by the user',site:'Completed by the site',blank:'Left blank'}
-  return list.map(c=>'<div class="evidenceCard"><div class="railLabel">'+icon('book')+' '+kind[c.kind]+'</div><p class="claimtext">'+inline(c.text)+'</p>'
-    +(c.source?'<strong>'+E([c.source.name,c.source.version&&'v'+c.source.version,c.source.locator].filter(Boolean).join(' · '))+'</strong>'+(c.source.quote?'<blockquote>'+E(c.source.quote)+'</blockquote>':''):'')
-    +(c.supplied_by?'<small>'+E(c.supplied_by)+'</small>':'')+'</div>').join('')
+// ---------- the step's own view, next to the comments ----------
+// Each step shows what the user reviews in it: Draft the text (missing information highlighted), Checklist the
+// checklist, Source QC the evidence for every fact, Style the Word package. Comments are in every step.
+const kindLabel={source:'From a source',standard:'Standard wording',user:'Supplied by you',site:'Completed by the site',blank:'Left blank'}
+const resultLabel={finding:'Needs your input',not_checked:'Not checked',fixed:'Fixed',passed:'Passed',source_qc:'Checked in Source QC',not_applicable:'Not applicable'}
+function stepView(){
+  const {data}=ctx,v=data.version,type=data.step.type
+  if(!v)return null
+  if(type==='checklist'&&v.checklist?.length)return {label:'Checklist',count:v.checklist.filter(x=>['finding','not_checked'].includes(x.result)).length,html:checklistPanel}
+  if(type==='qc'&&v.claims?.length)return {label:'Sources',count:v.claims.length,html:sourcesPanel}
+  if(type==='style')return {label:'Package',count:null,html:packagePanel}
+  return null
+}
+function checklistPanel(){
+  const items=ctx.data.version.checklist,by=r=>items.filter(x=>x.result===r)
+  const order=['finding','not_checked','fixed','passed','source_qc','not_applicable']
+  const attention=by('finding').length+by('not_checked').length
+  const filter=ctx.checkFilter??(attention?'attention':'all')
+  const shown=filter==='attention'?items.filter(x=>['finding','not_checked'].includes(x.result)):items
+  const row=x=>'<li class="checkitem r-'+x.result+'"'+(x.section?' data-goto-section="'+E(x.section)+'" tabindex="0"':'')+'><span class="checkstate">'+E(resultLabel[x.result]??x.result)+'</span>'
+    +'<div><b>'+E(x.id)+'</b> '+inline(x.text||'')+(x.note?'<small>'+E(x.note)+'</small>':'')+(x.section?'<small class="goto">'+icon('arrow')+' '+E(x.section)+'</small>':'')+'</div></li>'
+  return '<div class="stepsummary">'+order.filter(r=>by(r).length).map(r=>'<span class="sumchip r-'+r+'">'+by(r).length+' '+E(resultLabel[r].toLowerCase())+'</span>').join('')+'</div>'
+    +'<div class="segmented" role="group" aria-label="Show"><button type="button" data-check-filter="attention" class="'+(filter==='attention'?'on':'')+'">Needs attention ('+attention+')</button><button type="button" data-check-filter="all" class="'+(filter==='all'?'on':'')+'">All ('+items.length+')</button></div>'
+    +(shown.length?'<ul class="checklist">'+[...shown].sort((a,b)=>order.indexOf(a.result)-order.indexOf(b.result)).map(row).join('')+'</ul>':'<p class="nothreads">Nothing needs your attention: every item passed, was fixed, or is checked in Source QC.</p>')
+}
+function sourcesPanel(){
+  const claims=ctx.data.version.claims,count=k=>claims.filter(c=>c.kind===k).length
+  const sources=new Map();for(const c of claims.filter(c=>c.kind==='source'))sources.set(c.source?.name||'Source',(sources.get(c.source?.name||'Source')??0)+1)
+  const lost=claims.map((c,i)=>[c,i]).filter(([c])=>c.located===false)
+  const sel=ctx.claim!=null?claims[ctx.claim]:null
+  return '<div class="stepsummary"><span class="sumchip">'+plural(claims.length,'fact')+'</span>'+[...sources].map(([n,k])=>'<span class="sumchip k-source">'+k+' from '+E(n)+'</span>').join('')
+    +(count('standard')?'<span class="sumchip k-standard">'+count('standard')+' standard wording</span>':'')+(count('user')?'<span class="sumchip k-user">'+count('user')+' supplied by you</span>':'')+'</div>'
+    +(sel?factCard(sel):'<p class="panelhint">Facts are underlined in the text. Point at one to see its source; click it to read the passage it comes from.</p>')
+    +(lost.length?'<div class="notice">'+plural(lost.length,'fact')+' could not be found in the text:<ul class="lostfacts">'+lost.map(([c,i])=>'<li><button type="button" class="link" data-claim="'+i+'">'+E(c.text)+'</button></li>').join('')+'</ul></div>':'')
+}
+function factCard(c){
+  const s=c.source,ctxText=s?.resource&&s.passage!=null?ctx.passages?.[s.resource+':'+s.passage]:null
+  return '<div class="factcard"><div class="railLabel">'+icon('book')+' '+E(kindLabel[c.kind]??c.kind)+'</div><p class="claimtext">'+inline(c.text)+'</p>'
+    +(s?'<strong>'+E([s.name,s.version&&'v'+s.version,s.locator].filter(Boolean).join(' · '))+'</strong>':'')
+    +(ctxText?'<div class="passage">'+ctxText+'</div>':s?.quote?'<blockquote>'+E(s.quote)+'</blockquote>':'')
+    +(s&&s.checked===false?'<p class="muted">The passage was not found in the stored source.</p>':'')
+    +(c.supplied_by?'<small>'+E(c.supplied_by)+'</small>':'')
+    +'<button type="button" class="textbtn" data-claim-close>Back to all facts</button></div>'
+}
+// The passage around a fact: the one before and after, the quoted sentence highlighted.
+async function loadPassage(c){
+  const s=c.source;if(!s?.resource||s.passage==null||!ctx.data.resources)return
+  const key=s.resource+':'+s.passage;ctx.passages??={};if(ctx.passages[key])return
+  const r=await call('source.read',{project:ctx.project,input:{resource:s.resource,from:Math.max(1,s.passage-1),count:3}})
+  const parts=r.passages.map(p=>{
+    let t=E(p.text)
+    if(p.passage!==s.passage)t=p.passage<s.passage?'…'+E(p.text.slice(-220)):E(p.text.slice(0,220))+'…'
+    else if(s.quote){const q=E(s.quote),at=t.indexOf(q);if(at>=0)t=t.slice(0,at)+'<mark>'+q+'</mark>'+t.slice(at+q.length)}
+    return '<p class="'+(p.passage===s.passage?'here':'around')+'">'+t+'</p>'
+  })
+  ctx.passages[key]=parts.join('')
+}
+function packagePanel(){
+  const {data}=ctx,v=data.version,name=data.document.filename+'_v'+v.n+'.docx',fill=Object.entries(v.fill??{})
+  return '<div class="filecard">'+icon('file')+'<div><b>'+E(name).replace(/_/g,'_<wbr>')+'</b><small>The Word file for the submission</small></div>'
+    +(v.file_id?'<a class="btn sm primary" href="'+downloadUrl(ctx.project,ctx.code,v.n)+'">'+icon('download')+' Download</a>':'')+'</div>'
+    +(fill.length?'<h4 class="panelh">Word fields</h4><dl class="filllist">'+fill.map(([k,x])=>'<dt>'+E(k)+'</dt><dd>'+(x===''||x==null?'<span class="muted">Empty</span>':E(typeof x==='string'?x:JSON.stringify(x)))+'</dd>').join('')+'</dl>':'')
+}
+// Facts underlined in the text (Source QC only): each claim's words, coloured by where they come from.
+function markFacts(){
+  const v=ctx.data.version;if(ctx.data.step.type!=='qc'||!v?.claims?.length)return
+  v.claims.forEach((c,i)=>{
+    if(c.located===false||['site','blank'].includes(c.kind))return
+    const sec=document.querySelector('#overlay .para[data-section="'+CSS.escape(c.section)+'"] .prose');if(!sec)return
+    const r=findText(sec,c.text);if(!r)return
+    wrapRange(r,()=>{const span=document.createElement('span');span.className='fact k-'+c.kind+(ctx.claim===i?' on':'');span.dataset.claim=i;return span})
+  })
+}
+function wrapRange(r,make){
+  const root=r.commonAncestorContainer.nodeType===3?r.commonAncestorContainer.parentNode:r.commonAncestorContainer
+  const walk=document.createTreeWalker(root,NodeFilter.SHOW_TEXT),parts=[]
+  for(let n=walk.nextNode();n;n=walk.nextNode())if(r.intersectsNode(n)){
+    const a=n===r.startContainer?r.startOffset:0,b=n===r.endContainer?r.endOffset:n.data.length
+    if(b>a&&!n.parentElement.closest('.fact'))parts.push([n,a,b])
+  }
+  for(const [n,a,b] of parts){
+    let mid=a>0?n.splitText(a):n
+    if(b-a<mid.data.length)mid.splitText(b-a)
+    const span=make();mid.parentNode.insertBefore(span,mid);span.append(mid)
+  }
+}
+function showFactTip(el){
+  const c=ctx.data.version.claims[+el.dataset.claim],tip=$('#facttip');if(!c||!tip)return
+  const s=c.source
+  tip.innerHTML='<b>'+E(kindLabel[c.kind]??c.kind)+'</b>'+(s?'<span>'+E([s.name,s.locator].filter(Boolean).join(' · '))+'</span>':'')+(s?.quote?'<q>'+E(s.quote)+'</q>':'')
+  const r=el.getBoundingClientRect(),box=$('#dialog-content').getBoundingClientRect()
+  tip.style.left=Math.max(8,Math.min(r.left-box.left,box.width-340))+'px';tip.style.top=(r.bottom-box.top+6)+'px';tip.hidden=false
 }
 
 function sidebar(){
@@ -105,8 +188,13 @@ function sidebar(){
   const guide=!v||!open.length||!latest?'':'<div class="reviewGuide"><strong>'+plural(open.length,'open comment')+(replied?' · '+replied+' answered':'')+'</strong><span>'
     +(canEdit?(host==='browser'?'Reply to each comment or resolve it, then ask Claude or ChatGPT for a new version.':'Reply to each comment or resolve it, then click <b>Send for revision</b>: '+E(who)+' writes version '+(v.n+1)+'.')
       :'Reply to each comment. An editor asks for the next version.')+'</span></div>'
-  return '<div class="railTop"><h3>Review</h3>'+(canComment&&v?'<button type="button" class="btn sm" data-new-thread title="Comment on the whole document">'+icon('message')+' Comment</button>':'')+'</div>'
-    +'<div id="source-slot">'+evidence()+'</div>'
+  // Open comments come first (they hold the document); otherwise the step's own view.
+  const view=stepView(),tab=view&&(ctx.tab??(open.length?'comments':'step'))==='step'?'step':'comments'
+  const tabs=view?'<div class="paneltabs" role="tablist"><button type="button" role="tab" data-panel="step" aria-selected="'+(tab==='step')+'">'+E(view.label)+(view.count?' <span>'+view.count+'</span>':'')+'</button>'
+    +'<button type="button" role="tab" data-panel="comments" aria-selected="'+(tab==='comments')+'">Comments'+(open.length?' <span>'+open.length+'</span>':'')+'</button></div>':'<h3>Comments</h3>'
+  const head='<div class="railTop">'+tabs+(canComment&&v&&tab==='comments'?'<button type="button" class="btn sm" data-new-thread title="Comment on the whole document">'+icon('message')+' Comment</button>':'')+'</div>'
+  if(tab==='step')return head+view.html()
+  return head
     +(data.status.sourceChanged?'<div class="notice">'+icon('redo')+' The input of this step changed after it ran. Ask '+E(window.ctisHost?.name??'the assistant')+' to run it again.</div>':'')
     +past.map(p=>'<div class="notice">Moved on past '+E(deliverableLabel(p.deliverable))+(p.open.length?': '+p.open.map(o=>'#'+o.number+' '+E(categories[o.category].label.toLowerCase())).join(', '):'')+' (asked in the chat).</div>').join('')
     +guide
@@ -146,9 +234,10 @@ function draw(){
     +'<div class="actions">'+(v?.file_id?'<a class="btn sm" href="'+downloadUrl(ctx.project,ctx.code,v.n)+'" title="Download this version">'+icon('download')+' Download</a>':'')
     +(data.versions.length?'<button type="button" class="btn sm" data-versions title="All versions of this deliverable">'+icon('clock')+' Versions</button>':'')
     +(data.role==='owner'?'<button type="button" class="btn sm" data-invite title="Share this deliverable, its document or the project">'+icon('team')+' Invite</button>':'')+'</div></div>'
-    +'<div class="reviewLayout"><div class="readingSurface">'+paper()+'</div><aside id="review-sidebar" class="reviewSidebar" aria-label="Comments and sources">'+sidebar()+'</aside></div>'
-    +'<button type="button" class="selectionAction" id="selection-toolbar" hidden aria-label="Comment on the selected text">'+icon('message')+' Comment</button>'
+    +'<div class="reviewLayout"><div class="readingSurface">'+paper()+'</div><aside id="review-sidebar" class="reviewSidebar" aria-label="Review">'+sidebar()+'</aside></div>'
+    +'<button type="button" class="selectionAction" id="selection-toolbar" hidden aria-label="Comment on the selected text">'+icon('message')+' Comment</button><div class="facttip" id="facttip" hidden role="tooltip"></div>'
     +'<div id="reader-bottom">'+bottom()+'</div></div>',{drawer:true,onClose:()=>{const done=ctx?.onClose;ctx=null;done?.()}})
+  markFacts()
   highlightQuotes()
   if(ctx.compose)$('#thread-text')?.focus()
 }
@@ -169,9 +258,7 @@ function refreshMarkers(){
   for(const sec of document.querySelectorAll('#overlay .para')){
     const tools=sec.querySelector('.paraline'),mine=open.filter(t=>t.anchor?.section===sec.dataset.section)
     let box=tools.querySelector('.inlinetools')
-    const claims=ctx.data.version?.claims.filter(c=>c.section===sec.dataset.section).length??0
     const html=mine.map(t=>'<button type="button" class="marker" style="'+tone(t.category)+'" data-focus-thread="'+t.number+'" aria-label="Open comment '+t.number+'">#'+t.number+'</button>').join('')
-      +(claims?'<span class="claimtag" title="Facts with a source passage">'+icon('book')+claims+'</span>':'')
     if(!html){box?.remove();continue}
     if(!box){box=document.createElement('span');box.className='inlinetools';tools.append(box)}
     box.innerHTML=html
@@ -257,6 +344,19 @@ function reviseMessage(){
     +'Call get_ctis_step with project '+ctx.project+', deliverable '+ctx.code+' and revise: true'+(wc?', workspace_context '+wc:'')
     +'. It returns version '+v.n+', the open comments with my replies and any changed sources. Then save version '+(v.n+1)+' with only the changed sections and a one-line answer to each comment.'
 }
+// A fact: its card in the Sources panel, with the passage around it once loaded.
+async function openClaim(i){
+  const c=ctx.data.version?.claims?.[i];if(!c)return
+  ctx.claim=i;ctx.tab='step'
+  document.querySelectorAll('#overlay .fact.on').forEach(x=>x.classList.remove('on'))
+  document.querySelectorAll('#overlay .fact[data-claim="'+i+'"]').forEach(x=>x.classList.add('on'))
+  document.querySelector('#overlay .fact[data-claim="'+i+'"]')?.scrollIntoView({block:'nearest'})
+  $('#facttip')?.setAttribute('hidden','')
+  redrawSidebar()
+  const code=ctx.code
+  try{await loadPassage(c)}catch{/* the quote is shown instead */}
+  if(ctx?.code===code&&ctx.claim===i)redrawSidebar()
+}
 function continueMessage(){
   const {data}=ctx,doc=data.document,plan=nav.state?.plan?.project,wc=window.ctisHost?.workspaceContext
   return 'I moved on past the open comments on '+docNo(doc.id)+' '+doc.name+' ('+data.step.name+', '+ctx.code+') in TrialAgents CTIS'+(plan?' project '+plan.name:'')+'; they stay open. '
@@ -264,26 +364,35 @@ function continueMessage(){
 }
 document.addEventListener('click',async e=>{
   if(!ctx)return
-  const b=e.target.closest('button,a,.para');if(!b||!b.closest('#overlay,#drawer'))return
+  const fact=e.target.closest?.('.fact'),item=e.target.closest?.('.checkitem[data-goto-section]')
+  const b=fact??item??e.target.closest('button,a,.para');if(!b||!b.closest('#overlay,#drawer'))return
   const d=b.dataset
   try{
+    if(fact||d.claim!==undefined){
+      const sel=getSelection();if(fact&&sel&&!sel.isCollapsed)return
+      return await openClaim(+d.claim)
+    }
+    if(d.claimClose!==undefined){ctx.claim=null;document.querySelectorAll('#overlay .fact.on').forEach(x=>x.classList.remove('on'));return redrawSidebar()}
+    if(d.panel){ctx.tab=d.panel;return redrawSidebar()}
+    if(d.checkFilter){ctx.checkFilter=d.checkFilter;return redrawSidebar()}
+    if(d.gotoSection){const sec=$('.para[data-section="'+CSS.escape(d.gotoSection)+'"]')
+      document.querySelectorAll('#overlay .para.activePara').forEach(x=>x.classList.remove('activePara'));sec?.classList.add('activePara');sec?.scrollIntoView({block:'center',behavior:'smooth'});return}
     if(b.classList.contains('para')){
       // Releasing a text selection is not a click on the section: keep the selection for the Comment button.
       const sel=getSelection();if(sel&&!sel.isCollapsed)return
       if(ctx.section===d.section)return
       ctx.section=d.section;ctx.focus=null
       document.querySelectorAll('#overlay .para.activePara').forEach(x=>x.classList.remove('activePara'));b.classList.add('activePara')
-      const slot=$('#source-slot');if(slot)slot.innerHTML=evidence()
       return
     }
     if(d.closeReader!==undefined)return closeModal()
     if(d.backReader!==undefined)return draw()
     if(d.goto){ctx.code=d.goto;ctx.n=undefined;history.replaceState(null,'','/?project='+ctx.project+'&deliverable='+d.goto);return load()}
-    if(d.focusThread){const t=ctx.data.threads.find(x=>x.number===+d.focusThread);ctx.focus=t.number;ctx.section=t.anchor?.section??ctx.section;redrawSidebar()
+    if(d.focusThread){const t=ctx.data.threads.find(x=>x.number===+d.focusThread);ctx.focus=t.number;ctx.tab='comments';ctx.section=t.anchor?.section??ctx.section;redrawSidebar()
       document.querySelectorAll('#overlay .para.activePara').forEach(x=>x.classList.remove('activePara'))
       const sec=$('.para[data-section="'+CSS.escape(ctx.section??'')+'"]');sec?.classList.add('activePara');sec?.scrollIntoView({block:'nearest'})
       $('[data-thread="'+t.number+'"]')?.scrollIntoView({block:'nearest'});return}
-    if(d.newThread!==undefined){ctx.compose={};return redrawSidebar()}
+    if(d.newThread!==undefined){ctx.compose={};ctx.tab='comments';return redrawSidebar()}
     if(d.cancelCompose!==undefined){ctx.compose=null;return redrawSidebar()}
     if(d.history!==undefined){ctx.history=!ctx.history;return redrawSidebar()}
     if(d.edit){ctx.editing={kind:d.edit,id:d.id};redrawSidebar();$('[data-edit-form] textarea')?.focus();return}
@@ -325,7 +434,7 @@ document.addEventListener('click',async e=>{
     if(b.id==='selection-toolbar'){
       const picked=ctx.picked;ctx.picked=null;b.hidden=true
       if(!picked?.quote)return
-      ctx.compose={quote:picked.quote,section:picked.section};getSelection()?.removeAllRanges();return redrawSidebar()
+      ctx.compose={quote:picked.quote,section:picked.section};ctx.tab='comments';getSelection()?.removeAllRanges();return redrawSidebar()
     }
   }catch(err){toast(err.message)}
 })
@@ -345,6 +454,9 @@ document.addEventListener('mouseup',e=>{
     bar.style.position='absolute';bar.style.left=Math.max(8,r.left-box.left)+'px';bar.style.top=(r.bottom-box.top+6)+'px';bar.hidden=false
   })
 })
+// Pointing at a fact shows where it comes from.
+document.addEventListener('mouseover',e=>{const f=ctx&&e.target.closest?.('#overlay .fact');if(f)showFactTip(f)})
+document.addEventListener('mouseout',e=>{const f=ctx&&e.target.closest?.('#overlay .fact');if(f&&!f.contains(e.relatedTarget))$('#facttip')?.setAttribute('hidden','')})
 // The Comment button must not take the selection away when pressed.
 document.addEventListener('mousedown',e=>{if(ctx&&e.target.closest?.('#selection-toolbar'))e.preventDefault()},true)
 document.addEventListener('input',e=>{

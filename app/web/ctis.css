@@ -1489,3 +1489,58 @@ main#app{min-height:0;margin-block:0;align-self:stretch;overflow-y:auto;overflow
 .ctis .threadFoot .btn.sm svg{width:14px;height:14px}
 .ctis .readerBottom .btn svg,.ctis .readerBottom .tag svg{width:15px;height:15px;vertical-align:-3px}
 ::highlight(ctis-comment){background-color:#ffe6a3}
+/* The step's own view next to the comments (reader.js): Checklist, Sources (Source QC), Package (Style). */
+.ctis .paneltabs{display:flex;gap:2px;background:#eef2ef;border-radius:9px;padding:3px}
+.ctis .paneltabs button{border:0;background:transparent;border-radius:7px;padding:6px 11px;font:600 .88rem/1.2 inherit;color:#56665c;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+.ctis .paneltabs button[aria-selected="true"]{background:#fff;color:#16241b;box-shadow:0 1px 2px #14231a1a}
+.ctis .paneltabs button span{font-size:.74rem;background:#dde6e0;border-radius:999px;padding:1px 7px;color:#33463a}
+.ctis .stepsummary{display:flex;flex-wrap:wrap;gap:5px;margin:12px 0 8px}
+.ctis .sumchip{font-size:.76rem;border-radius:999px;padding:3px 9px;background:#eef2ef;color:#3b4d41}
+.ctis .sumchip.r-finding,.ctis .sumchip.r-not_checked{background:#fdecd9;color:#8a4410}
+.ctis .sumchip.r-fixed{background:#e3eefc;color:#234f8f}
+.ctis .sumchip.r-passed,.ctis .sumchip.k-source{background:#e2f2e8;color:#175c3e}
+.ctis .sumchip.r-source_qc{background:#efe9fb;color:#5b3c99}
+.ctis .sumchip.k-user{background:#e3eefc;color:#234f8f}
+.ctis .segmented{display:inline-flex;border:1px solid #d5ded8;border-radius:8px;overflow:hidden;margin:4px 0 8px}
+.ctis .segmented button{border:0;background:#fff;padding:5px 10px;font:500 .8rem/1.2 inherit;color:#56665c;cursor:pointer}
+.ctis .segmented button.on{background:#16241b;color:#fff}
+.ctis .checklist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.ctis .checkitem{display:grid;grid-template-columns:auto 1fr;gap:4px 9px;align-items:start;padding:9px 10px;border:1px solid #e1e7e3;border-radius:8px;background:#fff;font-size:.86rem;line-height:1.45}
+.ctis .checkitem[data-goto-section]{cursor:pointer}
+.ctis .checkitem[data-goto-section]:hover{border-color:#a9bdb0}
+.ctis .checkitem small{display:block;color:#5c6b61;margin-top:3px;font-size:.8rem}
+.ctis .checkitem small.goto{display:inline-flex;align-items:center;gap:3px;color:#175c3e}
+.ctis .checkitem small.goto svg{width:12px;height:12px}
+.ctis .checkstate{font-size:.7rem;font-weight:600;border-radius:999px;padding:2px 8px;white-space:nowrap;background:#eef2ef;color:#4b5f54;margin-top:1px}
+.ctis .r-finding .checkstate,.ctis .r-not_checked .checkstate{background:#fdecd9;color:#8a4410}
+.ctis .r-fixed .checkstate{background:#e3eefc;color:#234f8f}
+.ctis .r-passed .checkstate{background:#e2f2e8;color:#175c3e}
+.ctis .r-source_qc .checkstate{background:#efe9fb;color:#5b3c99}
+.ctis .r-not_applicable{opacity:.7}
+.ctis .panelhint{color:#5c6b61;font-size:.86rem;line-height:1.5;margin:8px 0}
+.ctis .factcard{border:1px solid #d6e5db;border-left:3px solid #2f8a5c;border-radius:9px;background:#f6fbf8;padding:12px;margin:8px 0;font-size:.88rem;line-height:1.5}
+.ctis .factcard .claimtext{font-weight:600;margin:6px 0}
+.ctis .factcard strong{display:block;font-size:.82rem;color:#33463a}
+.ctis .factcard .passage{margin:8px 0;padding:8px 10px;background:#fff;border:1px solid #e1e7e3;border-radius:7px;max-height:320px;overflow:auto}
+.ctis .factcard .passage p{margin:0 0 6px;font-size:.84rem}
+.ctis .factcard .passage p.around{color:#7a877e}
+.ctis .factcard .passage mark{background:#ffe6a3;padding:0 1px}
+.ctis .lostfacts{margin:6px 0 0;padding-left:18px}
+.ctis .fact{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:3px;cursor:pointer;border-radius:2px}
+.ctis .fact.k-source{text-decoration-color:#2f8a5c}
+.ctis .fact.k-standard{text-decoration-color:#a3adb0;text-decoration-style:dotted}
+.ctis .fact.k-user{text-decoration-color:#4f7fd0}
+.ctis .fact:hover,.ctis .fact.on{background:#e2f2e8}
+.ctis .facttip{position:absolute;z-index:40;max-width:330px;background:#1c2922;color:#fff;border-radius:8px;padding:8px 10px;font:500 .8rem/1.45 Inter,system-ui,sans-serif;box-shadow:0 6px 18px #0003;pointer-events:none;display:flex;flex-direction:column;gap:3px}
+.ctis .facttip[hidden]{display:none}
+.ctis .facttip span{color:#c9d6cd}
+.ctis .facttip q{color:#fff;font-style:italic;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.ctis .filecard{display:flex;align-items:center;gap:10px;border:1px solid #d6e5db;border-radius:10px;padding:12px;margin:12px 0;background:#fff}
+.ctis .filecard>svg{width:26px;height:26px;color:#175c3e;flex:none}
+.ctis .filecard div{flex:1;min-width:0}
+.ctis .filecard b{display:block;font-size:.86rem;word-break:break-word}
+.ctis .filecard small{color:#5c6b61;font-size:.78rem}
+.ctis .panelh{margin:14px 0 6px;font-size:.9rem}
+.ctis .filllist{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;font-size:.82rem;margin:0}
+.ctis .filllist dt{color:#5c6b61;font-family:ui-monospace,monospace;font-size:.76rem}
+.ctis .filllist dd{margin:0;word-break:break-word}

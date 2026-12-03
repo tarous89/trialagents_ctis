@@ -14,6 +14,7 @@ const DOCX='application/vnd.openxmlformats-officedocument.wordprocessingml.docum
 const extOf=mime=>mime==='application/pdf'?'.pdf':mime===DOCX?'.docx':'.txt'
 const mimeOfKind={pdf:'application/pdf',docx:DOCX,text:'text/plain'}
 import {enqueue,link as mailLink,mailTypes,wants} from './mail.mjs'
+import {groundClaims,checklistView} from './evidence.mjs'
 
 // Notifications go to the project owner (and mentioned people); the outbox checks access and switches again at send time.
 async function ownerEmail(q,project){return (await one(q,'SELECT email FROM ctis.account WHERE user_id=$1',[project.owner_id]))?.email}
@@ -376,6 +377,12 @@ const ops={
     check(!c.input.n||version,'Version '+c.input.n+' not found',404)
     const threads=await threadsOf(c,doc,step)
     const status=documentStatuses(board,doc).find(x=>x.step===step)
+    // A Checklist step shows the checklist itself: every item of the content template with its result.
+    const stepRow=board.steps.find(x=>x.id===step)
+    if(version&&stepRow?.type==='checklist'){
+      const cat=await currentCatalog(c.q)
+      version.checklist=checklistView(cat.contentTemplate(board.documents.find(x=>x.id===doc)),version.checks,cat.workflow('checklist'))
+    }
     return {deliverable:c.input.deliverable,document:d,step:s,status,final:finalStatus(board,doc),versions,version,threads,
       first_step:applicableSteps(board,doc)[0]?.id===step,redaction:redactionStatus(board,doc),
       role:c.access.role(doc,step),resources:c.access.canSeeResources?await effectiveResources(c.q,pid,doc):null}
@@ -412,7 +419,7 @@ const ops={
     const basis=prev?{step:prev.step,n:prev.version}:null
     // The first content step of an adapted document records which version of its reference it was drafted from.
     const ref=!prev&&referenceOf(board,doc),refUsed=ref&&(ref.approved?{document:ref.document,...ref.approved,approved:true}:ref.latest?{document:ref.document,...ref.latest,approved:false}:null)
-    let content=i.content,claims=i.claims??[],touched=null
+    let content=i.content,claims=i.claims??[],checks=i.checks,touched=null
     // Neither content nor changes: the step keeps its input as it is (for example a Checklist on a supplied document).
     if(!i.content&&!i.changes){
       check(prev,'Send the content: '+i.deliverable+' is the first step of '+doc+'.')
@@ -420,14 +427,20 @@ const ops={
     }
     if(i.changes){
       check(curN>0,'There is no version to revise yet. Send the full content.',409)
-      const old=await one(q,'SELECT content,claims FROM ctis.version WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND n=$4',[pid,doc,step,curN])
+      const old=await one(q,'SELECT content,claims,checks FROM ctis.version WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND n=$4',[pid,doc,step,curN])
       ;({content,touched}=applyChanges(old.content,i.changes))
       claims=[...old.claims.filter(x=>!touched.has(x.section)),...(i.claims??[])]
+      // A revision keeps the checklist results it does not report again.
+      const again=new Set(i.checks.map(x=>x.id))
+      checks=[...(old.checks??[]).filter(x=>!again.has(x.id)),...i.checks]
     }
     // TrialAgents AI raises only what a person must act on (catalog/workflow/findings.md); comments are for people.
     check(!i.findings.some(f=>f.category==='comment'),'Findings are only for what a person must act on: missing, conflict or decision. Fix everything else in the document and say what you corrected in note.')
     const ids=new Set(content.sections.map(s=>s.id))
-    for(const x of [...claims,...i.findings])check(!x.section||ids.has(x.section),'Unknown section '+x.section)
+    for(const x of [...claims,...i.findings,...checks])check(!x.section||ids.has(x.section),'Unknown section '+x.section)
+    // Evidence: source name, version, location and the quoted sentence from the stored passage; the words located in the text.
+    const resourcesNow=await effectiveResources(q,pid,doc)
+    claims=await groundClaims(q,claims,{resources:new Map(resourcesNow.map(r=>[r.id,r])),sections:content.sections})
     const n=curN+1
     // Catalog items used, and for a Style step the filled Word file.
     const cat=await currentCatalog(q),guide=cat.contentTemplate(docRow)
@@ -460,7 +473,7 @@ const ops={
     }
     await q(`INSERT INTO ctis.version(project_id,document_id,step_id,n,content,claims,fill,file_id,basis,resources,catalog,note,past_issues,actor,actor_name,source,reference,supplied,checks)
       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
-      [pid,doc,step,n,json(content),json(claims),i.fill?json(i.fill):null,fileId,json(basis),json(await effectiveResources(q,pid,doc)),json(used),i.note,json(flagged),c.user.id,person(c.user),c.source,refUsed?json(refUsed):null,supplied?json(supplied):null,json(i.checks)])
+      [pid,doc,step,n,json(content),json(claims),i.fill?json(i.fill):null,fileId,json(basis),json(resourcesNow),json(used),i.note,json(flagged),c.user.id,person(c.user),c.source,refUsed?json(refUsed):null,supplied?json(supplied):null,json(checks)])
     // Findings: re-reported keys keep their thread and number; in a revision, findings on untouched sections carry over; others are superseded.
     const open=await q("SELECT id,number,key,anchor FROM ctis.thread WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND kind='finding' AND status='open'",[pid,doc,step])
     const keep=new Set(),saved=[]
@@ -504,7 +517,10 @@ const ops={
     if(fin.status==='awaiting_approval'&&fin.step===step){const p=c.access.project,to=await ownerEmail(q,p)
       await enqueue(q,{owner:p.owner_id,project:pid,recipient:to,category:'approval',dedupe:'approval:'+pid+':'+i.deliverable+':'+n,
         subject:docRow.name+' is ready for your approval',message:docNumber(doc)+' '+docRow.name+' in '+p.name+' has finished its last step ('+stepRow.name+', version '+n+'). Read it and approve the final document in TrialAgents CTIS.',link:mailLink(pid,i.deliverable)})}
-    return {deliverable:i.deliverable,n,status:documentStatuses(after,doc).find(x=>x.step===step),findings:saved,past_issues:flagged,file:fileId?(stepRow.type==='style'?docRow.filename+'_v'+n+'.docx':supplied?.name??null):null,
+    const notFound=claims.filter(x=>x.located===false).map(x=>({section:x.section,text:x.text}))
+    const unchecked=claims.filter(x=>x.kind==='source'&&x.source?.checked===false).map(x=>({section:x.section,text:x.text,passage:x.source.passage}))
+    return {deliverable:i.deliverable,n,status:documentStatuses(after,doc).find(x=>x.step===step),findings:saved,past_issues:flagged,
+      ...(notFound.length?{claims_not_in_text:notFound.slice(0,20)}:{}),...(unchecked.length?{claims_passage_missing:unchecked.slice(0,20)}:{}),file:fileId?(stepRow.type==='style'?docRow.filename+'_v'+n+'.docx':supplied?.name??null):null,
       next:c.access.owner||c.access.projectRole==='editor'?nextStep(after):null}
   }},
 
@@ -547,7 +563,8 @@ const ops={
         ?{title:d.name,sections:[{id:'S01',heading:'Held outside TrialAgents CTIS',blocks:[{type:'note',tone:'info',
           text:'The final file is held by the sponsor outside TrialAgents CTIS'+(i.sponsor_version?' (version '+i.sponsor_version+')':'')+'. Confirmed as ready by '+person(c.user)+' ('+c.source+') on '+when+'.'}]}]}
         :suppliedContent(d.name,chunks)
-      const readable=readableNote(name,textState(chunks.length,scan.scanned,scan.pages))
+      // Only a file that was given can be unreadable; one held outside has no text to read.
+      const readable=(i.file||i.resource)?readableNote(name,textState(chunks.length,scan.scanned,scan.pages)):null
       if(!content.sections.length)content.sections.push({id:'S01',heading:'',blocks:[{type:'note',tone:'warning',text:readable}]})
       else if(readable)content.sections[0].blocks=[{type:'note',tone:'warning',text:readable},...content.sections[0].blocks].slice(0,400)
       supplied={name:i.held_outside?'':name,kind:kind??null,held_outside:i.held_outside,sponsor_version:i.sponsor_version,...(resource?{resource}:{})}
