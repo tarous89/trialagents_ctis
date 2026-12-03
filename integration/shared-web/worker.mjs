@@ -1,10 +1,11 @@
 // TrialAgents CTIS background work in the shared service: apply the schema, publish the catalog, deliver email.
+// Intel's scripts/service-workers.mjs runs it as a worker thread beside the Pipeline and Outsource loops (one process
+// for the three, to fit the shared 512 MiB service); it restarts 15 s after it exits.
 import {readFile} from 'node:fs/promises'
 import {fileURLToPath} from 'node:url'
 import postgres from 'postgres'
-import {deliverMail} from '../app/lib/ctis/app/server/mail.mjs'
-import {publishCatalog} from '../app/lib/ctis/app/server/catalog.mjs'
-import {loadCatalogDir} from '../app/lib/ctis/app/server/catalog-files.mjs'
+import {deliverMail,renderMail} from '../app/lib/ctis/app/server/mail.mjs'
+import {publishCatalogDir} from '../app/lib/ctis/app/server/catalog-files.mjs'
 import {postgresStore} from '../app/lib/ctis/app/server/pg.mjs'
 
 const sql=postgres(process.env.DATABASE_URL,{max:1})
@@ -16,14 +17,17 @@ try{
     await tx`SELECT pg_advisory_xact_lock(hashtext('ctis.schema.v1'))`
     await tx.unsafe(await readFile(new URL('app/server/schema.sql',lib),'utf8')).simple()
   })
-  const release=await publishCatalog(db,await loadCatalogDir(fileURLToPath(new URL('catalog',lib))),{sha:process.env.RENDER_GIT_COMMIT??''})
-  console.log('ctis_catalog_release',release.release,release.published?'published':'unchanged')
+  // Reads and parses catalog/ only when its files (or the code that parses them) changed since the latest release.
+  const release=await publishCatalogDir(db,fileURLToPath(new URL('catalog',lib)),{sha:process.env.RENDER_GIT_COMMIT??''})
+  console.log('ctis_catalog_release',release.release,release.published?'published':release.read?'unchanged':'unchanged_not_read')
 }catch(e){console.error('ctis_start_failed',e.message);await sql.end();process.exit(1)}
 const from=process.env.CTIS_MAIL_FROM||'TrialAgents CTIS <no-reply@trialagents.com>'
 while(true){
   try{await deliverMail(db,async job=>{
+    // Plain text and HTML of the same message (mail.mjs renderMail).
+    const {subject,text,html}=renderMail(job)
     const res=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+process.env.RESEND_API_KEY,'Content-Type':'application/json','Idempotency-Key':'ctis/'+job.id},
-      body:JSON.stringify({from,to:[job.recipient],subject:job.subject,text:job.message+(job.link?'\n\nOpen in TrialAgents CTIS: '+job.link:'')+'\n\nChange which emails you get in Settings → Notifications.'}),signal:AbortSignal.timeout(10000)})
+      body:JSON.stringify({from,to:[job.recipient],subject,text,html}),signal:AbortSignal.timeout(10000)})
     if(!res.ok)throw new Error('Mail unavailable')
   })}catch{console.error('ctis_mail_retry_scheduled')}
   await new Promise(r=>setTimeout(r,15000))

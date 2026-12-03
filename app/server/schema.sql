@@ -156,6 +156,9 @@ CREATE TABLE IF NOT EXISTS ctis.catalog_item (
  file_name text, file_sha256 text, file bytea,
  PRIMARY KEY(release_id,id)
 );
+-- A hash of the catalog's source files and of the code that parses them: a deploy whose hash matches the latest
+-- release skips reading and parsing the catalog (scripts/ctis-worker.mjs, publishCatalogDir).
+ALTER TABLE ctis.catalog_release ADD COLUMN IF NOT EXISTS source_digest text;
 
 -- Text of stored sources, in chunks with locators (page, section), for search and quoting.
 CREATE TABLE IF NOT EXISTS ctis.resource_text (
