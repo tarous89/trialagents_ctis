@@ -223,26 +223,6 @@ index 5a077d7..4134f22 100644
    if (pathname === "/payment-test" || pathname === "/payment-test/") {
      const retired = siteAgentUrl(request, "/settings");
      retired.search = ""; // Never forward old checkout IDs or test parameters.
-diff --git a/scripts/start-render.mjs b/scripts/start-render.mjs
-index 98e6c59..af785e2 100644
---- a/scripts/start-render.mjs
-+++ b/scripts/start-render.mjs
-@@ -54,3 +54,15 @@ if(process.env.PIPELINE_ENABLED==='true'){
-   }
-   startPipelineMail();
- }
-+
-+// TrialAgents CTIS shares this service: its worker applies the schema, publishes the catalog and sends email.
-+if(process.env.CTIS_ENABLED!=='false'){
-+  function startCtisWorker(){
-+    if(stopping)return;
-+    const worker=spawn(process.execPath,['scripts/ctis-worker.mjs'],{stdio:'inherit',env:process.env});
-+    children.add(worker);
-+    worker.once('error',()=>console.error('ctis_worker_spawn_failed'));
-+    worker.once('close',()=>{children.delete(worker);if(!stopping)setTimeout(startCtisWorker,15000).unref();});
-+  }
-+  startCtisWorker();
-+}
 diff --git a/tests/oauth-journey.test.mjs b/tests/oauth-journey.test.mjs
 index 4eb83cf..58d9a29 100644
 --- a/tests/oauth-journey.test.mjs

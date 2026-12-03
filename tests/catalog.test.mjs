@@ -211,3 +211,35 @@ test('submission notes come from the country rows: who fills in, and who signs w
   assert.equal(t('investigator / authorised training provider','yes'),'Signed certificate from the training provider')
   assert.equal(t('assistant','no','trial'),null)
 })
+
+test('a deploy with unchanged catalog files does not read the catalog; the cache loads once and parses bodies on use',async()=>{
+  const {publishCatalogDir,catalogSourceDigest}=await import('../app/server/catalog-files.mjs')
+  const {cp,mkdtemp,appendFile,rm}=await import('node:fs/promises'),{tmpdir}=await import('node:os'),path=await import('node:path')
+  const pg=new PGlite(),db={transaction:fn=>pg.transaction(tx=>fn(async(sql,p)=>(await tx.query(sql,p)).rows))}
+  const dir=await mkdtemp(path.join(tmpdir(),'ctis-catalog-'))
+  try{
+    await pg.exec(await readFile(new URL('../app/server/schema.sql',import.meta.url),'utf8'))
+    await cp(catalogDir,dir,{recursive:true})
+    assert.deepEqual(await publishCatalogDir(db,dir,{sha:'a'}),{release:1,published:true,read:true})
+    assert.deepEqual(await publishCatalogDir(db,dir,{sha:'b'}),{release:1,published:false,read:false})
+    // A release published before source digests existed: read once, find the same catalog, record the digest.
+    await pg.query('UPDATE ctis.catalog_release SET source_digest=NULL')
+    assert.deepEqual(await publishCatalogDir(db,dir),{release:1,published:false,read:true})
+    assert.equal((await pg.query('SELECT source_digest FROM ctis.catalog_release')).rows[0].source_digest,await catalogSourceDigest(dir))
+    assert.deepEqual(await publishCatalogDir(db,dir),{release:1,published:false,read:false})
+    await appendFile(path.join(dir,'workflow/design.md'),'\nOne more line.\n')
+    assert.deepEqual(await publishCatalogDir(db,dir),{release:2,published:true,read:true})
+    // Concurrent first reads share one load of the release.
+    let loads=0
+    const cats=await db.transaction(q=>{
+      const counted=(s,p)=>{if(/FROM ctis\.catalog_item/.test(s))loads++;return q(s,p)}
+      return Promise.all([1,2,3].map(()=>currentCatalog(counted,{today:'2099-01-01'})))
+    })
+    assert.equal(loads,1);assert.equal(cats[0].release,2)
+    // A content template's parsed body is the one published.
+    const id='L1_SIS-ICF_adults_DE',item=cats[0].get(id)
+    const [stored]=(await pg.query('SELECT parsed FROM ctis.catalog_item WHERE release_id=2 AND id=$1',[id])).rows
+    assert.deepEqual(JSON.parse(JSON.stringify(item.parsed)),stored.parsed)
+    assert.ok(item.parsed.checklist.length>0);assert.deepEqual(JSON.parse(JSON.stringify(item)).parsed,stored.parsed)
+  }finally{await pg.close();await rm(dir,{recursive:true,force:true})}
+})

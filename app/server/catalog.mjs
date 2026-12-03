@@ -264,12 +264,17 @@ export function catalogView(release,{today=new Date().toISOString().slice(0,10)}
 }
 
 // ---------- publishing ----------
-export async function publishCatalog(db,built,{sha:gitSha=''}={}){
+// source: the hash of the files the catalog was built from (catalog-files.mjs catalogSourceDigest), kept on the release
+// so the next deploy with the same files can skip building it.
+export async function publishCatalog(db,built,{sha:gitSha='',source=null}={}){
   if(built.errors.length)throw new Error('The catalog has errors:\n'+built.errors.join('\n'))
   return db.transaction(async q=>{
     const [latest]=await q('SELECT id,digest FROM ctis.catalog_release ORDER BY id DESC LIMIT 1')
-    if(latest?.digest===built.digest)return {release:Number(latest.id),published:false}
-    const [rel]=await q('INSERT INTO ctis.catalog_release(sha,digest,items) VALUES($1,$2,$3) RETURNING id',[gitSha,built.digest,built.items.length])
+    if(latest?.digest===built.digest){
+      if(source)await q('UPDATE ctis.catalog_release SET source_digest=$2 WHERE id=$1',[latest.id,source])
+      return {release:Number(latest.id),published:false}
+    }
+    const [rel]=await q('INSERT INTO ctis.catalog_release(sha,digest,items,source_digest) VALUES($1,$2,$3,$4) RETURNING id',[gitSha,built.digest,built.items.length,source])
     for(const i of built.items)
       await q(`INSERT INTO ctis.catalog_item(release_id,id,category,version,effective,name,use_when,header,body,parsed,tags,file_name,file_sha256,file)
         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
@@ -279,19 +284,31 @@ export async function publishCatalog(db,built,{sha:gitSha=''}={}){
   })
 }
 
-// The current release without file bytes, cached per release.
+// The current release without file bytes, cached per release (one copy: concurrent first reads share one load).
+// A content item's parsed body is not kept: it is parsed again from the body when a step reads it, and kept on that
+// item only, so the cache holds each template's text once (the full catalog's parsed copies are about as large again).
 const cache=new Map()
+const cachedItem=r=>{
+  const item={id:r.id,category:r.category,version:r.version,effective:r.effective,name:r.name,use_when:r.use_when,header:r.header,body:r.body,
+    tags:r.tags??undefined,file:r.file_name?{path:r.file_name,sha256:r.file_sha256}:undefined}
+  if(r.category==='content'){
+    let parsed
+    Object.defineProperty(item,'parsed',{enumerable:true,configurable:true,get:()=>parsed??=parseContentBody(item.body).parsed})
+  }
+  return item
+}
 export async function currentCatalog(q,options){
   const [rel]=await q('SELECT id FROM ctis.catalog_release ORDER BY id DESC LIMIT 1')
   if(!rel)return catalogView({id:null,items:[]},options)
   const id=Number(rel.id)
   if(!cache.has(id)){
-    const rows=await q('SELECT id,category,version,effective,name,use_when,header,body,parsed,tags,file_name,file_sha256 FROM ctis.catalog_item WHERE release_id=$1 ORDER BY id',[id])
-    cache.clear()
-    cache.set(id,{id,items:rows.map(r=>({id:r.id,category:r.category,version:r.version,effective:r.effective,name:r.name,use_when:r.use_when,header:r.header,body:r.body,
-      parsed:r.parsed??undefined,tags:r.tags??undefined,file:r.file_name?{path:r.file_name,sha256:r.file_sha256}:undefined}))})
+    const load=q('SELECT id,category,version,effective,name,use_when,header,body,tags,file_name,file_sha256 FROM ctis.catalog_item WHERE release_id=$1 ORDER BY id',[id])
+      .then(rows=>({id,items:rows.map(cachedItem)}))
+    cache.clear();cache.set(id,load)
+    // A failed read is not cached: the next request tries again.
+    load.catch(()=>{if(cache.get(id)===load)cache.delete(id)})
   }
-  return catalogView(cache.get(id),options)
+  return catalogView(await cache.get(id),options)
 }
 export async function catalogFile(q,release,id){
   const [r]=await q('SELECT file_name,file FROM ctis.catalog_item WHERE release_id=$1 AND id=$2 AND file IS NOT NULL',[release,id])
