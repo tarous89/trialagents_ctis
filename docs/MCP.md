@@ -139,7 +139,8 @@ Why the server writes the file rather than Claude: Claude can only edit a .docx 
 | Send for revision | Saves replies still being typed, then posts "Revise #4 … Call get_ctis_step with project …, deliverable D04-QC and revise: true, workspace_context …" into the chat | Disabled, tooltip "Available in Claude or ChatGPT" |
 | Run the plan | No button: the user asks in the chat. A waiting step opens nothing; its tooltip says what starts it ("Ask ChatGPT to generate this document.", "Runs after Draft.", "Draft needs your action first …") | Same, naming Claude or ChatGPT |
 | Comment (on selected words or the whole document), reply in place, edit your own, resolve | Yes; shown at once and saved behind, one request each | Yes |
-| Ignore and continue, Approve, Share, Download, Versions, Restore, Duplicate, Upload | Yes | Yes |
+| Ignore and continue | Saves it, then posts "I moved on past the open comments on #4 … Continue the plan: call get_ctis_step …" into the chat, so the assistant generates the next document | Saves it; the user asks Claude or ChatGPT |
+| Approve, Share, Download, Versions, Restore, Duplicate, Upload | Yes | Yes |
 
 Empty states point to the assistant first.
 

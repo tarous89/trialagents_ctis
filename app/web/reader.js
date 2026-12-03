@@ -123,7 +123,7 @@ function bottom(){
   const btns=[]
   if(latest&&canEdit&&s.status==='action_required')btns.push(s.continued
     ?'<button type="button" class="btn" data-undo-continue title="Stop the next step from running past the open issues">'+icon('rewind')+' Undo continue</button>'
-    :'<button type="button" class="btn" data-continue title="Let the next step run. The issues here stay open and still need action.">'+icon('skip')+' Ignore and continue</button>')
+    :'<button type="button" class="btn" data-continue title="'+(host==='browser'?'Let the next step run. The issues here stay open and still need action.':'Leave the open comments for now and ask '+E(window.ctisHost?.name??'the assistant')+' to generate the next document. They stay open and still need action.')+'">'+icon('skip')+' Ignore and continue</button>')
   const isLast=data.final.step===data.step.id,approvable=role==='owner'&&latest&&isLast&&(s.status==='done'||(s.status==='action_required'&&s.continued))&&!(data.final.status==='approved'&&data.final.version===v.n)
   // Revise: the assistant writes the next version from the comments and replies. Named for what it does.
   if(canEdit&&v&&latest&&!supplyStep()){
@@ -257,6 +257,11 @@ function reviseMessage(){
     +'Call get_ctis_step with project '+ctx.project+', deliverable '+ctx.code+' and revise: true'+(wc?', workspace_context '+wc:'')
     +'. It returns version '+v.n+', the open comments with my replies and any changed sources. Then save version '+(v.n+1)+' with only the changed sections and a one-line answer to each comment.'
 }
+function continueMessage(){
+  const {data}=ctx,doc=data.document,plan=nav.state?.plan?.project,wc=window.ctisHost?.workspaceContext
+  return 'I moved on past the open comments on '+docNo(doc.id)+' '+doc.name+' ('+data.step.name+', '+ctx.code+') in TrialAgents CTIS'+(plan?' project '+plan.name:'')+'; they stay open. '
+    +'Continue the plan: call get_ctis_step with project '+ctx.project+(wc?' and workspace_context '+wc:'')+', without a deliverable, and generate the next document it returns.'
+}
 document.addEventListener('click',async e=>{
   if(!ctx)return
   const b=e.target.closest('button,a,.para');if(!b||!b.closest('#overlay,#drawer'))return
@@ -287,7 +292,12 @@ document.addEventListener('click',async e=>{
       return await optimistic(ts=>{const t=ts.find(x=>x.number===number);t.status='resolved'},()=>write('thread.resolve',{project:ctx.project,input:{deliverable:ctx.code,number}}),'Resolved #'+number)}
     if(d.reopen){const number=+d.reopen
       return await optimistic(ts=>{const t=ts.find(x=>x.number===number);t.status='open'},()=>write('thread.reopen',{project:ctx.project,input:{deliverable:ctx.code,number}}),'Reopened #'+number)}
-    if(d.continue!==undefined)return write('continue.set',{project:ctx.project,input:{deliverable:ctx.code,n:ctx.data.version.n}}).then(()=>changed(host==='browser'?'The next step can run. The issues here stay open.':'The next step can run; the issues here stay open. Ask '+window.ctisHost.name+' in the chat to continue.'))
+    if(d.continue!==undefined){
+      await write('continue.set',{project:ctx.project,input:{deliverable:ctx.code,n:ctx.data.version.n}})
+      // Inside an assistant, moving on also asks it for the next document of the plan.
+      if(host!=='browser'){const msg=continueMessage();await changed();return askAssistant(msg)}
+      return changed('The next step can run. The issues here stay open.')
+    }
     if(d.undoContinue!==undefined)return write('continue.undo',{project:ctx.project,input:{deliverable:ctx.code}}).then(()=>changed('Continue undone'))
     if(d.approve)return write('approval.create',{project:ctx.project,input:{deliverable:ctx.code,n:+d.approve}}).then(()=>changed('Final document approved'))
     if(d.versions!==undefined)return versionsDrawer()
