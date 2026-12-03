@@ -42,10 +42,12 @@ test('a scanned protocol is stored and said plainly; a few scanned pages are; a 
   assert.match(scan.note,/text-based PDF/);assert.match(scan.note,/Word \(\.docx\)/);assert.match(scan.note,/paste the synopsis/)
   assert.match(scan.next_hint,/^Tell the user now, in plain words: "Protocol scan.pdf" has no machine-readable text/)
   assert.doesNotMatch(scan.next_hint,/can search and quote it/)
+  // Two ways on: a readable file for the best accuracy, or the assistant reads the scan in the chat (never the app).
+  assert.match(scan.note,/For the best accuracy/);assert.match(scan.note,/the assistant can read the scan in the chat and record the main study information as text, for the user to check/)
 
   // Partly scanned (4 of 10 pages): what is readable is searchable, the rest is said.
   const part=await record('Protocol part-scan',await pdf(6,4))
-  assert.equal(part.text,'partial');assert.match(part.note,/4 of 10 pages have no machine-readable text/)
+  assert.equal(part.text,'partial');assert.match(part.note,/4 of 10 pages have no machine-readable text/);assert.match(part.note,/need, for the best accuracy ask the user/)
   // One scanned signature page in eleven: nothing to say.
   const signed=await record('Protocol signed',await pdf(10,1))
   assert.equal(signed.text,'searchable');assert.equal(signed.note,null);assert.match(signed.next_hint,/can search and quote it/)
@@ -82,4 +84,16 @@ test('a scanned protocol is stored and said plainly; a few scanned pages are; a 
   assert.equal(pasted.stored,true);assert.equal(pasted.text,'searchable');assert.equal(pasted.note,null)
   const recist=await run(owner,{op:'source.search',project,input:{query:'RECIST'}})
   assert.equal(recist.passages[0].name,'Protocol synopsis (pasted)');assert.deepEqual(recist.passages[0].locator,{section:'Endpoints'})
+})
+
+test('Claude and ChatGPT are told they may read a scan in the chat, after offering a readable file',async()=>{
+  const {instructions}=await import('../mcp/tools.mjs')
+  const texts={shared:instructions,chatgpt:await readFile(new URL('../mcp/http.mjs',import.meta.url),'utf8'),
+    chatgptSkill:await readFile(new URL('../plugins/chatgpt/skills/ctis/SKILL.md',import.meta.url),'utf8'),
+    claudeSkill:await readFile(new URL('../plugins/claude/skills/ctis/SKILL.md',import.meta.url),'utf8')}
+  for(const [where,t] of Object.entries(texts)){
+    assert.match(t,/offer to read the scan in the chat \(your own OCR\)/,where)
+    assert.match(t,/Let the user choose: a readable file or pasted text is the most accurate/,where)
+    assert.match(t,/\(read from scan\)/,where);assert.match(t,/TrialAgents CTIS itself does not read scans/,where)
+  }
 })
