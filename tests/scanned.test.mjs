@@ -70,6 +70,12 @@ test('a scanned protocol is stored and said plainly; a few scanned pages are; a 
   const v=await run(owner,{op:'deliverable.read',project,input:{deliverable:'D01-DR'}})
   assert.match(JSON.stringify(v.version.content),/no machine-readable text/)
 
+  // Held outside: no file, so nothing to say about its text.
+  const outside=await run(owner,{op:'plan.save',project,requestId:randomUUID(),revision:(await run(owner,{op:'project.read',project,input:{}})).project.revision,input:{documents:[{id:'D01',name:'Protocol',part:'I',country:'EU',language:'en',code:'D1_protocol',supplied:true},{id:'D02',name:'IB',part:'I',country:'EU',language:'en',code:'E1_IB',supplied:true}],steps:[{type:'draft'},{type:'checklist'}]}},'ChatGPT')
+  assert.ok(outside.project)
+  await run(owner,{op:'document.supply',project,requestId:randomUUID(),input:{document:'D02',held_outside:true,sponsor_version:'7.0'}},'ChatGPT')
+  const held=await run(owner,{op:'deliverable.read',project,input:{deliverable:'D02-DR'}})
+  assert.doesNotMatch(JSON.stringify(held.version.content),/machine-readable/)
   // The user pastes the synopsis instead: recorded as text, searchable at once, nothing to say.
   const pasted=JSON.parse((await call('save_ctis',{action:'record_resource',request_id:randomUUID(),project,category:'source',name:'Protocol synopsis (pasted)',type:'Protocol',version:'2.0',attach_to_project:true,
     text:'# Synopsis\nStudy population: adults with advanced NSCLC, ECOG 0 to 1.\n# Endpoints\nPrimary: objective response rate by RECIST 1.1 at week 24.'})).content[0].text)

@@ -75,7 +75,7 @@ The workspace inside Claude is one bundled file (an MCP App) and makes no reques
 
 ## 5. The loop
 
-**Default steps:** Draft → Source QC → Style. The Draft step checks its output against the content template's checklist (and the planning checklist row) before saving, so no separate Checklist step is needed. Comments can be added on any deliverable at any step. Optional steps the assistant can add when the user wants them: Checklist, Team review, Internal guidelines, and custom steps.
+**Default steps:** Draft → Checklist → Source QC → Style. Each step shows the user what it is about: Draft the text with what is missing highlighted; Checklist the checklist with a result per item; Source QC every fact underlined, with its source and passage; Style the Word package. Comments can be added on any deliverable at any step. Optional steps: Team review, Internal guidelines, and custom steps.
 
 **Plan.** Claude reads the planning guide, the planning checklists and the naming instructions, then saves the plan with `save_ctis` `save_plan`. With the plan it saves `planning`: the study's populations (id, label, description, reason), the Part I scope (`in_plan`, `completed_outside`, `later`), the reference package (country and language) and the format choice (`sponsor_format`, `country_format`). Each document may name its `population` and the document it is adapted from (`based_on`, another document of the plan, no cycles). The planning guide (`catalog/workflow/planning.md`) says how to decide populations and recommends the reference-package order. The plan opens in the workspace straight away. There is no separate confirmation: the user asks for changes in the chat (each saves a new plan revision), and says when to start.
 

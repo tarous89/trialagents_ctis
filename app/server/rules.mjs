@@ -19,7 +19,7 @@ export const sectionId=z.string().regex(/^[A-Za-z0-9_.-]{1,40}$/,'must be a shor
 
 export const stepTypes={draft:'DR',checklist:'CL',qc:'QC',style:'ST',team:'TR',guide:'IG',custom:'CS'}
 export const stepNames={draft:'Draft',checklist:'Checklist',qc:'Source QC',style:'Style',team:'Team review',guide:'Internal guidelines',custom:'Custom step'}
-export const defaultSteps=['draft','qc','style']
+export const defaultSteps=['draft','checklist','qc','style']
 
 // Documents CTIS publishes in a version 'for publication' (EMA/194159/2023 Annex I v2.2, Table II): the protocol, its
 // synopsis and patient-facing documents (D1, D4), the SmPC (E2), recruitment arrangements and material (K1, K2) and
@@ -52,7 +52,8 @@ export const changes=z.strictObject({
 export const claim=z.strictObject({
   section:sectionId, text:text(4000).min(1),
   kind:z.enum(['source','standard','user','site','blank']),
-  source:z.strictObject({resource:uuid.optional(),catalog:text(200).optional(),name:text(300).default(''),version:text(50).default(''),locator:text(300).default(''),quote:text(4000).default('')}).optional(),
+  // passage: the stored passage number (read_ctis sources); the server fills name, version, locator and quote from it.
+  source:z.strictObject({resource:uuid.optional(),passage:z.int().min(0).optional(),catalog:text(200).optional(),name:text(300).default(''),version:text(50).default(''),locator:text(300).default(''),quote:text(4000).default('')}).optional(),
   supplied_by:text(200).optional()
 })
 export const finding=z.strictObject({
@@ -92,7 +93,8 @@ export const inputs={
     fill:z.record(z.string(),z.unknown()).optional(), catalog:z.array(z.strictObject({id:text(200),version:text(50)})).max(50).default([]),
     note:text(1000).default(''), continue_past:z.boolean().default(false),
     // Checklist results, kept apart from the document text.
-    checks:z.array(z.strictObject({id:text(60).min(1),result:z.enum(['passed','fixed','finding','not_applicable']),note:text(1000).default('')})).max(500).default([])
+    // source_qc: a fact-comparison item left to the Source QC step.
+    checks:z.array(z.strictObject({id:text(60).min(1),result:z.enum(['passed','fixed','finding','not_applicable','source_qc']),note:text(1000).default(''),section:sectionId.optional()})).max(500).default([])
   }).refine(v=>!(v.content&&v.changes),'send either content or changes, not both'),
   // A supplied document's file: uploaded here, a stored source, or confirmed as held outside TrialAgents CTIS.
   'document.supply':z.strictObject({document:documentId,resource:uuid.optional(),

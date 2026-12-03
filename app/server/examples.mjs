@@ -28,7 +28,7 @@ export async function seedExamples(run,{db}){
     {id:'D04',name:'Subject information sheet and informed consent form – adults',part:'II',country:'DE',language:'de',code:'L1_SIS-ICF',variant:'adults',filename:'L1_SIS-ICF_adults_DE_de'},
     {id:'D05',name:'Recruitment arrangements',part:'II',country:'DE',language:'en',code:'K1_recruitment-arrangements',filename:'K1_recruitment-arrangements_DE_en'},
     {id:'D07',name:'Subject information sheet and informed consent form – adults',part:'II',country:'ES',language:'es',code:'L1_SIS-ICF',variant:'adults',filename:'L1_SIS-ICF_adults_ES_es'}],
-    steps:[{type:'draft'},{type:'qc'},{type:'checklist'},{type:'style'}],not_applicable:[{document:'D01',step:'ST'},{document:'D01',step:'CL'},
+    steps:[{type:'draft'},{type:'checklist'},{type:'qc'},{type:'style'}],not_applicable:[{document:'D01',step:'ST'},{document:'D01',step:'CL'},
       ...['D02','D03','D06'].flatMap(d=>[{document:d,step:'QC'},{document:d,step:'ST'}]),...['D04','D05','D07'].map(d=>({document:d,step:'CL'}))]},{revision:0})
   // Part I documents supplied by the sponsor: the protocol as a PDF (checked, approved and redacted), the IB held outside, the IMPD awaiting its file.
   const pdf=await PDFDocument.create(),font=await pdf.embedFont(StandardFonts.Helvetica),page=pdf.addPage([595,842])
@@ -36,16 +36,18 @@ export async function seedExamples(run,{db}){
   page.drawText('Sponsor signatory: Dr. Lena Brandt, Head of Clinical Development',{x:60,y:740,size:10,font})
   pdf.addPage([595,842]).drawText('4.1 Study population: male or female adults aged 18 years or older.',{x:60,y:780,size:11,font})
   await w(alex,'document.supply',p,{document:'D02',file:{name:'EX-101 protocol v3.0.pdf',mime:'application/pdf',content_base64:Buffer.from(await pdf.save()).toString('base64')},sponsor_version:'3.0'})
-  await w(alex,'version.save',p,{deliverable:'D02-CL',base:0,note:'S01–S07 passed.'})
+  await w(alex,'version.save',p,{deliverable:'D02-CL',base:0,note:'S01–S07 passed.',checks:[
+    ...['S01','S02','S03','S04','S05','S06'].map(id=>({id,result:'passed'})),{id:'S07',result:'passed',note:'Published: the redacted version removes the signatory’s name.'}]})
   await w(alex,'approval.create',p,{deliverable:'D02-CL',n:1},{},'web')
   await w(alex,'redaction.save',p,{document:'D02',terms:[{text:'Lena Brandt',category:'name'}],pdf_method:'pages_as_images'})
   await w(alex,'document.supply',p,{document:'D03',held_outside:true,sponsor_version:'7.0'})
-  await w(alex,'version.save',p,{deliverable:'D03-CL',base:0,findings:[{category:'conflict',text:'IB edition 7.0 covers EX-101 tablets only; the protocol also uses the oral solution.',key:'ib-formulation'}]})
+  await w(alex,'version.save',p,{deliverable:'D03-CL',base:0,findings:[{category:'conflict',text:'IB edition 7.0 covers EX-101 tablets only; the protocol also uses the oral solution.',key:'ib-formulation'}],
+    checks:[{id:'S01',result:'passed'},{id:'S02',result:'finding',note:'The IB covers the tablets only; the protocol also uses the oral solution.'},{id:'S03',result:'passed'},{id:'S04',result:'passed'},{id:'S05',result:'not_applicable',note:'Held outside TrialAgents CTIS.'},{id:'S06',result:'passed'},{id:'S07',result:'not_applicable'}]})
   const synopsis=doc('Protocol synopsis',['S01','Population','The study enrols adults aged 18 years or older with condition Y.'],['S02','Visit schedule',{type:'timeline',items:[{label:'Week 0',detail:'Baseline'},{label:'Week 6',detail:'Telephone call'},{label:'Week 12',detail:'Follow-up visit'}]}])
   await w(alex,'version.save',p,{deliverable:'D01-DR',base:0,content:synopsis})
   await w(alex,'version.save',p,{deliverable:'D01-QC',base:0,content:synopsis,claims:[
     {section:'S01',text:'adults aged 18 years or older',kind:'source',source:{resource:protocol.resource,name:'EX-101 study protocol',version:'3.0',locator:'§4.1',quote:'Male or female adults aged 18 years or older.'}},
-    {section:'S02',text:'follow-up at week 12',kind:'source',source:{resource:protocol.resource,name:'EX-101 study protocol',version:'3.0',locator:'Schedule of activities',quote:'The follow-up visit takes place at week 12.'}}]})
+    {section:'S02',text:'Follow-up visit',kind:'source',source:{resource:protocol.resource,name:'EX-101 study protocol',version:'3.0',locator:'Schedule of activities',quote:'The follow-up visit takes place at week 12.'}}]})
   await w(alex,'approval.create',p,{deliverable:'D01-QC',n:1},{},'web')
   const pis=doc('Patienteninformation und Einwilligungserklärung',
     ['S00','',{type:'table',style:'info',header:false,rows:[['Titel der Studie','Eine Studie zu EX-101 bei Erwachsenen mit Erkrankung Y'],['Prüfplannummer','EX-101-03, Version 3.0'],['Sponsor','Example Bio GmbH'],['Prüfarzt/Prüfärztin','[[Name nicht angegeben]]']]}],

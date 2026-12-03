@@ -10,7 +10,7 @@ import {nav} from './nav.js'
 
 export const state={view:'projects',project:null,deliverable:null,section:'Personal',filters:{},account:null,plan:null}
 const assistantUrl={Claude:'https://ctis.trialagents.com/ctis-info/connectors#claude',ChatGPT:'https://ctis.trialagents.com/ctis-info/connectors#chatgpt'}
-const stepCodes={draft:'Draft',qc:'Source QC',style:'Style',checklist:'Checklist',team:'Team review',guide:'Internal guidelines',custom:'Custom step'}
+const stepCodes={draft:'Draft',checklist:'Checklist',qc:'Source QC',style:'Style',team:'Team review',guide:'Internal guidelines',custom:'Custom step'}
 
 // ---------- navigation ----------
 function readUrl(){
@@ -170,7 +170,7 @@ async function planPage(){
   const docs=plan.documents.filter(d=>(!f.part||d.part===f.part)&&(!f.country||d.country===f.country)&&(!f.language||d.language===f.language)&&(!f.action||actionNeeded(d)))
   // No plan yet: the same table with the default steps and no rows; it fills in as the plan is agreed in the chat.
   const empty=!plan.documents.length
-  const steps=plan.steps.length?plan.steps:[{id:'DR',name:'Draft'},{id:'QC',name:'Source QC'},{id:'ST',name:'Style'}]
+  const steps=plan.steps.length?plan.steps:[{id:'DR',name:'Draft'},{id:'CL',name:'Checklist'},{id:'QC',name:'Source QC'},{id:'ST',name:'Style'}]
   const cell=(d,c)=>{
     if(c.status==='not_applicable')return '<td class="workcell"><span class="state na" title="Not part of the plan for this document">Not applicable</span></td>'
     // Supplied documents: the first step shows the sponsor's file ("Supplied") instead of a draft.
@@ -270,7 +270,7 @@ function stepsDialog(){
     +'<button type="button" class="iconbtn" data-step-move="'+i+'|-1" aria-label="Move up" title="Move up"'+(i?'':' disabled')+'>'+icon('up')+'</button><button type="button" class="iconbtn" data-step-move="'+i+'|1" aria-label="Move down" title="Move down"'+(i<list.length-1?'':' disabled')+'>'+icon('down')+'</button>'
     +'<button type="button" class="iconbtn" data-step-pause="'+i+'" title="'+(s.paused?'Resume':'Pause')+' this step for every document" aria-label="'+(s.paused?'Resume':'Pause')+'">'+icon(s.paused?'play':'skip')+'</button><button type="button" class="iconbtn" data-step-remove="'+i+'" title="Remove from the plan" aria-label="Remove"'+(list.length>1?'':' disabled')+'>'+icon('minus')+'</button></div></div>').join('')}
   modal('<div class="modalhead"><div><h2 id="overlaytitle">Edit plan steps</h2></div><button type="button" class="iconbtn" data-close aria-label="Close">'+icon('close')+'</button></div>'
-    +'<div class="modalbody pad"><p class="note">The steps every document goes through, in order. The Draft step already checks the content template’s checklist.</p><div id="steplist"></div>'
+    +'<div class="modalbody pad"><p class="note">The steps every document goes through, in order: Draft (structure and what is missing), Checklist (completeness), Source QC (every fact against its source), Style (the Word package).</p><div id="steplist"></div>'
     +'<div class="rowbtns"><label class="field">Add a step<select id="addstep">'+options(Object.entries(stepCodes).filter(([k])=>k==='custom'||!list.some(s=>s.type===k)))+'</select></label><button type="button" class="btn" data-step-add>Add</button></div>'
     +'<div class="rowbtns"><button type="button" class="btn primary" data-steps-save>Save steps</button><button type="button" class="btn" data-close>Cancel</button></div></div>')
   draw()
@@ -279,7 +279,7 @@ function stepsDialog(){
     if(b.dataset.stepMove){const [i,d]=b.dataset.stepMove.split('|').map(Number);[list[i],list[i+d]]=[list[i+d],list[i]];draw()}
     if(b.dataset.stepPause!==undefined){list[+b.dataset.stepPause].paused=!list[+b.dataset.stepPause].paused;draw()}
     if(b.dataset.stepRemove!==undefined){list.splice(+b.dataset.stepRemove,1);draw()}
-    if(b.hasAttribute('data-step-add')){const type=$('#addstep').value,at=list.findIndex(s=>s.type==='style');list.splice(at<0?list.length:at,0,{type,name:stepCodes[type],instruction:'',paused:false});draw()}
+    if(b.hasAttribute('data-step-add')){const type=$('#addstep').value,at=type==='checklist'&&list.some(s=>s.type==='qc')?list.findIndex(s=>s.type==='qc'):list.findIndex(s=>s.type==='style');list.splice(at<0?list.length:at,0,{type,name:stepCodes[type],instruction:'',paused:false});draw()}
     if(b.hasAttribute('data-steps-save')){
       const na=plan.documents.flatMap(d=>d.cells.filter(c=>c.status==='not_applicable'&&!plan.steps.find(s=>s.id===c.step)?.paused).map(c=>({document:d.id,step:c.step}))).filter(x=>list.some(s=>s.id===x.step))
       await write('plan.save',{project:plan.project.id,revision:plan.project.revision,input:{

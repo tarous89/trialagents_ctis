@@ -1,12 +1,12 @@
 ---
 id: draft
 name: Draft
-version: 1.2
-effective: 2026-11-29
+version: 1.3
+effective: 2026-12-03
 use_when: Running a Draft step.
 applies_to: [draft]
 ---
-Write the document from the content template, the sources and the fill levels, then check it against the template checklist.
+Write the document from the content template, the sources and the fill levels. The Draft is about structure and what is missing: the user reviews it for the sections and the information only they can supply. The Checklist step checks completeness and Source QC checks every fact later, so do not run the template checklist here and do not send claims.
 
 - **Participant documents** (patient-facing): the country's content template is the starting point for structure, national wording, content and layout. The study facts come from the protocol and, for an adapted document (the step's `reference` is set), from the reference document of the same population (`reference.content`, its approved or latest version): procedures, visits, risks, payments and contacts. Do not carry over the reference's structure or national wording. Study content the country template has no place for goes where it fits best; say where in `note`. If `reference.approved` is false, the user has agreed to go ahead with that version; say so in `note`.
 - **Other adapted documents**: start from the reference document's content, translate it, and apply this country's content template, national notes and checklist. With `format_choice: sponsor_format`, keep the reference's structure as far as the country allows.
@@ -21,6 +21,6 @@ Write the document from the content template, the sources and the fill levels, t
 - `blank`: leave the section empty.
 - Participant-facing documents: plain language in the document's language, short sentences, second person.
 - Styling: follow the step's styling instructions (general first, then the specific ones for this document and country, which win). Choose blocks accordingly: tables, timelines, notes and lists, not only paragraphs.
-- Before saving, go through the template checklist (C01, C02, …) and the planning checklist row for this document. Fix what you can; report what you cannot as findings. Mention in `note` which items you fixed.
+- Before saving, make sure every section of the content template is there (in order, with its ids) and says what its "Must say" asks, as far as the sources allow. Mark everything missing with [[...]].
 - Report findings for anything the user must supply or decide. Fix what you can from the sources before saving.
 - Save the full content with `save_ctis` (`save_version`, `base` = current version number, 0 for the first).
