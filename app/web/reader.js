@@ -291,20 +291,32 @@ function findText(root,text){
 }
 const changed=async(msg)=>{if(msg)toast(msg);ctx.n=undefined;await load();ctx.onChange?.()}
 // A thread change answers with the deliverable's threads and status: no second request, and the plan refreshes behind.
+// The plan behind shows only each step's status: it is refreshed only when this change moved it (a new comment, the
+// last thread resolved), never for a reply or an edit.
 function reviewed(r,msg){
   if(!ctx)return
   if(r?.threads)ctx.data.threads=r.threads
+  const moved=r?.status&&JSON.stringify(r.status)!==JSON.stringify(ctx.data.status)
   if(r?.status)ctx.data.status=r.status
   if(msg)toast(msg)
-  redrawSidebar();ctx.onChange?.()
+  redrawSidebar();if(moved)ctx.onChange?.()
 }
 // Shown at once, saved behind: the change appears immediately and is replaced by the server's answer.
-async function optimistic(apply,request,msg){
+// Every such save is tracked until it ends: Send for revision waits for them (see settled), so the assistant reads
+// what the person sees on screen. A reply sent with Enter leaves the drafts at once, before its save finishes.
+const saving=new Set()
+function optimistic(apply,request,msg){
   const before=structuredClone(ctx.data.threads),code=ctx.code
   apply(ctx.data.threads);redrawSidebar()
-  try{const r=await request();if(ctx?.code===code)reviewed(r,msg)}
-  catch(err){if(ctx?.code===code){ctx.data.threads=before;redrawSidebar()};throw err}
+  const job=(async()=>{
+    try{const r=await request();if(ctx?.code===code)reviewed(r,msg)}
+    catch(err){if(ctx?.code===code){ctx.data.threads=before;redrawSidebar()};throw err}
+  })()
+  saving.add(job);job.finally(()=>saving.delete(job)).catch(()=>{})
+  return job
 }
+// Waits until no reply, comment or edit is still being saved. A failed one puts its text back in the drafts first.
+async function settled(){while(saving.size)await Promise.allSettled([...saving])}
 
 // ---------- dialogs ----------
 function versionsDrawer(){
@@ -343,7 +355,11 @@ function reviseMessage(){
   return 'Revise '+docNo(doc.id)+' '+doc.name+' ('+data.step.name+', '+ctx.code+') in TrialAgents CTIS'+(plan?' project '+plan.name:'')+' from my comments and replies. '
     +'Call get_ctis_step with project '+ctx.project+', deliverable '+ctx.code+' and revise: true'+(wc?', workspace_context '+wc:'')
     +'. It returns version '+v.n+', the open comments with my replies and any changed sources. Then save version '+(v.n+1)+' with only the changed sections and a one-line answer to each comment.'
+    +reopenLine({deliverable:ctx.code})
 }
+// The workspace_context above is the one this view was opened with. If the conversation's is another, the call does not
+// run; the assistant reopens the workspace and repeats it, rather than asking the person to click again.
+const reopenLine=({deliverable}={})=>' If a call says to open the workspace first, call open_ctis with project '+ctx.project+(deliverable?' and deliverable '+deliverable:'')+' and repeat the call yourself.'
 // A fact: its card in the Sources panel, with the passage around it once loaded.
 async function openClaim(i){
   const c=ctx.data.version?.claims?.[i];if(!c)return
@@ -361,6 +377,7 @@ function continueMessage(){
   const {data}=ctx,doc=data.document,plan=nav.state?.plan?.project,wc=window.ctisHost?.workspaceContext
   return 'I moved on past the open comments on '+docNo(doc.id)+' '+doc.name+' ('+data.step.name+', '+ctx.code+') in TrialAgents CTIS'+(plan?' project '+plan.name:'')+'; they stay open. '
     +'Continue the plan: call get_ctis_step with project '+ctx.project+(wc?' and workspace_context '+wc:'')+', without a deliverable, and generate the next document it returns.'
+    +reopenLine()
 }
 document.addEventListener('click',async e=>{
   if(!ctx)return
@@ -423,12 +440,22 @@ document.addEventListener('click',async e=>{
       return inviteDialog()
     }
     if(d.revise!==undefined&&host!=='browser'){
-      // Replies still being typed are saved first, so the assistant reads them.
-      const n=ctx.data.version.n
-      for(const [number,text] of Object.entries(ctx.drafts).filter(([,t])=>t.trim())){
-        reviewed(await write('thread.reply',{project:ctx.project,input:{deliverable:ctx.code,number:+number,text:text.trim()}}));delete ctx.drafts[number]}
-      await askAssistant(reviseMessage());ctx.sent=n
-      const bar=$('#reader-bottom');if(bar)bar.innerHTML=bottom()
+      if(ctx.revising)return
+      const c=ctx,n=c.data.version.n
+      c.revising=true;b.disabled=true
+      try{
+        // Replies already sent must be saved before the assistant reads them; replies still being typed are saved now.
+        if(saving.size){toast('Saving your replies…');await settled()}
+        if(ctx!==c)return
+        // One at a time: the server takes the project's lock for each, and the last answer then holds every reply.
+        for(const [number,text] of Object.entries(c.drafts).filter(([,t])=>t.trim())){
+          const r=await write('thread.reply',{project:c.project,input:{deliverable:c.code,number:+number,text:text.trim()}})
+          delete c.drafts[number];if(ctx===c)reviewed(r)
+        }
+        if(ctx!==c)return
+        await askAssistant(reviseMessage());c.sent=n
+        const bar=$('#reader-bottom');if(bar)bar.innerHTML=bottom()
+      }finally{c.revising=false;b.disabled=false}
       return
     }
     if(b.id==='selection-toolbar'){

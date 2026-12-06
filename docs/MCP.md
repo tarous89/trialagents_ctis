@@ -41,7 +41,9 @@ Why one write tool: Claude asks per tool, so each extra write tool is another pr
 
 Why only three read tools: claude.ai asks once per tool, read-only tools included (testing 0.1.6 took five prompts before the first plan). `read_ctis` therefore holds every lookup, chosen with `what`, while `open_ctis` (it displays the view) and `get_ctis_step` (the run loop) keep their own jobs. A conversation asks at most four times, three before the first plan; users can also set the connector's tools to Always allow.
 
-Workspace first (as Pipeline): `open_ctis` and every `save_ctis` result carry a `workspace_context`, an HMAC of the connection's token and user (and ChatGPT's session) that the model cannot guess. `read_ctis`, `get_ctis_step` and `save_ctis` run only with it; without it they return an error asking to call `open_ctis` first, and nothing runs. So the workspace is always shown before the first read or save of a conversation.
+Workspace first (as Pipeline): `open_ctis` and every `save_ctis` result carry a `workspace_context`, an HMAC of the connection's token and user (and ChatGPT's session) that the model cannot guess. `read_ctis`, `get_ctis_step` and `save_ctis` run only with it; without it (or with one from another conversation or an older view) they return an error naming the `open_ctis` arguments (project, deliverable) and asking the assistant to reopen the workspace and repeat the call itself, without asking the user; nothing runs. So the workspace is always shown before the first read or save of a conversation.
+
+Failed calls: every call that is refused (workspace_context, arguments) or fails (an attachment that cannot be fetched, a store error) writes one server log line and a `request.failed` entry in the activity log (`read_ctis` `what: logs`, Settings → Logs), on the project when the person can open it: tool, stage, status, message, and for attachments the check that failed (reference, link, host, download, size, redirects) with the file's name, type and host. Never the download link or file contents. Only an assistant connection writes these entries.
 
 ### Not tools (people only)
 
@@ -65,7 +67,7 @@ The workspace inside Claude is one bundled file (an MCP App) and makes no reques
 | `instructions` | The workflow guide for this step type, plus any plan-level instruction for the step |
 | `content_template` | The matching content template (by code, variant, country, language): sections, fill levels, standard wording, template checklist |
 | `styling` | Draft and Style steps: the styling instructions, general first and specific last (specific wins), and for the Style step the Word file's kind (layout or form) and slots |
-| `planning_checklist` | The planning checklist row(s) for this document, with national notes |
+| `planning_checklist` | The planning checklist row(s) for this document, with national notes. Not sent when revising; nor is the template checklist's separate list (it is in the template text) |
 | `input` | The version this step works on (normally the previous step's current version) |
 | `sources` | Effective sources and user templates, with handles for `read_ctis` (`what: sources`) |
 | `threads` | Open findings and comments on the current version, with replies and anchored text |
@@ -136,7 +138,7 @@ Why the server writes the file rather than Claude: Claude can only edit a .docx 
 |---|---|---|
 | Header button | **Open TrialAgents app ↗** | **Open in Claude**, **Open in ChatGPT**: open the plugin's directory page |
 | New project | Posts "Start a new TrialAgents CTIS project." into the chat | Offers Claude or ChatGPT (no form) |
-| Send for revision | Saves replies still being typed, then posts "Revise #4 … Call get_ctis_step with project …, deliverable D04-QC and revise: true, workspace_context …" into the chat | Disabled, tooltip "Available in Claude or ChatGPT" |
+| Send for revision | Waits for replies and comments still being saved, saves replies still being typed, then posts "Revise #4 … Call get_ctis_step with project …, deliverable D04-QC and revise: true, workspace_context … If a call says to open the workspace first, call open_ctis … and repeat the call yourself." into the chat | Disabled, tooltip "Available in Claude or ChatGPT" |
 | Run the plan | No button: the user asks in the chat. A waiting step opens nothing; its tooltip says what starts it ("Ask ChatGPT to generate this document.", "Runs after Draft.", "Draft needs your action first …") | Same, naming Claude or ChatGPT |
 | Comment (on selected words or the whole document), reply in place, edit your own, resolve | Yes; shown at once and saved behind, one request each | Yes |
 | Ignore and continue | Saves it, then posts "I moved on past the open comments on #4 … Continue the plan: call get_ctis_step …" into the chat, so the assistant generates the next document | Saves it; the user asks Claude or ChatGPT |

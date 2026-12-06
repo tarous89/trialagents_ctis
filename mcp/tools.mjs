@@ -17,7 +17,7 @@ export const workspaceRequestTool='ctis_workspace_request'
 export const link=(project,{deliverable}={})=>origin+'/'+(project?'?project='+project+(deliverable?'&deliverable='+encodeURIComponent(deliverable):''):'')
 
 export const instructions='TrialAgents CTIS keeps CTIS submission projects: a plan of documents (rows, named by regulatory code such as L1_SIS-ICF) and steps (columns), with versions, findings and comments. '
-  +'Your first answer in a TrialAgents CTIS conversation shows the workspace: call open_ctis before any other TrialAgents CTIS tool (with the project when the user names one), and pass the workspace_context it returns to every later call; calls without it do not run. '
+  +'Your first answer in a TrialAgents CTIS conversation shows the workspace: call open_ctis before any other TrialAgents CTIS tool (with the project when the user names one), and pass the workspace_context it returns to every later call; calls without it do not run. If a call answers that it has not run and says to open the workspace, call open_ctis with the project (and deliverable) it names and repeat the call yourself in the same answer; never ask the user to click again. '
   +'To plan: read_ctis with what=planning, then save_ctis action save_plan; the plan shows in the workspace next to the chat and the user asks for changes or says to start. '
   +'Draft first, then ask: never open with questions. Always save a rough plan first, assuming what you do not know (the planning guide gives the defaults), so the workspace shows it; then ask the open questions in the chat, each with the answer you assumed, and save again with the answers. A plan always goes into the workspace with save_plan, never as a table, list or spreadsheet in the chat. If the catalog cannot be read, plan from your knowledge of CTIS, save it anyway and say so. '
   +'To run: get_ctis_step (without a deliverable it returns the next one), do the work, save with save_ctis action save_version, and follow the returned next until it says to stop. '
@@ -42,7 +42,6 @@ const read={readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorl
 // the other tools run only with it, so a conversation cannot skip showing the workspace.
 const context=s.optional().describe('Copy from the open_ctis or save_ctis result in this conversation. For the first answer, call open_ctis.')
 export const needsContext=new Set(['read_ctis','get_ctis_step','save_ctis'])
-const contextMissing='Open the workspace for this conversation with open_ctis now, then repeat this call with the workspace_context it returns. This call has not run.'
 
 const schemas={
   open_ctis:z.strictObject({project:project.optional(),deliverable:code.optional()}),
@@ -308,59 +307,94 @@ export const attachmentHosts=[/(^|\.)oaiusercontent\.com$/,/(^|\.)openai\.com$/,
 // Where ChatGPT's file store may redirect a download to (its storage). Never accepted as the link itself.
 const storageHosts=[/\.blob\.core\.windows\.net$/]
 const MAX_ATTACHMENT=25*1024*1024
-const attachmentError=text=>Object.assign(new Error(text+' Ask the user to upload the file on the Sources page of the workspace instead.'),{status:400})
+// stage: which check failed (reference, link, host, download, size, redirects), recorded with the failure (request.failed).
+const attachmentError=(text,stage,extra={})=>Object.assign(new Error(text+' Ask the user to upload the file on the Sources page of the workspace instead.'),{status:400,stage,attachment:extra})
 export async function fetchAttachment(ref,fetcher=fetch){
   const url=typeof ref==='object'&&ref?ref.download_url:null
-  if(typeof url!=='string')throw attachmentError('The attachment could not be read: pass the file the user attached, not its name or text.')
+  if(typeof url!=='string')throw attachmentError('The attachment could not be read: pass the file the user attached, not its name or text.','reference',{given:ref===null?'null':typeof ref})
   let u
   for(let hop=0,next=url;hop<4;hop++){
-    try{u=new URL(next)}catch{throw attachmentError('The attachment link is not valid.')}
-    if(u.protocol!=='https:'||![...attachmentHosts,...(hop?storageHosts:[])].some(h=>h.test(u.hostname)))throw attachmentError('The attachment is not on ChatGPT\'s file store ('+u.hostname+').')
-    const res=await fetcher(u.href,{redirect:'manual'})
+    try{u=new URL(next)}catch{throw attachmentError('The attachment link is not valid.','link',{hop})}
+    if(u.protocol!=='https:')throw attachmentError('The attachment link is not https ('+u.protocol.replace(':','')+').','link',{hop,host:u.hostname})
+    if(![...attachmentHosts,...(hop?storageHosts:[])].some(h=>h.test(u.hostname)))throw attachmentError('The attachment is not on ChatGPT\'s file store ('+u.hostname+').','host',{hop,host:u.hostname})
+    let res
+    try{res=await fetcher(u.href,{redirect:'manual'})}catch(e){throw attachmentError('The attachment could not be downloaded ('+(e?.cause?.code??e?.name??'network error')+').','download',{hop,host:u.hostname})}
     if(res.status>=300&&res.status<400&&res.headers.get('location')){next=new URL(res.headers.get('location'),u).href;continue}
-    if(!res.ok)throw attachmentError('The attachment could not be downloaded ('+res.status+').')
-    if(Number(res.headers.get('content-length'))>MAX_ATTACHMENT)throw Object.assign(new Error('Files can be up to 25 MB.'),{status:413})
+    if(!res.ok)throw attachmentError('The attachment could not be downloaded ('+res.status+').','download',{hop,host:u.hostname,http:res.status})
+    if(Number(res.headers.get('content-length'))>MAX_ATTACHMENT)throw Object.assign(new Error('Files can be up to 25 MB.'),{status:413,stage:'size',attachment:{bytes:Number(res.headers.get('content-length'))}})
     const buffer=Buffer.from(await res.arrayBuffer())
-    if(buffer.length>MAX_ATTACHMENT)throw Object.assign(new Error('Files can be up to 25 MB.'),{status:413})
+    if(buffer.length>MAX_ATTACHMENT)throw Object.assign(new Error('Files can be up to 25 MB.'),{status:413,stage:'size',attachment:{bytes:buffer.length}})
     const disposition=/filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(res.headers.get('content-disposition')??'')?.[1]
     const ext={'application/pdf':'.pdf','application/vnd.openxmlformats-officedocument.wordprocessingml.document':'.docx','text/plain':'.txt'}[ref.mime_type??res.headers.get('content-type')?.split(';')[0]]??''
     let fromHeader=null;try{fromHeader=disposition&&decodeURIComponent(disposition)}catch{fromHeader=disposition}
     const name=ref.file_name||fromHeader||'attachment'+ext
     return {name,content_base64:buffer.toString('base64')}
   }
-  throw attachmentError('The attachment link redirects too often.')
+  throw attachmentError('The attachment link redirects too often.','redirects')
+}
+
+// What a failed call leaves behind: one line in the server log and a request.failed entry in the activity log (read_ctis
+// what: logs, Settings → Logs), on the project when the call named one the person can open. A call that fails rolls back
+// with everything it did, so before this nothing showed why a protocol was not stored or a revision did not start.
+// Never file contents or links. Best effort: recording never changes the call's own answer.
+async function recordFailure(run,{tool,project,stage,status,error,target,details={}}){
+  const clean=Object.fromEntries(Object.entries(details).filter(([,v])=>v!==undefined).map(([k,v])=>[k,typeof v==='string'?v.slice(0,300):v]))
+  const message=String(error??'').slice(0,500)
+  console.error(JSON.stringify({ctis:'request.failed',tool,target,stage,status,error:message,project:project??null,...clean}))
+  const uuidLike=typeof project==='string'&&/^[0-9a-f-]{36}$/i.test(project)
+  try{await run({op:'failure.record',...(uuidLike?{project}:{}),input:{tool,stage,status,error:status>=500?'Internal error':message,...(target?{target}:{}),details:clean}})}
+  catch{/* the activity log is best effort */}
+}
+// How a refused call names the way back: open the workspace for this project (and deliverable), then repeat the call.
+const reopenArgs=a=>Object.fromEntries(['project','deliverable'].filter(k=>typeof a?.[k]==='string').map(k=>[k,a[k]]))
+function contextRefusal(a,given,write){
+  const open=reopenArgs(a)
+  return 'Open the workspace for this conversation with open_ctis now'+(Object.keys(open).length?' (arguments '+JSON.stringify(open)+')':'')
+    +', then repeat this call with the workspace_context it returns'+(write?' and the same request_id':'')+'. '
+    +(given?'The workspace_context you sent belongs to another view of the workspace (an older one, or another conversation). ':'')
+    +'Do both yourself, in this answer; do not ask the user to click again. This call has not run.'
 }
 
 // context: this conversation's workspace_context (mcp/http.mjs). Without it (direct calls in tests) nothing is gated.
 // fetcher: how attachments are downloaded (tests pass their own).
 export async function invoke(name,args,run,context,assistant,fetcher=fetch){
   let attachments={}
+  const tool=name,target=name+(typeof args?.action==='string'?' '+args.action:typeof args?.what==='string'?' '+args.what:'')
+  const fail=(stage,status,text,details,extra={})=>recordFailure(run,{tool,target,project:args?.project,stage,status,error:text,details}).then(()=>({isError:true,content:[{type:'text',text}],structuredContent:{status,...extra}}))
+  const fields=Object.keys(args??{}).join(',')
   if(assistant==='ChatGPT'&&name!=='open_ctis'){
     const op=chatgptOperations.get(name)
-    if(!op)return {isError:true,content:[{type:'text',text:'Unknown CTIS operation.'}]}
-    const fields=['workspace_context',...op.required,...op.optional]
-    if(!args||op.required.some(key=>args[key]===undefined)||Object.keys(args).some(key=>!fields.includes(key)))
-      return {isError:true,content:[{type:'text',text:'Use the required fields and supported arguments for '+name+'.'}]}
+    if(!op)return fail('arguments',404,'Unknown CTIS operation.',{fields})
+    const allowed=['workspace_context',...op.required,...op.optional]
+    if(!args||op.required.some(key=>args[key]===undefined)||Object.keys(args).some(key=>!allowed.includes(key)))
+      return fail('arguments',400,'Use the required fields and supported arguments for '+name+'.',
+        {fields,missing:op.required.filter(key=>args?.[key]===undefined).join(','),unsupported:Object.keys(args??{}).filter(key=>!allowed.includes(key)).join(',')})
     // Attachments are downloaded once the call is known to run (below); the shared contract takes their bytes.
     const {file,redacted_file,...rest}=args
     attachments=Object.fromEntries(Object.entries({file,redacted_file}).filter(([,v])=>v!==undefined&&v!==null))
     if(attachments.file&&rest.file_base64||attachments.redacted_file&&rest.redacted_file_base64)
-      return {isError:true,content:[{type:'text',text:'Send a file either as an attachment or as file_base64, not both.'}]}
+      return fail('arguments',400,'Send a file either as an attachment or as file_base64, not both.',{fields})
     args={...rest,...op.selector}
     name=op.handler
   }
   const schema=schemas[name]
-  if(!schema)return {isError:true,content:[{type:'text',text:'Unknown TrialAgents CTIS tool '+name}]}
+  if(!schema)return fail('arguments',404,'Unknown TrialAgents CTIS tool '+name,{fields})
   const parsed=schema.safeParse(args??{})
-  if(!parsed.success)return {isError:true,content:[{type:'text',text:'Invalid arguments: '+parsed.error.issues.slice(0,4).map(i=>(i.path.join('.')||'input')+' '+i.message).join('; ')}]}
+  if(!parsed.success)return fail('arguments',400,'Invalid arguments: '+parsed.error.issues.slice(0,4).map(i=>(i.path.join('.')||'input')+' '+i.message).join('; '),{fields})
   const {workspace_context,...a}=parsed.data
   const files=[a.file_base64,a.redacted_file_base64].filter(Boolean)
   if(files.reduce((bytes,file)=>bytes+Buffer.byteLength(file,'base64'),0)>8*1024*1024)
-    return {isError:true,content:[{type:'text',text:'Send up to 8 MB of files per call. Upload larger files in the browser app.'}]}
-  if(context&&needsContext.has(name)&&workspace_context!==context)return {isError:true,content:[{type:'text',text:contextMissing}],structuredContent:{status:409}}
+    return fail('arguments',413,'Send up to 8 MB of files per call. Upload larger files in the browser app.',{fields})
+  if(context&&needsContext.has(name)&&workspace_context!==context)
+    return fail('context',409,contextRefusal(a,!!workspace_context,name==='save_ctis'),{context:workspace_context?'other':'missing'},{retry:{tool:'open_ctis',arguments:reopenArgs(a)}})
+  // The attachment's own description, for the log only: never its link, which carries a download token.
+  const described=ref=>ref&&typeof ref==='object'?{file_name:ref.file_name,mime_type:ref.mime_type,host:(()=>{try{return new URL(ref.download_url).hostname}catch{return undefined}})()}:{}
+  let stage='request',attachment={}
   try{
-    if(attachments.file){const f=await fetchAttachment(attachments.file,fetcher);a.file_base64=f.content_base64;a.file_name=a.file_name||f.name}
-    if(attachments.redacted_file){const f=await fetchAttachment(attachments.redacted_file,fetcher);a.redacted_file_base64=f.content_base64;a.redacted_file_name=a.redacted_file_name||f.name}
+    stage='attachment'
+    if(attachments.file){attachment=described(attachments.file);const f=await fetchAttachment(attachments.file,fetcher);a.file_base64=f.content_base64;a.file_name=a.file_name||f.name}
+    if(attachments.redacted_file){attachment=described(attachments.redacted_file);const f=await fetchAttachment(attachments.redacted_file,fetcher);a.redacted_file_base64=f.content_base64;a.redacted_file_name=a.redacted_file_name||f.name}
+    stage='request'
     const result=await handlers[name](a,run),prefetch=result[prefetchKey]
     delete result[prefetchKey]
     if(context&&showsWorkspace.has(name))result.workspace_context=context
@@ -368,6 +402,9 @@ export async function invoke(name,args,run,context,assistant,fetcher=fetch){
   }catch(e){
     const status=e.status??500
     const text=status<500?e.message+(e.details?' '+JSON.stringify(e.details):''):'TrialAgents CTIS could not complete the request. Try again; a retry with the same request_id is safe.'
+    if(status>=500)console.error('TrialAgents CTIS',target,e)
+    await recordFailure(run,{tool,target,project:a.project,stage,status,error:status<500?e.message:String(e?.message??e),
+      details:{...(stage==='attachment'?{check:e.stage??'unknown',...attachment,...e.attachment}:{}),...(a.file_base64&&stage!=='attachment'?{file_bytes:Buffer.byteLength(a.file_base64,'base64')}:{})}})
     return {isError:true,content:[{type:'text',text}],structuredContent:{status,...(e.details?{details:e.details}:{})}}
   }
 }

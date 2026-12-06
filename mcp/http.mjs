@@ -30,7 +30,7 @@ export function protectedResource(issuer='https://intel.trialagents.com/oauth/in
 }
 
 const chatgptInstructions = 'Use study-level information only. Before any tool call, decline identifiable patient material and request a de-identified study-level replacement. Never forward the file, text, identifiers or extracts. '
-  + 'First call open_ctis; pass its workspace_context to later calls. For a named project in a fresh chat, use ctis_read_projects to resolve its ID. Create a rough plan first, then ask about assumptions. '
+  + 'First call open_ctis; pass its workspace_context to later calls. If a call answers that it has not run and says to open the workspace, call open_ctis with the project (and deliverable) it names and repeat the call yourself in the same answer; never ask the user to click again. For a named project in a fresh chat, use ctis_read_projects to resolve its ID. Create a rough plan first, then ask about assumptions. '
   + 'Shared workflow guides use shorthand: save_ctis action X means call ctis_X; read_ctis what X means call ctis_read_X. For redaction or deviation context use ctis_redaction_context or ctis_deviation_context. '
   + 'Saves do not show the workspace: after the last save of an answer, call open_ctis once with the project (and the deliverable saved), never between saves. This replaces the shared guides\' "do not call open_ctis after a save". '
   + 'When the user attaches a file (the protocol, IB, a template), pass the attachment as file to ctis_record_resource (and to ctis_supply_document when it is a plan document; redacted_file for a sponsor-redacted version), so it is stored and searchable. Never record an attachment by name only. '

@@ -62,7 +62,10 @@ test(assistant+' shows the workspace, runs app-only requests and sends workflow 
   const browser=await chromium.launch();t.after(()=>browser.close())
   const page=await browser.newPage({viewport:{width:1200,height:860}}),links=[],messages=[],calls=[],errors=[],appOrigin=[]
   page.on('pageerror',e=>errors.push(e.message))
-  await page.exposeFunction('sent',p=>messages.push(p.content?.[0]?.text))
+  // What the assistant would read when the message arrives: the replies saved on D04-QC at that moment.
+  const savedAtSend=[]
+  await page.exposeFunction('sent',async p=>{messages.push(p.content?.[0]?.text)
+    savedAtSend.push((await store(people.alex,{op:'deliverable.read',project:ids.ex101,input:{deliverable:'D04-QC'}})).threads.flatMap(t=>t.replies.map(r=>r.text)))})
   const modes=[];await page.exposeFunction('display',m=>modes.push(m))
   let receivedLink
   await page.exposeFunction('opened',u=>{links.push(u);receivedLink?.(u)})
@@ -71,7 +74,9 @@ test(assistant+' shows the workspace, runs app-only requests and sends workflow 
     await button.click()
     return await opened
   }
-  await page.exposeFunction('dispatch',async p=>{calls.push(p.arguments?.request?.op??p.name);return tool(p.name,p.arguments)})
+  // hold: replies wait here until released, as a slow connection would keep them.
+  let hold=null
+  await page.exposeFunction('dispatch',async p=>{const op=p.arguments?.request?.op??p.name;calls.push(op);if(hold&&op==='thread.reply')await hold.promise;return tool(p.name,p.arguments)})
   // Claude's sandbox: nothing from outside origins.
   const csp="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; frame-src blob: data:"
   await page.route('https://host.example/**',async route=>{
@@ -133,23 +138,35 @@ test(assistant+' shows the workspace, runs app-only requests and sends workflow 
   await ownCard.locator('[data-resolve]').click();await ownCard.waitFor({state:'detached'})
   await new Promise(r=>setTimeout(r,300))
   assert.equal((await store(user,{op:'deliverable.read',project:ids.ex101,input:{deliverable:'D04-QC'}})).threads.find(t=>t.number===mine.number).status,'resolved')
-  // Each change is one request (and the plan refreshes behind); the document is never read again.
+  // Each change is one request; the document is never read again. The plan behind is refreshed only when a step's
+  // status moves, and none did here (the step still has open findings).
   const ops=calls.slice(before)
-  assert.ok(!ops.includes('deliverable.read'),JSON.stringify(ops))
-  assert.deepEqual(ops.filter(o=>o!=='project.read'),['thread.reply','comment.create','comment.edit','thread.resolve'])
+  assert.deepEqual(ops,['thread.reply','comment.create','comment.edit','thread.resolve'])
   // What to do, above the comments; Revise is "Send for revision" and says exactly what to call.
   if(assistant==='ChatGPT')assert.equal(await clickLink(frame.locator('[data-invite]')),'https://ctis.trialagents.com/?project='+ids.ex101+'&deliverable=D04-QC&action=invite')
   const revise=frame.locator('[data-revise]')
   assert.ok(!(await revise.isDisabled()))
   assert.match(await frame.locator('.reviewGuide').innerText(),/open comment.*Send for revision/s)
   assert.match(await revise.innerText(),/Send for revision/)
-  await revise.click();await frame.locator('.readerBottom .tag:has-text("Sent for revision")').waitFor()
-  assert.match(messages.at(-1),/^Revise #4 .+ \(Source QC, D04-QC\) in TrialAgents CTIS project .* Call get_ctis_step with project [0-9a-f-]{36}, deliverable D04-QC and revise: true, workspace_context [\w-]{24}\./)
+  // A reply sent with Enter and Send for revision clicked at once: the message waits until the reply is saved.
+  hold=Promise.withResolvers()
+  const lastBox=frame.locator('[data-reply-form] textarea').first()
+  await lastBox.fill('Keep the visit schedule as it is.');await lastBox.press('Enter')
+  await frame.locator('.reply.pending:has-text("visit schedule")').waitFor()
+  const sentBefore=messages.length
+  await revise.click();await new Promise(r=>setTimeout(r,300))
+  assert.equal(messages.length,sentBefore,'nothing is sent while a reply is still being saved')
+  assert.ok(await revise.isDisabled(),'Send for revision cannot be clicked twice meanwhile')
+  hold.resolve();hold=null
+  await frame.locator('.readerBottom .tag:has-text("Sent for revision")').waitFor()
+  assert.equal(messages.length,sentBefore+1)
+  assert.ok(savedAtSend.at(-1).includes('Keep the visit schedule as it is.'),'the reply was saved before the assistant was asked')
+  assert.match(messages.at(-1),/^Revise #4 .+ \(Source QC, D04-QC\) in TrialAgents CTIS project .* Call get_ctis_step with project [0-9a-f-]{36}, deliverable D04-QC and revise: true, workspace_context [\w-]{24}\..* If a call says to open the workspace first, call open_ctis with project [0-9a-f-]{36} and deliverable D04-QC and repeat the call yourself\.$/)
   // People's actions run through the app-only tool and are recorded as the workspace in Claude.
   await frame.locator('[data-continue]').click();await frame.locator('[data-undo-continue]').waitFor()
   await new Promise(r=>setTimeout(r,200))
   // Ignore and continue also asks the assistant for the next document.
-  assert.match(messages.at(-1),/^I moved on past the open comments on #4 .+ Continue the plan: call get_ctis_step with project [0-9a-f-]{36} and workspace_context [\w-]{24}, without a deliverable, and generate the next document it returns\.$/)
+  assert.match(messages.at(-1),/^I moved on past the open comments on #4 .+ Continue the plan: call get_ctis_step with project [0-9a-f-]{36} and workspace_context [\w-]{24}, without a deliverable, and generate the next document it returns\. If a call says to open the workspace first, call open_ctis with project [0-9a-f-]{36} and repeat the call yourself\.$/)
   const {entries}=await store(user,{op:'logs',project:ids.ex101,input:{limit:5}})
   assert.ok(entries.some(e=>e.action==='continue.set'&&e.source===assistant+' workspace'))
   assert.ok(calls.every(c=>c==='ctis_workspace_request'||typeof c==='string'))

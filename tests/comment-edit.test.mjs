@@ -43,3 +43,23 @@ test('edit own comments and replies only; thread changes return the threads',asy
   const resolved=await w(alex,'thread.resolve',{deliverable:'D04-QC',number:made.number})
   assert.equal(resolved.thread_status,'resolved');assert.equal(resolved.threads.find(x=>x.number===made.number).status,'resolved')
 })
+
+test('a thread change answers with the same status a fresh read gives, without loading the board twice',async t=>{
+  const pg=new PGlite();t.after(()=>pg.close())
+  await pg.exec(await readFile(new URL('../app/server/schema.sql',import.meta.url),'utf8'))
+  let boards=0,counting=false
+  const db={transaction:fn=>pg.transaction(tx=>fn(async(sql,p)=>{if(counting&&sql.startsWith('SELECT id,name,part,country'))boards++;return (await tx.query(sql,p)).rows}))}
+  await publishCatalog(db,await loadCatalogDir(fileURLToPath(new URL('../catalog',import.meta.url))))
+  const store=ctis(db),ids=await seedExamples(store,{db}),alex=people.alex,project=ids.ex101,deliverable='D04-QC'
+  const w=async(op,input)=>{boards=0;counting=true;try{return await store(alex,{op,project,input:{deliverable,...input},requestId:crypto.randomUUID()})}finally{counting=false}}
+  const fresh=async()=>(await store(alex,{op:'deliverable.read',project,input:{deliverable}})).status
+  const same=async(r,what)=>{assert.equal(boards,1,what+': the board is loaded once');assert.deepEqual(r.status,await fresh(),what)}
+
+  const made=await w('comment.create',{version:1,text:'Shorter, please.',anchor:{section:'S01'}});await same(made,'comment')
+  await same(await w('thread.reply',{number:made.number,text:'Two sentences.'}),'reply')
+  await same(await w('comment.edit',{number:made.number,text:'Shorter, please: two sentences.'}),'edit')
+  for(const x of made.threads.filter(x=>x.status==='open'))await same(await w('thread.resolve',{number:x.number}),'resolve #'+x.number)
+  assert.notEqual((await fresh()).status,'action_required','every thread resolved')
+  await same(await w('thread.reopen',{number:made.number}),'reopen')
+  assert.equal((await fresh()).status,'action_required')
+})

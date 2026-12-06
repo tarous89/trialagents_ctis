@@ -155,7 +155,10 @@ export const inputs={
   'share.create':z.strictObject({email:z.email(),scope:z.enum(['project','document','deliverable']),document:documentId.optional(),step:stepId.optional(),role:z.enum(['commenter','editor'])}),
   'share.update':z.strictObject({id:uuid,role:z.enum(['commenter','editor'])}),
   'share.revoke':z.strictObject({id:uuid}),
-  'logs':z.strictObject({before:z.int().positive().optional(),limit:z.int().min(1).max(100).default(50)})
+  'logs':z.strictObject({before:z.int().positive().optional(),limit:z.int().min(1).max(100).default(50)}),
+  // An assistant's call that did not run or failed (mcp/tools.mjs): which tool, at which stage, and why. Never file contents.
+  'failure.record':z.strictObject({tool:text(80).min(1),stage:z.enum(['context','arguments','attachment','request']),status:z.int().min(100).max(599),
+    error:text(500).default(''),target:text(120).optional(),details:z.record(z.string().max(40),z.union([z.string().max(300),z.number(),z.boolean(),z.null()])).default({})})
 }
 
 export const splitDeliverable=code=>{const i=code.indexOf('-');return [code.slice(0,i),code.slice(i+1)]}
