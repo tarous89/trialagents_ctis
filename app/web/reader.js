@@ -299,12 +299,21 @@ function reviewed(r,msg){
   redrawSidebar();ctx.onChange?.()
 }
 // Shown at once, saved behind: the change appears immediately and is replaced by the server's answer.
-async function optimistic(apply,request,msg){
+// Every such save is tracked until it ends: Send for revision waits for them (see settled), so the assistant reads
+// what the person sees on screen. A reply sent with Enter leaves the drafts at once, before its save finishes.
+const saving=new Set()
+function optimistic(apply,request,msg){
   const before=structuredClone(ctx.data.threads),code=ctx.code
   apply(ctx.data.threads);redrawSidebar()
-  try{const r=await request();if(ctx?.code===code)reviewed(r,msg)}
-  catch(err){if(ctx?.code===code){ctx.data.threads=before;redrawSidebar()};throw err}
+  const job=(async()=>{
+    try{const r=await request();if(ctx?.code===code)reviewed(r,msg)}
+    catch(err){if(ctx?.code===code){ctx.data.threads=before;redrawSidebar()};throw err}
+  })()
+  saving.add(job);job.finally(()=>saving.delete(job)).catch(()=>{})
+  return job
 }
+// Waits until no reply, comment or edit is still being saved. A failed one puts its text back in the drafts first.
+async function settled(){while(saving.size)await Promise.allSettled([...saving])}
 
 // ---------- dialogs ----------
 function versionsDrawer(){
@@ -428,12 +437,22 @@ document.addEventListener('click',async e=>{
       return inviteDialog()
     }
     if(d.revise!==undefined&&host!=='browser'){
-      // Replies still being typed are saved first, so the assistant reads them.
-      const n=ctx.data.version.n
-      for(const [number,text] of Object.entries(ctx.drafts).filter(([,t])=>t.trim())){
-        reviewed(await write('thread.reply',{project:ctx.project,input:{deliverable:ctx.code,number:+number,text:text.trim()}}));delete ctx.drafts[number]}
-      await askAssistant(reviseMessage());ctx.sent=n
-      const bar=$('#reader-bottom');if(bar)bar.innerHTML=bottom()
+      if(ctx.revising)return
+      const c=ctx,n=c.data.version.n
+      c.revising=true;b.disabled=true
+      try{
+        // Replies already sent must be saved before the assistant reads them; replies still being typed are saved now.
+        if(saving.size){toast('Saving your replies…');await settled()}
+        if(ctx!==c)return
+        // One at a time: the server takes the project's lock for each, and the last answer then holds every reply.
+        for(const [number,text] of Object.entries(c.drafts).filter(([,t])=>t.trim())){
+          const r=await write('thread.reply',{project:c.project,input:{deliverable:c.code,number:+number,text:text.trim()}})
+          delete c.drafts[number];if(ctx===c)reviewed(r)
+        }
+        if(ctx!==c)return
+        await askAssistant(reviseMessage());c.sent=n
+        const bar=$('#reader-bottom');if(bar)bar.innerHTML=bottom()
+      }finally{c.revising=false;b.disabled=false}
       return
     }
     if(b.id==='selection-toolbar'){
