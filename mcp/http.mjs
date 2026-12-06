@@ -45,20 +45,35 @@ const chatgptInstructions = 'Use study-level information only. Before any tool c
 // (dist/ctis-claude.html or dist/ctis-chatgpt.html)
 // contextKey: an optional server secret for workspace_context (see tools/call below).
 // fetcher: downloads ChatGPT attachments (openai/fileParams); tests pass their own.
-export function ctisHttp({authorize,run,readWidget,audience=claudeResource,version='0.1.0',contextKey='trialagents-ctis-workspace',fetcher=fetch}){
+// log: one line per MCP request (see below); tests pass their own.
+export function ctisHttp({authorize,run,readWidget,audience=claudeResource,version='0.1.0',contextKey='trialagents-ctis-workspace',fetcher=fetch,
+  log=line=>console.log(JSON.stringify(line))}){
   const assistant=assistantFor(audience),view=viewFor(audience),tools=toolListFor(assistant)
   return async request=>{
     if(new URL(request.url).pathname!==new URL(audience).pathname)return new Response(null,{status:404})
+    // One server log line per MCP request: method, tool, HTTP status, the tool's own error status, duration, and whether
+    // sign-in failed. A failed sign-in has no user, so it cannot reach a project's activity log; this line is where it
+    // shows. Never the token, the arguments or file contents.
+    const started=Date.now(),info={ctis:'mcp',assistant}
+    if(+(request.headers.get('content-length')??0)<=65536)try{
+      const body=await request.clone().json(),m=Array.isArray(body)?body[0]:body
+      if(typeof m?.method==='string')info.method=m.method.slice(0,40)
+      if(m?.method==='tools/call'&&typeof m.params?.name==='string')info.tool=m.params.name.slice(0,80)
+    }catch{/* not JSON (a GET stream): the method stays unknown */}
+    const done=response=>{try{log({...info,status:response.status,duration_ms:Date.now()-started})}catch{/* logging never fails a request */}return response}
     const token=/^Bearer (\S+)$/i.exec(request.headers.get('authorization')??'')?.[1]
     let user
-    try{if(token)user=await authorize(token,audience)}catch{return Response.json({error:'Authorization temporarily unavailable'},{status:503})}
-    if(!user)return Response.json({error:'Connect TrialAgents CTIS'},{status:401,headers:{
-      'WWW-Authenticate':'Bearer resource_metadata="'+new URL(metadataPath(audience),audience).href+'", scope="mcp:tools"','Cache-Control':'no-store'}})
+    try{if(token)user=await authorize(token,audience)}catch{info.auth='unavailable';return done(Response.json({error:'Authorization temporarily unavailable'},{status:503}))}
+    if(!user){info.auth=token?'failed':'missing';return done(Response.json({error:'Connect TrialAgents CTIS'},{status:401,headers:{
+      'WWW-Authenticate':'Bearer resource_metadata="'+new URL(metadataPath(audience),audience).href+'", scope="mcp:tools"','Cache-Control':'no-store'}}))}
     const handler=createMcpHandler(()=>{
       const server=new Server({name:'TrialAgents CTIS',version},{capabilities:{tools:{},resources:{}},instructions:assistant==='ChatGPT'?chatgptInstructions:instructions})
       server.setRequestHandler('tools/list',()=>({tools}))
-      server.setRequestHandler('tools/call',({params})=>{
-        if(params.name===workspaceRequestTool)return invokeWorkspaceRequest(params.arguments,r=>run(user,r,assistant+' workspace'))
+      server.setRequestHandler('tools/call',async({params})=>{
+        info.method='tools/call';info.tool=String(params.name).slice(0,80)
+        // The view's tool runs one store op: its name says what the workspace asked for.
+        if(params.name===workspaceRequestTool){if(typeof params.arguments?.request?.op==='string')info.op=params.arguments.request.op.slice(0,40)
+          return outcome(await invokeWorkspaceRequest(params.arguments,r=>run(user,r,assistant+' workspace')))}
         // As in Pipeline: workspace_context ties later calls to a workspace shown in this conversation (open_ctis or a save).
         // The model cannot work it out, so a new conversation must open the workspace first. It is made from the person and
         // ChatGPT's conversation, never from the access token: tokens last 15 minutes and the assistant refreshes them
@@ -66,7 +81,7 @@ export function ctisHttp({authorize,run,readWidget,audience=claudeResource,versi
         // still checked on every call by the token above; this value only makes the workspace come first.
         const session=params._meta?.['openai/session']
         const context=createHmac('sha256',contextKey).update(JSON.stringify(['ctis-presentation-v2',user.id,typeof session==='string'?session:null])).digest('base64url').slice(0,24)
-        return invoke(params.name,params.arguments,r=>run(user,r,assistant),context,assistant,fetcher)
+        return outcome(await invoke(params.name,params.arguments,r=>run(user,r,assistant),context,assistant,fetcher))
       })
       server.setRequestHandler('resources/list',()=>({resources:[{uri:view.uri,name:'TrialAgents CTIS workspace',mimeType:mime,_meta:view.meta}]}))
       server.setRequestHandler('resources/read',async({params})=>{
@@ -75,8 +90,13 @@ export function ctisHttp({authorize,run,readWidget,audience=claudeResource,versi
       })
       return server
     },{legacy:'stateless',maxRequestBodySize:12_000_000}) // uploads from the workspace view: up to 8 MB files
+    // A tool call answers HTTP 200 even when the tool failed: its own status goes in the log line.
+    function outcome(r){if(r?.isError)info.error=r.structuredContent?.status??'error';return r}
     const response=await handler.fetch(request)
     response.headers.set('Cache-Control','private, no-store')
-    return response
+    if(!response.body)return done(response)
+    // The answer may stream (text/event-stream) before the tool has finished: log once the body has been sent.
+    const logged=new TransformStream({flush(){done(response)}})
+    return new Response(response.body.pipeThrough(logged),{status:response.status,statusText:response.statusText,headers:response.headers})
   }
 }

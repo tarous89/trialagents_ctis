@@ -396,7 +396,9 @@ function contextRefusal(a,given,write){
 export async function invoke(name,args,run,context,assistant,fetcher=fetch){
   let attachments={}
   const tool=name,target=name+(typeof args?.action==='string'?' '+args.action:typeof args?.what==='string'?' '+args.what:'')
-  const fail=(stage,status,text,details,extra={})=>recordFailure(run,{tool,target,project:args?.project,stage,status,error:text,details}).then(()=>({isError:true,content:[{type:'text',text}],structuredContent:{status,...extra}}))
+  // How long the call ran before it failed: a slow fetch or a timeout reads differently from a quick refusal.
+  const started=Date.now(),record=f=>recordFailure(run,{...f,details:{...f.details,duration_ms:Date.now()-started}})
+  const fail=(stage,status,text,details,extra={})=>record({tool,target,project:args?.project,stage,status,error:text,details}).then(()=>({isError:true,content:[{type:'text',text}],structuredContent:{status,...extra}}))
   const fields=Object.keys(args??{}).join(',')
   if(assistant==='ChatGPT'&&name!=='open_ctis'){
     const op=chatgptOperations.get(name)
@@ -439,7 +441,7 @@ export async function invoke(name,args,run,context,assistant,fetcher=fetch){
       catch(e){
         if(!softly)throw e
         pending[key]={reason:e.message,check:e.stage??'unknown'}
-        await recordFailure(run,{tool,target,project:a.project,stage:'attachment',status:e.status??400,error:e.message,details:{check:e.stage??'unknown',...attachment,...e.attachment,continued:true}})
+        await record({tool,target,project:a.project,stage:'attachment',status:e.status??400,error:e.message,details:{check:e.stage??'unknown',...attachment,...e.attachment,continued:true}})
       }
     }
     stage='request'
@@ -462,7 +464,7 @@ export async function invoke(name,args,run,context,assistant,fetcher=fetch){
     const status=e.status??500
     const text=status<500?e.message+(e.details?' '+JSON.stringify(e.details):''):'TrialAgents CTIS could not complete the request. Try again; a retry with the same request_id is safe.'
     if(status>=500)console.error('TrialAgents CTIS',target,e)
-    await recordFailure(run,{tool,target,project:a.project,stage,status,error:status<500?e.message:String(e?.message??e),
+    await record({tool,target,project:a.project,stage,status,error:status<500?e.message:String(e?.message??e),
       details:{...(stage==='attachment'?{check:e.stage??'unknown',...attachment,...e.attachment}:{}),...(a.file_base64&&stage!=='attachment'?{file_bytes:Buffer.byteLength(a.file_base64,'base64')}:{})}})
     return {isError:true,content:[{type:'text',text}],structuredContent:{status,...(e.details?{details:e.details}:{})}}
   }
