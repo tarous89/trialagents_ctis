@@ -49,8 +49,8 @@ Each cell shows the status of one deliverable, with its version (for example "Do
 
 | Status | Meaning |
 |---|---|
-| **Done** | The step finished and nothing is open. |
-| **Action required** | Something needs a person: missing data, conflicting information, a decision, or an open comment. |
+| **Done** | The step finished and nothing needs input. A small flag count shows items flagged to complete later. |
+| **Action required** | Something needs a person: missing data, conflicting information or a decision the assistant marked Input required, or an open comment. |
 | **Waiting** | The step has not run yet, or an earlier step needs action first. |
 | **Not applicable** | The step is not part of the plan for this document, for example drafting the protocol, which comes from the team. This is set in the plan, not in a document. |
 
@@ -68,13 +68,17 @@ A deliverable is one document at one step, for example the German consent form a
 - A link such as "4 sources · 4 templates" that opens the sources and templates for this document.
 - **Download**, **Versions**, and **Invite**.
 
-**In the middle:** the full document on the left and the review panel on the right. In Source QC, pointing at a sentence shows the source passage it relies on.
+**In the middle:** the full document on the left and the Review list on the right. In Source QC, pointing at a sentence shows the source passage it relies on. In the Style step, a document made with the TrialAgents layout is shown in the Word file's font and colours, so you see what you will download.
+
+The document's name and status show as soon as you open it, and the text follows; a document you opened before shows at once until the plan changes. Its sources load when you open them.
+
+**The Review list** holds everything to look at in one place: checklist results, facts from Source QC that need a look, the assistant's findings and people's comments. Each item is labelled **Input required** (stops the document until a person acts), **Comment**, **Flagged** (to complete later; never stops the run), **Passed** or **Other** (not applicable, checked in Source QC). Filters show one kind at a time. You can reply to any item, including a passed checklist item or a fact; that opens a flagged thread, so it never stops the document.
 
 **At the bottom:**
 
 - **Ignore and continue** (only when action is required): lets the next step run. The issues stay open and the status stays "Action required". It applies to this version only, and **Undo** reverses it.
-- **Revise:** asks the assistant for a new version. It always sends your open comments, any changes to the document's sources and templates, and the version being revised. Without comments or changes, the assistant asks what you want changed.
-- **Approve final document** (only on the last step, only for the owner).
+- **Revise and continue:** asks for a new version and then lets the plan carry on. The request is kept in TrialAgents CTIS ("Revision requested"), so the next run in Claude or ChatGPT picks it up first, in this chat or a new one; inside an assistant it also asks the assistant to start. The revision uses your open comments, any changes to the document's sources and templates, and the version being revised. Without comments or changes, the assistant asks what you want changed.
+- **Approve final document** (only on the last step, only for the owner). Items still flagged are carried into the final document and listed when you approve.
 
 A step that has not run yet shows no content, only what it is waiting for and a link to the step that blocks it.
 
@@ -83,7 +87,7 @@ A step that has not run yet shows no content, only what it is waiting for and a 
 - Select any text, including the title and headings, and choose **Comment**.
 - Findings from the assistant and comments from people share one numbered list per deliverable (#1, #2 …).
 - You can reply, mention someone with @, resolve and reopen. When mentioning, you can also invite someone new.
-- An open comment makes the deliverable "Action required".
+- An open comment makes the deliverable "Action required". The assistant's findings are either Input required (they stop the document) or Flagged (completed later; the run goes on).
 
 ### Versions
 
@@ -142,6 +146,7 @@ Using the app for your own projects is free. Sharing with other people is part o
 
 - Proposes the plan from the TrialAgents country rules and your answers.
 - Runs each document through its steps, document by document, Part I first.
-- Records every source and template it uses, by name and version.
-- Stops when a person is needed and continues when the issue is resolved or set aside.
-- Revises on request, using the comments and the current sources and templates.
+- Records every source and template it uses, by name and version. When a file cannot be read, it keeps the name, version and any text and says the original is pending; you add the file later.
+- Stops only when a person is needed (Input required or a comment) and continues when the issue is resolved or set aside. Items flagged to complete later do not stop it.
+- When you choose to go ahead with an adapted document before its reference is approved, remembers the choice and does not ask again for the next ones.
+- Revises on request, using the comments and the current sources and templates, then continues the plan.

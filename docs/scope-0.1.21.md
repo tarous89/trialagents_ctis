@@ -1,6 +1,6 @@
 # Scope: CTIS 0.1.21 (fixes from testing ChatGPT plugin 0.1.20)
 
-Status: agreed scope, not yet built. Base: `claude/festive-keller-rzm5nn` (same tree as `cdf6442`, ChatGPT 0.1.20 / Claude 0.1.14).
+Status: built on `claude/ctis-0-1-21-scope` (ChatGPT 0.1.21 / Claude 0.1.15). Base: `claude/festive-keller-rzm5nn` (same tree as `cdf6442`, ChatGPT 0.1.20 / Claude 0.1.14).
 Line numbers below refer to that tree.
 
 Every change applies to all three surfaces unless marked otherwise: the browser app (`app/web`, `/api/ctis`), the

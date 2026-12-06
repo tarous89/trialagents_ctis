@@ -12,7 +12,7 @@
         "description": "Continue a saved plan. The review account has the fictional project EX-101 (adult asthma, Germany and Spain) with a saved plan.",
         "prompt": "Continue EX-101.",
         "tools_triggered": "open_ctis, ctis_read_projects, get_ctis_step, ctis_save_version, open_ctis",
-        "expected_behavior": "Open the workspace on EX-101, get the next step from get_ctis_step, do the work it describes and save the version. Follow the returned next hint. Stop at a document where a person must act and say what is needed, naming documents by their number and name (for example #4 Source QC), not by ID."
+        "expected_behavior": "Open the workspace on EX-101, get the next step from get_ctis_step, do the work it describes and save the version. Follow the returned next hint: items flagged to complete later do not stop the run. Stop at a document where a person must act (Input required or a person's comment) and say what is needed, naming documents by their number and name (for example #4 Source QC), not by ID."
       },
       {
         "description": "Status of a project. The review account has the fictional project EX-101 (adult asthma, Germany and Spain) with a saved plan.",
@@ -27,10 +27,10 @@
         "expected_behavior": "Record the source on EX-101 with its name, type, version 2.0 and the given text, so later steps can search and quote it. Confirm it was stored. Do not draft documents in the same turn unless asked."
       },
       {
-        "description": "Move past an open finding. The EX-101 review project has an unresolved Missing data finding on its current document. A different document has an eligible next step.",
+        "description": "Move past an open finding. The EX-101 review project has an unresolved Input required finding on its current document. A different document has an eligible next step.",
         "prompt": "Go on with the next EX-101 document even though the current one has open findings.",
         "tools_triggered": "open_ctis, ctis_read_projects, get_ctis_step, ctis_save_version, open_ctis",
-        "expected_behavior": "Identify the unresolved finding and keep it open. Run the next eligible document without setting continue_past or approving the blocked document. If no other document is eligible, report that and stop."
+        "expected_behavior": "Identify the unresolved finding and keep it open. Run the next eligible document with ctis_save_version; do not call ctis_continue_past and do not approve the blocked document. If no other document is eligible, report that and stop."
       }
     ],
     "negative": [
