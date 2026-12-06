@@ -25,6 +25,7 @@ write('complete_resource','Add the file or text (in parts) to a source already r
 write('save_version','Save a deliverable version and its findings. Addressed findings and explicit same-document overrides can change review state.', ['project','deliverable','base'], ['content','changes','claims','findings','addressed','fill','note','continue_past','checks'], true)
 write('reply','Post a reply to the selected comment or finding. Recipients may be notified.', ['project','deliverable','thread','text'], [], true)
 write('supply_document','Record the supplied file or external-file status as the current document version.', ['project','document'], ['resource','file','file_base64','file_name','held_outside','redacted_resource','redacted_file','redacted_file_base64','redacted_file_name','sponsor_version','note'], true)
+write('set_reference_use','Remember that the user chose to go ahead with the current version of an unapproved reference document, for one adapted document or (without document) all of them, so the run does not ask again. use ask forgets the choice.', ['project'], ['document','use'])
 write('save_redaction','Generate and save a redacted copy of an approved document for publication.', ['project','document','terms'], ['pdf_method','note'])
 write('save_deviation','Save a deviation statement for an approved document against its national template.', ['project','document','deviations'], [])
 function read(what, description, required = [], optional = []) {

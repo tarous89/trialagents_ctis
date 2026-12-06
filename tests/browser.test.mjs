@@ -45,12 +45,13 @@ test('Plan: Part I and each country, statuses, final column, filters',async()=>{
   await page.waitForFunction(()=>document.querySelectorAll('#matrix .docline').length===7)
 })
 
-test('Deliverable: threads, comment, resolve, ignore and continue; Revise is for the assistant',async()=>{
+test('Deliverable: threads, comment, resolve, ignore and continue; Revise and continue records the request',async()=>{
   await open('/?project='+dev.ids.ex101+'&deliverable=D04-QC')
   await page.waitForSelector('#review-sidebar .threadcard')
   assert.equal(await page.locator('.threadcard').count(),3)
   const revise=page.locator('[data-revise]')
-  assert.equal(await revise.getAttribute('title'),'Available in Claude or ChatGPT');assert.ok(await revise.isDisabled())
+  // In the browser the request is kept on the server: the next run in Claude or ChatGPT picks it up first.
+  assert.match(await revise.getAttribute('title'),/Ask Claude or ChatGPT for version \d+ .*then continue the plan/);assert.ok(!(await revise.isDisabled()))
   await page.click('[data-new-thread]');await page.fill('#thread-text','Check the reimbursement wording against the manual.')
   await page.click('#threadform button.primary')
   await page.waitForFunction(()=>document.querySelectorAll('.threadcard').length===4)

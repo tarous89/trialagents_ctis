@@ -1,8 +1,8 @@
 ---
 id: planning
 name: Planning a submission
-version: 1.8
-effective: 2026-12-03
+version: 1.9
+effective: 2026-12-06
 use_when: Before saving or changing a project's document plan.
 applies_to: [planning]
 ---
@@ -55,7 +55,7 @@ Recommend this order; plan another if the user prefers:
 
 The alternative, when the user wants it: draft every country from the sources in parallel (no reference package, no `based_on`).
 
-Nothing waits for approval. When the next document is adapted from a reference document that is not approved yet, the run stops and you ask the user whether to approve the reference first or go ahead with its current version. Going ahead is fine (for example when the team will review everything together); a later approval of a different version marks the adapted document "Reference changed".
+Nothing waits for approval. When the next document is adapted from a reference document that is not approved yet, the run stops and you ask the user whether to approve the reference first or go ahead with its current version. Going ahead is fine (for example when the team will review everything together); a later approval of a different version marks the adapted document "Reference changed". When the user goes ahead, record their choice with `set_reference_use` (for that document, or for every adapted document of the run) so the run does not ask again; it asks again only if the plan changes the reference.
 
 ## 4. Building and saving the plan
 

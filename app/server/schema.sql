@@ -260,3 +260,14 @@ CREATE INDEX IF NOT EXISTS ctis_file_sha256 ON ctis.file(owner_id,sha256);
 ALTER TABLE ctis.thread ADD COLUMN IF NOT EXISTS severity text NOT NULL DEFAULT 'input_required';
 ALTER TABLE ctis.thread DROP CONSTRAINT IF EXISTS thread_severity_check;
 ALTER TABLE ctis.thread ADD CONSTRAINT thread_severity_check CHECK(severity IN ('flagged','input_required'));
+-- A revision the user asked for from the view (Revise and continue): any later turn sees it, so the run picks it up first
+-- and the view shows "Revision requested" from the server. Done when a version with that base is saved.
+CREATE TABLE IF NOT EXISTS ctis.revision_request (
+ id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, project_id uuid NOT NULL, document_id text NOT NULL, step_id text NOT NULL,
+ version_n integer NOT NULL, status text NOT NULL DEFAULT 'requested' CHECK(status IN ('requested','done','cancelled')),
+ done_version integer, requested_by text NOT NULL, requested_name text NOT NULL DEFAULT '', source text NOT NULL DEFAULT '',
+ created_at timestamptz NOT NULL DEFAULT now(), done_at timestamptz,
+ FOREIGN KEY(project_id,document_id) REFERENCES ctis.document ON DELETE CASCADE,
+ FOREIGN KEY(project_id,step_id) REFERENCES ctis.step ON DELETE CASCADE
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ctis_revision_open ON ctis.revision_request(project_id,document_id,step_id) WHERE status='requested';

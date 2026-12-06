@@ -1,9 +1,9 @@
 // The deliverable dialog: the document, its review threads, versions, sources, and the workflow actions.
 import {call,write,downloadUrl} from './api.js'
-import {E,$,icon,host,statusLabel,statusClass,categories,tone,languageName,fmtTime,initials,inline,plural,toast,modal,closeModal,drawer,closeDrawer,field,options,assistantOnly,formData,askAssistant,docNo,deliverableLabel} from './ui.js'
+import {E,$,icon,host,statusLabel,statusClass,categories,tone,languageName,fmtTime,initials,inline,plural,toast,modal,closeModal,drawer,closeDrawer,field,options,formData,askAssistant,docNo,deliverableLabel} from './ui.js'
 import {nav} from './nav.js'
 
-// {project, code, data, n, history, compose, section, focus, picked, drafts, editing, sent, onChange}
+// {project, code, data, n, history, compose, section, focus, picked, drafts, editing, onChange}
 // picked: the text selected in the document (quote and section), kept when the Comment button takes the click.
 // drafts: reply text being typed per thread, kept while the panel redraws.
 let ctx=null
@@ -186,7 +186,7 @@ function sidebar(){
   // What to do with the comments, in one line, above them.
   const replied=open.filter(t=>t.kind==='comment'||t.replies.length).length
   const guide=!v||!open.length||!latest?'':'<div class="reviewGuide"><strong>'+plural(open.length,'open comment')+(replied?' · '+replied+' answered':'')+'</strong><span>'
-    +(canEdit?(host==='browser'?'Reply to each comment or resolve it, then ask Claude or ChatGPT for a new version.':'Reply to each comment or resolve it, then click <b>Send for revision</b>: '+E(who)+' writes version '+(v.n+1)+'.')
+    +(canEdit?(host==='browser'?'Reply to each comment or resolve it, then click <b>Revise and continue</b> and ask Claude or ChatGPT to continue the plan.':'Reply to each comment or resolve it, then click <b>Revise and continue</b>: '+E(who)+' writes version '+(v.n+1)+' and continues the plan.')
       :'Reply to each comment. An editor asks for the next version.')+'</span></div>'
   // Open comments come first (they hold the document); otherwise the step's own view.
   const view=stepView(),tab=view&&(ctx.tab??(open.length?'comments':'step'))==='step'?'step':'comments'
@@ -213,12 +213,13 @@ function bottom(){
     ?'<button type="button" class="btn" data-undo-continue title="Stop the next step from running past the open issues">'+icon('rewind')+' Undo continue</button>'
     :'<button type="button" class="btn" data-continue title="'+(host==='browser'?'Let the next step run. The issues here stay open and still need action.':'Leave the open comments for now and ask '+E(window.ctisHost?.name??'the assistant')+' to generate the next document. They stay open and still need action.')+'">'+icon('skip')+' Ignore and continue</button>')
   const isLast=data.final.step===data.step.id,approvable=role==='owner'&&latest&&isLast&&(s.status==='done'||(s.status==='action_required'&&s.continued))&&!(data.final.status==='approved'&&data.final.version===v.n)
-  // Revise: the assistant writes the next version from the comments and replies. Named for what it does.
+  // Revise and continue: the assistant writes the next version from the comments and replies, then goes on with the plan.
+  // The request is kept on the server, so "Revision requested" holds in any view and the next run picks it up first.
   if(canEdit&&v&&latest&&!supplyStep()){
-    const who=window.ctisHost?.name??'the assistant'
-    btns.push(ctx.sent===v.n
-      ?'<span class="tag good" title="Sent to '+E(who)+' in the chat">'+icon('check')+' Sent for revision</span>'
-      :'<button type="button" class="btn'+(approvable?'':' primary')+'" data-revise'+assistantOnly()+(assistantOnly()?'':' title="Ask '+E(who)+' for version '+(v.n+1)+', using your comments, replies and any changed sources"')+'>'+icon('send')+' Send for revision</button>')
+    const who=host==='browser'?'Claude or ChatGPT':window.ctisHost?.name??'the assistant'
+    btns.push(data.revision?.n===v.n
+      ?'<span class="tag good" title="'+E(who)+' revises this first when it next runs the plan">'+icon('check')+' Revision requested</span>'
+      :'<button type="button" class="btn'+(approvable?'':' primary')+'" data-revise title="Ask '+E(who)+' for version '+(v.n+1)+' from your comments, replies and any changed sources, then continue the plan">'+icon('send')+' Revise and continue</button>')
   }
   if(approvable)btns.push('<button type="button" class="btn primary" data-approve="'+v.n+'" title="Approve v'+v.n+' as the final document">'+icon('check')+' Approve final document</button>')
   if(isLast&&data.final.status==='approved')btns.unshift('<span class="tag good">Approved v'+data.final.version+'</span>')
@@ -304,7 +305,7 @@ function reviewed(r,msg){
   redrawSidebar();if(moved)ctx.onChange?.()
 }
 // Shown at once, saved behind: the change appears immediately and is replaced by the server's answer.
-// Every such save is tracked until it ends: Send for revision waits for them (see settled), so the assistant reads
+// Every such save is tracked until it ends: Revise and continue waits for them (see settled), so the assistant reads
 // what the person sees on screen. A reply sent with Enter leaves the drafts at once, before its save finishes.
 const saving=new Set()
 function optimistic(apply,request,msg){
@@ -354,9 +355,9 @@ function inviteDialog(){
 const me=()=>nav.state?.account?.name??'You'
 function reviseMessage(){
   const {data}=ctx,doc=data.document,v=data.version,plan=nav.state?.plan?.project,wc=window.ctisHost?.workspaceContext
-  return 'Revise '+docNo(doc.id)+' '+doc.name+' ('+data.step.name+', '+ctx.code+') in TrialAgents CTIS'+(plan?' project '+plan.name:'')+' from my comments and replies. '
+  return 'Revise '+docNo(doc.id)+' '+doc.name+' ('+data.step.name+', '+ctx.code+') in TrialAgents CTIS'+(plan?' project '+plan.name:'')+' from my comments and replies, then continue the plan. '
     +'Call get_ctis_step with project '+ctx.project+', deliverable '+ctx.code+' and revise: true'+(wc?', workspace_context '+wc:'')
-    +'. It returns version '+v.n+', the open comments with my replies and any changed sources. Then save version '+(v.n+1)+' with only the changed sections and a one-line answer to each comment.'
+    +'. Save version '+(v.n+1)+' with only the changed sections and a one-line answer to each comment, then follow the returned next.'
     +reopenLine({deliverable:ctx.code})
 }
 // The workspace_context above is the one this view was opened with. If the conversation's is another, the call does not
@@ -441,7 +442,7 @@ document.addEventListener('click',async e=>{
       }
       return inviteDialog()
     }
-    if(d.revise!==undefined&&host!=='browser'){
+    if(d.revise!==undefined){
       if(ctx.revising)return
       const c=ctx,n=c.data.version.n
       c.revising=true;b.disabled=true
@@ -455,7 +456,10 @@ document.addEventListener('click',async e=>{
           delete c.drafts[number];if(ctx===c)reviewed(r)
         }
         if(ctx!==c)return
-        await askAssistant(reviseMessage());c.sent=n
+        await write('revision.request',{project:c.project,input:{deliverable:c.code,n}})
+        c.data.revision={n,by:me()}
+        if(host==='browser')toast('Revision requested. Ask Claude or ChatGPT to continue the plan: it revises this first.')
+        else await askAssistant(reviseMessage())
         const bar=$('#reader-bottom');if(bar)bar.innerHTML=bottom()
       }finally{c.revising=false;b.disabled=false}
       return

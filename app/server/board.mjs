@@ -3,7 +3,7 @@ import {cell} from './status.mjs'
 // Load everything the status rules need for one project, in a fixed number of queries.
 export async function loadBoard(q,project){
   const id=project.id
-  const [documents,steps,na,current,issues,continued,approvals,redactions,files,deviations]=await Promise.all([
+  const [documents,steps,na,current,issues,continued,approvals,redactions,files,deviations,revisions]=await Promise.all([
     q('SELECT id,name,part,country,language,variant,code,filename,position,catalog,population,based_on,supplied,redact FROM ctis.document WHERE project_id=$1 AND removed_at IS NULL ORDER BY position',[id]),
     q('SELECT id,type,name,instruction,position,paused FROM ctis.step WHERE project_id=$1 AND removed_at IS NULL ORDER BY position',[id]),
     q('SELECT document_id,step_id FROM ctis.cell_na WHERE project_id=$1',[id]),
@@ -16,7 +16,9 @@ export async function loadBoard(q,project){
       FROM ctis.redaction r LEFT JOIN ctis.file f ON f.id=r.file_id WHERE r.project_id=$1 ORDER BY r.document_id,r.n DESC`,[id]),
     // The kind of file each version has (PDF or Word), for final document names.
     q('SELECT v.document_id,v.step_id,v.n,f.mime FROM ctis.version v JOIN ctis.file f ON f.id=v.file_id WHERE v.project_id=$1',[id]),
-    q('SELECT DISTINCT ON (document_id) document_id,n,step_id,version_n FROM ctis.deviation WHERE project_id=$1 ORDER BY document_id,n DESC',[id])
+    q('SELECT DISTINCT ON (document_id) document_id,n,step_id,version_n FROM ctis.deviation WHERE project_id=$1 ORDER BY document_id,n DESC',[id]),
+    // Revisions the user asked for from the view, oldest first: the run picks them up before anything else.
+    q("SELECT document_id,step_id,version_n,requested_name,created_at FROM ctis.revision_request WHERE project_id=$1 AND status='requested' ORDER BY id",[id])
   ])
   const approvalMap=new Map()
   for(const a of approvals){if(!approvalMap.has(a.document_id))approvalMap.set(a.document_id,[]);approvalMap.get(a.document_id).push({step:a.step_id,n:a.version_n})}
@@ -30,6 +32,7 @@ export async function loadBoard(q,project){
     issues:new Map(issues.filter(r=>r.open).map(r=>[cell(r.document_id,r.step_id),r.open])),
     flagged:new Map(issues.filter(r=>r.flagged).map(r=>[cell(r.document_id,r.step_id),r.flagged])),
     continued:new Map(continued.map(r=>[cell(r.document_id,r.step_id),r.version_n])),
+    revisions:revisions.map(r=>({document:r.document_id,step:r.step_id,n:r.version_n,by:r.requested_name,at:r.created_at})),
     approvals:approvalMap
   }
 }

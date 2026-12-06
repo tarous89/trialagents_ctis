@@ -145,6 +145,10 @@ export const inputs={
   'thread.reopen':z.strictObject({deliverable,number:z.int().positive()}),
   'continue.set':z.strictObject({deliverable,n:z.int().positive()}),
   'continue.undo':z.strictObject({deliverable}),
+  'revision.request':z.strictObject({deliverable,n:z.int().positive()}),
+  'revision.cancel':z.strictObject({deliverable}),
+  // Going ahead with an unapproved reference: for one document, or (no document) for every adapted document of the run.
+  'reference.use':z.strictObject({document:documentId.optional(),use:z.enum(['latest','ask']).default('latest')}),
   'approval.create':z.strictObject({deliverable,n:z.int().positive()}),
   'resource.record':z.strictObject({category:z.enum(['source','template']),name,type:text(100).min(1),version:text(50).default(''),doc_date:text(40).default(''),
     notes:text(2000).default(''),link:z.url().refine(u=>/^https?:/.test(u),'must be http or https').optional(),

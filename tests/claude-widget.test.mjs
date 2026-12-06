@@ -20,7 +20,7 @@ const read=f=>readFile(new URL('dist/'+f,root),'utf8')
 test('the Claude view is self-contained and uses Claude wording',async()=>{
   execFileSync(process.execPath,[fileURLToPath(new URL('scripts/build.mjs',root))],{stdio:'ignore'})
   const html=await read('ctis-claude.html')
-  for(const phrase of ['ctis_workspace_request','Open TrialAgents app','Send for revision'])assert.ok(html.includes(phrase),phrase)
+  for(const phrase of ['ctis_workspace_request','Open TrialAgents app','Revise and continue'])assert.ok(html.includes(phrase),phrase)
   assert.ok(!/<script[^>]+src=/.test(html),'no external scripts');assert.ok(!html.includes('/ctis-assets/'))
 })
 
@@ -142,13 +142,13 @@ test(assistant+' shows the workspace, runs app-only requests and sends workflow 
   // status moves, and none did here (the step still has open findings).
   const ops=calls.slice(before)
   assert.deepEqual(ops,['thread.reply','comment.create','comment.edit','thread.resolve'])
-  // What to do, above the comments; Revise is "Send for revision" and says exactly what to call.
+  // What to do, above the comments; Revise is "Revise and continue" and says exactly what to call.
   if(assistant==='ChatGPT')assert.equal(await clickLink(frame.locator('[data-invite]')),'https://ctis.trialagents.com/?project='+ids.ex101+'&deliverable=D04-QC&action=invite')
   const revise=frame.locator('[data-revise]')
   assert.ok(!(await revise.isDisabled()))
-  assert.match(await frame.locator('.reviewGuide').innerText(),/open comment.*Send for revision/s)
-  assert.match(await revise.innerText(),/Send for revision/)
-  // A reply sent with Enter and Send for revision clicked at once: the message waits until the reply is saved.
+  assert.match(await frame.locator('.reviewGuide').innerText(),/open comment.*Revise and continue/s)
+  assert.match(await revise.innerText(),/Revise and continue/)
+  // A reply sent with Enter and Revise and continue clicked at once: the message waits until the reply is saved.
   hold=Promise.withResolvers()
   const lastBox=frame.locator('[data-reply-form] textarea').first()
   await lastBox.fill('Keep the visit schedule as it is.');await lastBox.press('Enter')
@@ -156,12 +156,14 @@ test(assistant+' shows the workspace, runs app-only requests and sends workflow 
   const sentBefore=messages.length
   await revise.click();await new Promise(r=>setTimeout(r,300))
   assert.equal(messages.length,sentBefore,'nothing is sent while a reply is still being saved')
-  assert.ok(await revise.isDisabled(),'Send for revision cannot be clicked twice meanwhile')
+  assert.ok(await revise.isDisabled(),'Revise and continue cannot be clicked twice meanwhile')
   hold.resolve();hold=null
-  await frame.locator('.readerBottom .tag:has-text("Sent for revision")').waitFor()
+  await frame.locator('.readerBottom .tag:has-text("Revision requested")').waitFor()
+  // The request is on the server: any later turn sees it, and the view shows it after a reload.
+  assert.equal((await store(user,{op:'deliverable.read',project:ids.ex101,input:{deliverable:'D04-QC'}})).revision.n,1)
   assert.equal(messages.length,sentBefore+1)
   assert.ok(savedAtSend.at(-1).includes('Keep the visit schedule as it is.'),'the reply was saved before the assistant was asked')
-  assert.match(messages.at(-1),/^Revise #4 .+ \(Source QC, D04-QC\) in TrialAgents CTIS project .* Call get_ctis_step with project [0-9a-f-]{36}, deliverable D04-QC and revise: true, workspace_context [\w-]{24}\..* If a call says to open the workspace first, call open_ctis with project [0-9a-f-]{36} and deliverable D04-QC and repeat the call yourself\.$/)
+  assert.match(messages.at(-1),/^Revise #4 .+ \(Source QC, D04-QC\) in TrialAgents CTIS project .* then continue the plan\. Call get_ctis_step with project [0-9a-f-]{36}, deliverable D04-QC and revise: true, workspace_context [\w-]{24}\..* If a call says to open the workspace first, call open_ctis with project [0-9a-f-]{36} and deliverable D04-QC and repeat the call yourself\.$/)
   // People's actions run through the app-only tool and are recorded as the workspace in Claude.
   await frame.locator('[data-continue]').click();await frame.locator('[data-undo-continue]').waitFor()
   await new Promise(r=>setTimeout(r,200))

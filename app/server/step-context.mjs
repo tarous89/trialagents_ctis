@@ -1,5 +1,5 @@
 // The bundle get_ctis_step returns (docs/MCP.md §4): everything one step needs, from the server, never from chat history.
-import {cell,documentStatuses,nextStep,referenceOf,applicableSteps,needsRedaction} from './status.mjs'
+import {cell,documentStatuses,nextStep,referenceOf,referenceDecided,applicableSteps,needsRedaction} from './status.mjs'
 import {effectiveResources} from './board.mjs'
 import {sourceStates} from './sources.mjs'
 
@@ -27,6 +27,8 @@ export async function stepContext({q,project,board,catalog,deliverable,revise=fa
       +(n.summary.awaitingFile.length?', which supplied documents still need their file ('+n.summary.awaitingFile.join(', ')+': the user uploads it in the workspace, gives it to you, or confirms it is held outside TrialAgents CTIS)':'')
       +(n.summary.toRedact.length?', and which approved documents can now get a redacted version for publication ('+n.summary.toRedact.join(', ')+'; redact only when the user asks or clicks Redact)':'')+'.'}
     code=n.deliverable
+    // A revision the user asked for in the workspace: the context of a revision.
+    if(n.revise)revise=true
   }
   const [docId,stepId]=code.split('-')
   const doc=board.documents.find(d=>d.id===docId),step=board.steps.find(s=>s.id===stepId)
@@ -68,7 +70,7 @@ export async function stepContext({q,project,board,catalog,deliverable,revise=fa
     reference={document:ref.document,name:ref.name,country:refDoc.country,language:refDoc.language,approved:!!ref.approved,
       version:use?{deliverable:ref.document+'-'+use.step,n:use.n}:null,content:v?.content??null,used_for_current:used??null}
   }
-  const unapprovedRef=reference&&!reference.approved&&firstStep&&!current
+  const unapprovedRef=reference&&!reference.approved&&firstStep&&!current&&!referenceDecided(board,docId)
   const base=current?.n??0
   // A supplied document's first step records the sponsor's file; the assistant never drafts it.
   const supplyStep=doc.supplied&&firstStep
@@ -80,7 +82,7 @@ export async function stepContext({q,project,board,catalog,deliverable,revise=fa
     planning:{part1_scope:project.planning?.part1_scope??null,reference_package:project.planning?.reference_package??null,format_choice:project.planning?.format_choice??null},
     reference,
     step:{id:step.id,type:step.type,name:step.name,instruction:step.instruction},
-    status:status.status,base,blocked_by:blocked,earlier_issues:earlier,
+    status:status.status,base,blocked_by:blocked,earlier_issues:earlier,...(revise?{revise:true}:{}),
     instructions:workflow,
     // A revision changes the sections the comments ask about: the planning checklist (how the plan names and files the
     // document) is not needed, and the checklist is already at the end of the template's text.
@@ -103,7 +105,8 @@ export async function stepContext({q,project,board,catalog,deliverable,revise=fa
     next:!canRun?'You can work on this deliverable, but only the owner or a project editor can run the rest of the plan.'
       :supplyStep?docId+' ('+doc.name+') is supplied by the sponsor and is not drafted. Ask the user for the final file: they can upload it in the workspace (on this document), give it to you here, or confirm that it is ready and held outside TrialAgents CTIS. Then record it with save_ctis action supply_document. Other documents do not wait for it.'
       :blocked?code+' waits for '+blocked+', which needs action. Tell the user what is unresolved; if they ask to move on anyway, save with continue_past: true.'
-      :unapprovedRef?code+' is adapted from '+reference.document+' ('+reference.name+'), which is not approved yet'+(reference.version?' (latest '+reference.version.deliverable+' v'+reference.version.n+')':' and has no version yet')+'. Before drafting, ask the user: approve '+reference.document+' first in TrialAgents CTIS, or go ahead with the current version? Going ahead is fine; a later approval of a different version flags this document as Reference changed. Draft only after the user answers.'
+      :unapprovedRef?code+' is adapted from '+reference.document+' ('+reference.name+'), which is not approved yet'+(reference.version?' (latest '+reference.version.deliverable+' v'+reference.version.n+')':' and has no version yet')+'. Before drafting, ask the user: approve '+reference.document+' first in TrialAgents CTIS, or go ahead with the current version? Going ahead is fine; a later approval of a different version flags this document as Reference changed. If they go ahead, record it with save_ctis action set_reference_use (document '+docId+', or without a document for every adapted document of the run) so you do not ask again, then draft.'
+      :revise?'Save with base '+base+', then follow the returned next unless the user asked for this revision only.'
       :'Do the work, then save with save_ctis (action save_version, deliverable '+code+', base '+base+'). The result says what to run next.'
   }
 }

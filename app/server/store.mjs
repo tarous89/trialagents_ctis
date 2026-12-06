@@ -4,7 +4,7 @@ import {check,parse,inputs,splitDeliverable,stepTypes,stepNames,uuid,planFilenam
 import {redactDocx,redactPdf,redactContent} from './redact.mjs'
 import {projectAccess,requireOwner,requireEdit,requireComment,teamActive} from './access.mjs'
 import {loadBoard,visibleBoard,effectiveResources} from './board.mjs'
-import {cell,documentStatuses,finalStatus,nextStep,canApprove,orderedDocuments,issueCount,flaggedCount,referenceOf,inReferencePackage,applicableSteps,redactionStatus,deviationStatus,awaitingFile,needsRedaction,sourceMatches,isRedactedName,ACTION_REQUIRED,APPROVED} from './status.mjs'
+import {cell,documentStatuses,finalStatus,nextStep,canApprove,orderedDocuments,issueCount,flaggedCount,openRevision,referenceOf,inReferencePackage,applicableSteps,redactionStatus,deviationStatus,awaitingFile,needsRedaction,sourceMatches,isRedactedName,ACTION_REQUIRED,APPROVED} from './status.mjs'
 import {applyChanges} from './content.mjs'
 import {attachUpload,attachText,searchPassages,snippet,storeFile,readFile as readStoredFile,extractText,textState,readableNote,sourceStates,receipt,sha256,kindOf,MAX_FILE_BYTES} from './sources.mjs'
 import {currentCatalog,catalogFile,submissionNote} from './catalog.mjs'
@@ -382,7 +382,9 @@ const ops={
     // Countries used by the plan are added to the project, keeping the existing order.
     const countries=[...c.access.project.countries]
     for(const d of documents)if(d.part==='II'&&!countries.includes(d.country))countries.push(d.country)
-    await q('UPDATE ctis.project SET countries=$2'+(planning?',planning=$3':'')+' WHERE id=$1',planning?[pid,countries,json(planning)]:[pid,countries])
+    // The user's decision to go ahead with unapproved references stays (it names the reference, so a changed one asks again).
+    const keep=c.access.project.planning?.reference_use,plann=planning&&(keep?{...planning,reference_use:keep}:planning)
+    await q('UPDATE ctis.project SET countries=$2'+(plann?',planning=$3':'')+' WHERE id=$1',plann?[pid,countries,json(plann)]:[pid,countries])
     const r=await bumpRevision(c,',plan_rev=plan_rev+1')
     const body={documents,steps:resolved,not_applicable:na,...(planning?{planning}:{})}
     await q('INSERT INTO ctis.plan_revision(project_id,rev,body,actor,actor_name,source) VALUES($1,$2,$3,$4,$5,$6)',[pid,r.plan_rev,json(body),c.user.id,person(c.user),c.source])
@@ -433,7 +435,9 @@ const ops={
     }
     // Flagged items stay visible: this step's, and the document's across its steps (carried into the final document).
     const flagged={step:board.flagged.get(key)||0,document:flaggedCount(board,doc)}
-    return {deliverable:c.input.deliverable,document:d,step:s,status,flagged,final:finalStatus(board,doc),versions,version,threads,
+    // A revision asked for from the view: shown as "Revision requested" until the assistant saves the next version.
+    const rq=openRevision(board,doc,step),revision=rq?{n:rq.n,by:rq.by,at:rq.at}:null
+    return {deliverable:c.input.deliverable,document:d,step:s,status,flagged,revision,final:finalStatus(board,doc),versions,version,threads,
       first_step:applicableSteps(board,doc)[0]?.id===step,redaction:redactionStatus(board,doc),
       role:c.access.role(doc,step),resources:c.access.canSeeResources?await effectiveResources(c.q,pid,doc):null}
   }},
@@ -554,6 +558,8 @@ const ops={
     await snapshotFindings(q,pid,doc,step,n)
     await touch(c)
     await audit(c,'version.saved',i.deliverable,{n,mode:i.changes?'changes':'full',findings:saved.length,addressed:i.addressed.map(a=>a.thread)})
+    // The revision the user asked for is this version: the run moves on from here.
+    await q("UPDATE ctis.revision_request SET status='done',done_version=$4,done_at=now() WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND status='requested' AND version_n<=$5",[pid,doc,step,n,i.base])
     {
       // No email per saved draft. One email when a document needs the owner: its name and step, and what to answer.
       const p=c.access.project,to=await ownerEmail(q,p),d=docRow.name
@@ -836,6 +842,40 @@ const ops={
     await touch(c)
     await audit(c,'continue.undone',i.deliverable)
     return {deliverable:i.deliverable,continued:null}
+  }},
+  // Revise and continue: the user's request, kept on the server so any later turn (or another conversation) picks it up.
+  'revision.request':{project:true,write:true,people:true,async run(c){
+    const i=c.input,board=await loadBoard(c.q,c.access.project),{doc,step,key}=deliverableOf(c,board,i.deliverable)
+    requireEdit(c.access,doc,step)
+    check(board.current.get(key)?.n===i.n,'Version '+i.n+' is not the current version',409)
+    await c.q(`INSERT INTO ctis.revision_request(project_id,document_id,step_id,version_n,requested_by,requested_name,source) VALUES($1,$2,$3,$4,$5,$6,$7)
+      ON CONFLICT(project_id,document_id,step_id) WHERE status='requested' DO UPDATE SET version_n=EXCLUDED.version_n,requested_by=EXCLUDED.requested_by,requested_name=EXCLUDED.requested_name,source=EXCLUDED.source,created_at=now()`,
+      [c.access.project.id,doc,step,i.n,c.user.id,person(c.user),c.source])
+    await touch(c)
+    await audit(c,'revision.requested',i.deliverable,{n:i.n})
+    return {deliverable:i.deliverable,revision:{n:i.n,by:person(c.user)}}
+  }},
+  'revision.cancel':{project:true,write:true,people:true,async run(c){
+    const i=c.input,board=await loadBoard(c.q,c.access.project),{doc,step}=deliverableOf(c,board,i.deliverable)
+    requireEdit(c.access,doc,step)
+    await c.q("UPDATE ctis.revision_request SET status='cancelled',done_at=now() WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND status='requested'",[c.access.project.id,doc,step])
+    await touch(c)
+    await audit(c,'revision.cancelled',i.deliverable)
+    return {deliverable:i.deliverable,revision:null}
+  }},
+  // The user's answer to "approve the reference first, or go ahead with its current version?", so the run does not ask again.
+  'reference.use':{project:true,write:true,async run(c){
+    check(c.access.owner||c.access.projectRole==='editor','Only the owner or a project editor can run the plan',403)
+    const i=c.input,p=c.access.project,board=await loadBoard(c.q,p),use={...(p.planning?.reference_use??{})}
+    const ref=i.document&&referenceOf(board,i.document)
+    if(i.document)check(ref,i.document+' is not adapted from another document',409)
+    if(i.use==='ask')delete use[i.document??'*']
+    else use[i.document??'*']={use:'latest',...(ref?{reference:ref.document}:{}),by:person(c.user),at:new Date().toISOString()}
+    const planning={...(p.planning??{}),reference_use:use}
+    await c.q('UPDATE ctis.project SET planning=$2 WHERE id=$1',[p.id,json(planning)])
+    await touch(c)
+    await audit(c,'reference.use',p.code,{document:i.document??'all',use:i.use,...(ref?{reference:ref.document}:{})})
+    return {reference_use:use,next:nextStep(await loadBoard(c.q,{...p,planning}))}
   }},
   'approval.create':{project:true,write:true,people:true,async run(c){
     requireOwner(c.access)
