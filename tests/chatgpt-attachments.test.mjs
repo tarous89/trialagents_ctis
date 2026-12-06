@@ -79,10 +79,14 @@ test('ChatGPT: an attached redacted protocol is stored and is the redacted versi
   const expired=ok(await call('ctis_record_resource',{workspace_context,request_id:randomUUID(),project,category:'source',name:'Protocol',type:'Protocol',
     file:{download_url:'https://files.oaiusercontent.com/expired',file_id:'f2',file_name:'BCX-protocol.pdf',mime_type:'application/pdf'}}))
   assert.equal(expired.original,'pending');assert.match(expired.original_reason,/could not be downloaded \(403\)/)
-  const stale=await call('get_ctis_step',{workspace_context:'3ev29ow998Od6FM7rLATTjNE',project,deliverable:'D02-DR',revise:true})
+  // A read with an older workspace_context runs and hands back this conversation's (the comments are never lost to it);
+  // a save with one still opens the workspace first.
+  const staleRead=ok(await call('ctis_read_project',{workspace_context:'3ev29ow998Od6FM7rLATTjNE',project}))
+  assert.equal(staleRead.workspace_context,workspace_context);assert.match(staleRead.workspace_context_note,/earlier view/)
+  const stale=await call('ctis_reply',{workspace_context:'3ev29ow998Od6FM7rLATTjNE',request_id:randomUUID(),project,deliverable:'D02-DR',thread:1,text:'Noted.'})
   assert.ok(stale.isError)
   assert.match(stale.content[0].text,/open_ctis now \(arguments \{"project":"[0-9a-f-]{36}","deliverable":"D02-DR"\}\), then repeat this call/)
-  assert.match(stale.content[0].text,/another view of the workspace.*do not ask the user to click again\. This call has not run\./)
+  assert.match(stale.content[0].text,/and the same request_id\. The workspace_context you sent belongs to another view of the workspace.*do not ask the user to click again\. This call has not run\./)
   assert.deepEqual(stale.structuredContent.retry,{tool:'open_ctis',arguments:{project,deliverable:'D02-DR'}})
   const logged=ok(await call('ctis_read_logs',{workspace_context,project})).entries.filter(e=>e.action==='request.failed')
   const download=logged.find(e=>e.details.check==='download')
@@ -94,7 +98,7 @@ test('ChatGPT: an attached redacted protocol is stored and is the redacted versi
   assert.ok(logged.some(e=>e.details.check==='host'&&e.details.host==='evil.example'),'a link off ChatGPT\'s file store is logged with its host')
   assert.ok(logged.some(e=>e.details.check==='reference'),'a file name passed in place of the attachment')
   const context=logged.find(e=>e.details.stage==='context')
-  assert.deepEqual([context.target,context.details.context,context.details.status],['get_ctis_step','other',409])
+  assert.deepEqual([context.target,context.details.context,context.details.status],['ctis_reply','other',409])
   for(const source of ['web','ChatGPT workspace'])
     await assert.rejects(store(user,{op:'failure.record',project,input:{tool:'x',stage:'request',status:400}},source),/Only an assistant/,'people and the view cannot write these entries')
 

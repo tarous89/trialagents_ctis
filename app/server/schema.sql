@@ -271,3 +271,14 @@ CREATE TABLE IF NOT EXISTS ctis.revision_request (
  FOREIGN KEY(project_id,step_id) REFERENCES ctis.step ON DELETE CASCADE
 );
 CREATE UNIQUE INDEX IF NOT EXISTS ctis_revision_open ON ctis.revision_request(project_id,document_id,step_id) WHERE status='requested';
+-- Who resolved a thread (scope 0.1.22 §8): 'system' (superseded by a new version), 'assistant' or an assistant's name
+-- ('Claude', 'ChatGPT': it answered the comment), or a person's surface ('web', 'Claude workspace', …). A thread a person
+-- resolved is ignored: the assistant does not raise it again or ask about it, keeps the default wording, and leaves a
+-- detail only the user could give blank. Earlier resolves are classified once: an assistant's reply at the moment of
+-- resolving means the assistant answered it.
+ALTER TABLE ctis.thread ADD COLUMN IF NOT EXISTS resolved_source text;
+UPDATE ctis.thread t SET resolved_source=CASE WHEN t.resolved_by='system' THEN 'system'
+    WHEN EXISTS(SELECT 1 FROM ctis.thread_reply r WHERE r.thread_id=t.id AND r.source IN ('Claude','ChatGPT')
+      AND r.created_at BETWEEN t.resolved_at-interval '1 minute' AND t.resolved_at+interval '1 minute') THEN 'assistant'
+    ELSE 'web' END
+  WHERE t.status='resolved' AND t.resolved_source IS NULL;

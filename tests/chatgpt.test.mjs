@@ -162,8 +162,13 @@ test('ChatGPT runs a submission over its own endpoint and is recorded as ChatGPT
   // ChatGPT refreshes its access token every 15 minutes in a long conversation: the workspace stays the same one.
   const refreshed=await rpc('tools/call',{name:'ctis_read_projects',arguments:{workspace_context:opened.workspace_context},...session},'good-refreshed')
   assert.ok(!refreshed.isError,'a refreshed token keeps this conversation\'s workspace: '+refreshed.content?.[0]?.text)
-  const wrong=await rpc('tools/call',{name:'ctis_read_projects',arguments:{workspace_context:other.workspace_context},...session})
-  assert.ok(wrong.isError,'a context from another conversation does not run')
+  // A read with an earlier view's context runs and hands back this conversation's (scope 0.1.22 §3); a save does not.
+  const stale=await rpc('tools/call',{name:'ctis_read_projects',arguments:{workspace_context:other.workspace_context},...session})
+  assert.ok(!stale.isError,stale.content?.[0]?.text)
+  assert.equal(stale.structuredContent.result.workspace_context,opened.workspace_context)
+  assert.match(stale.structuredContent.result.workspace_context_note,/earlier view/)
+  const wrong=await rpc('tools/call',{name:'ctis_create_project',arguments:{workspace_context:other.workspace_context,request_id:randomUUID(),code:'RX-205',name:'Should not exist'},...session})
+  assert.ok(wrong.isError,'a save with a context from another conversation does not run')
   assert.ok(sources.length&&sources.every(s=>s==='ChatGPT'),sources.join())
   // §5.10: the read-only view tool runs reads and refuses any change, whatever the view sends.
   const listedByView=await rpc('tools/call',{name:'ctis_workspace_read',arguments:{request:{op:'project.list'}}})

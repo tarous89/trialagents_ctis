@@ -15,6 +15,8 @@ The app has the same layout as TrialAgents Pipeline: a dark header, a sidebar on
 - **Header:** the TrialAgents CTIS name, a button to show or hide the sidebar, and buttons to open the workspace in Claude or ChatGPT.
 - **Sidebar:** Projects, Sources, Templates, Settings, and your account at the bottom.
 
+The workspace keeps itself up to date: what the assistant saves from the chat, and what colleagues change, appears within a few seconds in the plan and in an open document, without reloading. It checks every 4 seconds for a few minutes after you hand work to the assistant or a change comes in, otherwise once a minute and whenever you come back to the page, and never while the page is hidden. Plan and status changes update the view; a reply alone shows the next time the document is opened.
+
 ## Projects
 
 A project is one CTIS submission. One project has one document plan. A new submission, such as an amendment, is a new project. You can create it by duplicating an existing one.
@@ -65,16 +67,18 @@ A deliverable is one document at one step, for example the German consent form a
 **At the top:**
 
 - Status, step, language and version.
-- A link such as "4 sources · 4 templates" that opens the sources and templates for this document.
+- A link such as "4 sources · 4 templates" that opens the sources and templates for this document in a side panel.
 - **Download**, **Versions**, and **Invite**.
 
 **In the middle:** the full document on the left and the Review list on the right. In Source QC, pointing at a sentence shows the source passage it relies on. In the Style step, a document made with the TrialAgents layout is shown in the Word file's font and colours, so you see what you will download.
 
-The document's name and status show as soon as you open it, and the text follows; a document you opened before shows at once until the plan changes. Its sources load when you open them.
+The document's name and status show as soon as you open it, and the text follows; pointing at a cell in the plan starts loading it, so it usually opens at once; a document you opened before shows at once until the plan changes. Its sources load when you open them.
 
 **The Review list** holds everything to look at in one place: checklist results, facts from Source QC that need a look, the assistant's findings and people's comments. Each item is labelled **Input required** (stops the document until a person acts), **Comment**, **Flagged** (to complete later; never stops the run), **Passed** or **Other** (not applicable, checked in Source QC). Filters show one kind at a time. You can reply to any item, including a passed checklist item or a fact; that opens a flagged thread, so it never stops the document.
 
 **At the bottom:**
+
+Each of the three actions below closes the document and returns to the plan.
 
 - **Ignore and continue** (only when action is required): lets the next step run. The issues stay open and the status stays "Action required". It applies to this version only, and **Undo** reverses it.
 - **Revise and continue:** asks for a new version and then lets the plan carry on. The request is kept in TrialAgents CTIS ("Revision requested"), so the next run in Claude or ChatGPT picks it up first, in this chat or a new one; inside an assistant it also asks the assistant to start. The revision uses your open comments, any changes to the document's sources and templates, and the version being revised. Without comments or changes, the assistant asks what you want changed.
@@ -86,7 +90,8 @@ A step that has not run yet shows no content, only what it is waiting for and a 
 
 - Select any text, including the title and headings, and choose **Comment**.
 - Findings from the assistant and comments from people share one numbered list per deliverable (#1, #2 …).
-- You can reply, mention someone with @, resolve and reopen. When mentioning, you can also invite someone new.
+- You can reply (press the Reply icon to open the reply box), mention someone with @, resolve and reopen. When mentioning, you can also invite someone new. Edit, Save and Cancel sit at the right under the text.
+- **Resolving means ignore it.** The assistant does not raise a comment or finding you resolved again, does not ask about it, keeps the template's default wording and leaves any detail only you can give blank. If every comment of a requested revision was resolved, the revision closes without a new version.
 - An open comment makes the deliverable "Action required". The assistant's findings are either Input required (they stop the document) or Flagged (completed later; the run goes on).
 
 ### Versions
@@ -95,7 +100,7 @@ A step that has not run yet shows no content, only what it is waiting for and a 
 
 ### Sources and templates of a document
 
-The link at the top opens two lists:
+The link at the top opens a side panel with two lists:
 
 - **Used in this version:** a fixed record of exactly what was used when this version was made. It never changes.
 - **For the next run:** starts from the project's sources and templates. You can add or remove items for this document only. The project is not changed.

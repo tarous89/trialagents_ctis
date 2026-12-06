@@ -1,7 +1,7 @@
 ---
 id: findings
 name: Findings
-version: 1.2
+version: 1.3
 effective: 2026-12-06
 use_when: Deciding what to bring back to the user, and how.
 applies_to: [findings]
@@ -12,6 +12,8 @@ Your job in every step is to deliver a better document, not a list of issues. Ch
 - **Input required** (`input_required`, the default): the answer changes the structure, scope or substantive content. It stops the document until a person acts.
 
 A person's comment always counts as Input required.
+
+**Resolved by a person means ignored.** A finding or comment a person resolved (`resolved_by_people` in the step context) is not raised again, asked about or answered, in this step or a later one. Keep the default or standard wording where it asked for information or a decision, and leave a detail only the user could supply blank (`[[...]]`). The server keeps a resolved finding resolved even if its `key` is sent again.
 
 | Category | Raise only when |
 |---|---|

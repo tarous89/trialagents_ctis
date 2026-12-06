@@ -12,7 +12,7 @@ let ctx=null
 const stepOutput={draft:'Draft text',qc:'Annotated text',style:'Styled Word document',checklist:'Checklist report',team:'Review summary',guide:'Guideline review',custom:'Step result'}
 
 export async function openDeliverable(project,code,{n,onChange,onClose}={}){
-  ctx={project,code,n,history:false,compose:null,drafts:{},onChange,onClose}
+  ctx={project,code,n,history:false,compose:null,drafts:{},replying:new Set(),onChange,onClose}
   // The reader opens at once with what the plan already shows (name, step, status); the document fills in when it comes.
   if(!cached(ctx))drawLoading()
   await load()
@@ -30,14 +30,52 @@ export async function openDeliverable(project,code,{n,onChange,onClose}={}){
 const cache=new Map(),cacheKey=c=>c.project+'|'+c.code+'|'+(c.n??'')
 const planStamp=project=>nav.state?.plan?.project?.id===project?nav.state.plan.project.updated_at:null
 const cached=c=>{const hit=cache.get(cacheKey(c)),stamp=planStamp(c.project);return hit&&stamp&&hit.stamp===stamp?hit.data:null}
-window.addEventListener('ctis:write',e=>{for(const k of [...cache.keys()])if(!e.detail.project||k.startsWith(e.detail.project+'|'))cache.delete(k)})
+// Reads under way, shared: a document whose read started on hover opens from that same request. A change made meanwhile
+// (gen) keeps an older answer out of the cache.
+const inflight=new Map();let gen=0
+window.addEventListener('ctis:write',e=>{gen++;for(const k of [...cache.keys(),...inflight.keys()])if(!e.detail.project||k.startsWith(e.detail.project+'|')){cache.delete(k);inflight.delete(k)}})
+function fetchDeliverable(c){
+  const key=cacheKey(c);let p=inflight.get(key)
+  if(p)return p
+  const stamp=planStamp(c.project),g=gen
+  // Sources load when the user opens them, not with every document.
+  p=call('deliverable.read',{project:c.project,input:{deliverable:c.code,...(c.n?{n:c.n}:{}),resources:false}})
+  inflight.set(key,p)
+  p.then(data=>{if(stamp&&g===gen&&stamp===planStamp(c.project))cache.set(key,{data:structuredClone(data),stamp})},()=>{}).finally(()=>{if(inflight.get(key)===p)inflight.delete(key)})
+  return p
+}
+// Pointing at a cell of the plan starts reading its document, so it is often there by the time of the click.
+export function prefetchDeliverable(project,code){
+  const c={project,code};if(cached(c)||inflight.has(cacheKey(c))||inflight.size>2)return
+  fetchDeliverable(c).catch(()=>{})
+}
+export const readerOpen=(project,code)=>!!ctx&&ctx.project===project&&ctx.code===code
 async function load(){
   const c=ctx,hit=cached(c)
-  // Sources load when the user opens them, not with every document.
-  const data=hit?structuredClone(hit):await call('deliverable.read',{project:c.project,input:{deliverable:c.code,...(c.n?{n:c.n}:{}),resources:false}})
-  if(!hit&&planStamp(c.project))cache.set(cacheKey(c),{data:structuredClone(data),stamp:planStamp(c.project)})
+  const data=structuredClone(hit??await fetchDeliverable(c))
   if(ctx!==c)return // another document was opened meanwhile
   c.data=data;if(c.claim!=null&&!data.version?.claims?.[c.claim])c.claim=null;draw()
+}
+// Something changed in the project (the assistant saved, a colleague commented): read the open document again and show
+// what changed, without losing what is being typed. A new version redraws the document; new comments, replies or a new
+// status redraw only the review panel. Nothing happens while a comment is being written or edited, or a change saves.
+export async function refreshReader(project){
+  const c=ctx
+  if(!c?.data||c.project!==project||c.n||c.compose||c.editing||c.revising||saving.size)return
+  const key=cacheKey(c);cache.delete(key)
+  let data;try{data=await fetchDeliverable(c)}catch{return}
+  if(ctx!==c||!c.data||c.compose||c.editing||c.revising||saving.size)return
+  const sig=d=>JSON.stringify([d.versions.at(-1)?.n,d.version?.n,d.revision?.n??null])
+  const review=d=>JSON.stringify([d.status,d.threads,d.final,d.flagged])
+  if(sig(data)!==sig(c.data)){
+    const scroll=$('#overlay .readingSurface')?.scrollTop
+    c.data=structuredClone(data);draw()
+    const surface=$('#overlay .readingSurface');if(surface&&scroll)surface.scrollTop=scroll
+    toast('A new version of '+c.code+' is here: v'+data.version?.n)
+  }else if(review(data)!==review(c.data)){
+    Object.assign(c.data,structuredClone({status:data.status,threads:data.threads,final:data.final,flagged:data.flagged,revision:data.revision}))
+    redrawSidebar()
+  }
 }
 // The reader before its data: the document's name, step and status from the plan, and a quiet loading area.
 function drawLoading(){
@@ -134,18 +172,23 @@ function reviewList(card){
   return chips+(shown.length?shown.map(x=>x.thread?card(x.thread,x.label):checkCard(x)).join('')
     :'<p class="nothreads">'+(v?filter==='all'?'Nothing to review yet. Select any words in the document to comment on them.':'Nothing here.':'Comments open once the step has run.')+'</p>')
 }
+// The reply box shows only after the Reply icon is pressed (or while a reply is being typed), so the list stays short.
+// Keys: a thread's number, or c:<id> for a checklist item or fact without a thread yet.
+const replyOpen=key=>ctx.replying?.has(String(key))||!!ctx.drafts[key]?.trim()
+const replyIcon=(key,label)=>'<button type="button" class="actionIcon" data-reply="'+E(key)+'" aria-label="Reply to '+E(label)+'" data-tip="Reply">'+icon('reply')+'</button>'
 // A checklist item or a fact without a thread yet: its result, and a reply box that opens its thread.
 function checkCard(x){
   const canComment=!!ctx.data.role&&ctx.data.version?.n===ctx.data.versions.at(-1)?.n
+  const key='c:'+x.check
   const sub=x.item?(x.item.result==='fixed'?'Passed · corrected':x.label==='other'||x.item.result==='not_checked'?resultLabel[x.item.result]:reviewLabel[x.label])
     :x.fact.located===false?'Flagged · not found in the text':'Flagged · passage not found in the source'
   const section=x.item?.section??x.fact?.section
-  const key='c:'+x.check
   return '<article class="threadcard reviewitem r-'+x.label+'" data-check-item="'+E(x.check)+'"><div class="threadHead"><span class="personTile auto">'+icon('spark')+'</span><div><b>TrialAgents AI</b><div class="threadKind">'+icon(x.label==='passed'?'check':'flag')+E(sub)+'</div></div><span class="threadnum">'+E(x.item?x.check:'Fact')+'</span></div>'
     +(x.item?'<p>'+inline(x.item.text||'')+'</p>'+(x.item.note?'<p class="muted">'+inline(x.item.note)+'</p>':'')
       :'<p><button type="button" class="link" data-claim="'+x.index+'">'+E(x.fact.text)+'</button></p>')
-    +(section?'<button type="button" class="textbtn goto" data-goto-section="'+E(section)+'">'+icon('arrow')+' '+E(section)+'</button>':'')
-    +(canComment?'<form class="replyform" data-check-reply="'+E(x.check)+'"><textarea name="text" rows="1" maxlength="4000" placeholder="Reply…" aria-label="Reply to '+E(x.check)+'">'+E(ctx.drafts[key]??'')+'</textarea><button class="sendbtn" aria-label="Send reply" title="Send reply (Enter)">'+icon('send')+'</button></form>':'')
+    +(replyOpen(key)&&canComment?'<form class="replyform" data-check-reply="'+E(x.check)+'"><textarea name="text" rows="1" maxlength="4000" placeholder="Reply…" aria-label="Reply to '+E(x.check)+'">'+E(ctx.drafts[key]??'')+'</textarea><button class="sendbtn" aria-label="Send reply" title="Send reply (Enter)">'+icon('send')+'</button></form>':'')
+    +'<div class="threadFoot">'+(section?'<button type="button" class="textbtn goto" data-goto-section="'+E(section)+'">'+icon('arrow')+' '+E(section)+'</button>':'<span></span>')
+    +(canComment&&!replyOpen(key)?'<div class="threadacts">'+replyIcon(key,x.check)+'</div>':'')+'</div>'
     +'</article>'
 }
 function sourcesPanel(){
@@ -165,7 +208,7 @@ function factCard(c){
     +(ctxText?'<div class="passage">'+ctxText+'</div>':s?.quote?'<blockquote>'+E(s.quote)+'</blockquote>':'')
     +(s&&s.checked===false?'<p class="muted">The passage was not found in the stored source.</p>':'')
     +(c.supplied_by?'<small>'+E(c.supplied_by)+'</small>':'')
-    +'<button type="button" class="textbtn" data-claim-close>Back to all facts</button></div>'
+    +'<div class="factback"><button type="button" class="textbtn" data-claim-close>Back to all facts</button></div></div>'
 }
 // The passage around a fact: the one before and after, the quoted sentence highlighted.
 async function loadPassage(c){
@@ -221,9 +264,10 @@ function sidebar(){
   const {data}=ctx,canComment=!!data.role,v=data.version,open=data.threads.filter(t=>t.status==='open')
   const canEdit=data.role==='owner'||data.role==='editor',latest=v&&v.n===data.versions.at(-1)?.n
   const who=window.ctisHost?.name??'Claude or ChatGPT'
-  const editor=(kind,id,text)=>'<form class="editform" data-edit-form="'+kind+'" data-id="'+E(id)+'"><textarea name="text" required maxlength="4000" rows="3">'+E(text)+'</textarea><div class="rowbtns"><button class="btn primary sm">Save</button><button type="button" class="btn sm" data-cancel-edit>Cancel</button></div></form>'
+  // Edit, Save and Cancel: the same small buttons, right-aligned, wherever a comment or reply is edited.
+  const editor=(kind,id,text)=>'<form class="editform" data-edit-form="'+kind+'" data-id="'+E(id)+'"><textarea name="text" required maxlength="4000" rows="3">'+E(text)+'</textarea><div class="editbtns"><button type="button" class="btn sm" data-cancel-edit>Cancel</button><button class="btn primary sm">'+icon('check')+' Save</button></div></form>'
   const editing=(kind,id)=>ctx.editing?.kind===kind&&String(ctx.editing.id)===String(id)
-  const editBtn=(kind,id)=>'<button type="button" class="textbtn editlink" data-edit="'+kind+'" data-id="'+E(id)+'" aria-label="Edit">'+icon('pencil')+'Edit</button>'
+  const editBtn=(kind,id)=>'<div class="editbtns"><button type="button" class="btn sm editlink" data-edit="'+kind+'" data-id="'+E(id)+'" aria-label="Edit">'+icon('pencil')+' Edit</button></div>'
   const card=(t,label=threadLabel(t))=>{
     const cat=t.category,meta=categories[cat],ai=t.kind==='finding',who=ai?'TrialAgents AI'+(t.source&&t.source!=='web'?' · '+t.source:''):t.actor_name
     const isOpen=t.status==='open',check=checkKey(t)
@@ -234,10 +278,10 @@ function sidebar(){
       +(editing('comment',t.number)?editor('comment',t.number,t.text):'<p>'+inline(t.text)+(t.edited_at?' <small class="edited">(edited)</small>':'')+'</p>'+(t.mine&&isOpen&&!t.pending?editBtn('comment',t.number):''))
       +t.replies.map(r=>'<div class="reply'+(r.pending?' pending':'')+'"><b>'+E(r.by)+(r.source&&r.source!=='web'&&!/workspace$/.test(r.source)?' · '+E(r.source):'')+'</b>'
         +(editing('reply',t.number+':'+r.id)?editor('reply',t.number+':'+r.id,r.text):'<p>'+inline(r.text)+(r.edited_at?' <small class="edited">(edited)</small>':'')+'</p>'+(r.mine&&isOpen&&!r.pending?editBtn('reply',t.number+':'+r.id):''))+'</div>').join('')
-      +(canComment&&isOpen&&!t.pending?'<form class="replyform" data-reply-form="'+t.number+'"><textarea name="text" rows="1" maxlength="4000" placeholder="Write a reply…" aria-label="Reply to #'+t.number+'">'+E(ctx.drafts[t.number]??'')+'</textarea><button class="sendbtn" aria-label="Send reply" title="Send reply (Enter)">'+icon('send')+'</button></form>':'')
-      +'<div class="threadFoot"><span>v'+t.version_n+(t.pending?' · saving…':'')+'</span>'+(canComment&&!t.pending?(isOpen
-        ?'<button type="button" class="btn sm resolvebtn" data-resolve="'+t.number+'" title="Mark as settled; the assistant leaves it out of the next version">'+icon('check')+' Resolve</button>'
-        :'<button type="button" class="btn sm" data-reopen="'+t.number+'">'+icon('redo')+' Reopen</button>'):'')+'</div></article>'
+      +(canComment&&isOpen&&!t.pending&&replyOpen(t.number)?'<form class="replyform" data-reply-form="'+t.number+'"><textarea name="text" rows="1" maxlength="4000" placeholder="Write a reply…" aria-label="Reply to #'+t.number+'">'+E(ctx.drafts[t.number]??'')+'</textarea><button class="sendbtn" aria-label="Send reply" title="Send reply (Enter)">'+icon('send')+'</button></form>':'')
+      +'<div class="threadFoot"><span>v'+t.version_n+(t.pending?' · saving…':'')+'</span>'+(canComment&&!t.pending?'<div class="threadacts">'+(isOpen
+        ?(replyOpen(t.number)?'':replyIcon(t.number,'#'+t.number))+'<button type="button" class="btn sm resolvebtn" data-resolve="'+t.number+'" title="Ignore it: the assistant does not ask again, keeps the default wording and leaves any missing detail blank">'+icon('check')+' Resolve</button>'
+        :'<button type="button" class="btn sm" data-reopen="'+t.number+'">'+icon('redo')+' Reopen</button>')+'</div>':'')+'</div></article>'
   }
   const past=v?.past_issues??[]
   // What to do with the comments, in one line, above them.
@@ -259,7 +303,7 @@ function sidebar(){
     +(data.threads.some(t=>t.status==='resolved')?'<button type="button" class="textbtn mt" data-history>'+(ctx.history?'Show open items':'Show resolved items')+'</button>':'')
 }
 const composer=()=>'<form class="railform" id="threadform"><label class="field" for="thread-text">'+(ctx.compose?.quote?'Comment on the selected text':'Comment on the whole document')+'</label>'+(ctx.compose?.quote?'<q class="selectedquote">'+E(ctx.compose.quote)+'</q>':'')
-  +'<textarea id="thread-text" name="text" required maxlength="4000" rows="3" placeholder="What should change?"></textarea><div class="rowbtns"><button class="btn primary sm">'+icon('send')+' Comment</button><button type="button" class="btn sm" data-cancel-compose>Cancel</button></div><output></output></form>'
+  +'<textarea id="thread-text" name="text" required maxlength="4000" rows="3" placeholder="What should change?"></textarea><div class="editbtns"><button type="button" class="btn sm" data-cancel-compose>Cancel</button><button class="btn primary sm">'+icon('send')+' Comment</button></div><output></output></form>'
 
 function bottom(){
   const {data}=ctx,s=data.status,role=data.role,canEdit=role==='owner'||role==='editor',v=data.version
@@ -284,9 +328,10 @@ function bottom(){
   return '<div class="readerBottom"><span>'+E(supplyStep()?'Supplied file':stepOutput[data.step.type]??'')+'</span>'+carried+'<div class="actions">'+btns.join('')+'</div></div>'
 }
 
+const resourcesLabel=res=>res?plural(res.filter(r=>r.category==='source').length,'source')+' · '+plural(res.filter(r=>r.category==='template').length,'template'):'Sources and templates'
 function draw(){
   const {data}=ctx,v=data.version,doc=data.document,s=data.status
-  const res=data.resources,label=res?plural(res.filter(r=>r.category==='source').length,'source')+' · '+plural(res.filter(r=>r.category==='template').length,'template'):'Sources and templates'
+  const label=resourcesLabel(data.resources)
   modal('<div class="modalhead"><div><h2 id="overlaytitle">'+E(doc.name)+' <span class="titlecode" title="Deliverable code. Quote it to the assistant.">'+E(ctx.code)+'</span></h2></div><button type="button" class="iconbtn" data-close-reader aria-label="Close window">'+icon('close')+'</button></div>'
     +'<div class="modalbody"><div class="readerToolbar"><div class="readertitle"><span class="state '+(s.continued&&s.status==='action_required'?'ignored':statusClass[s.status])+'">'+(s.continued&&s.status==='action_required'?'Continued':statusLabel[s.status])+'</span> <span>'+E(data.step.name)+' · '+E(languageName(doc.language))+(v?' · v'+v.n:'')+'</span>'
     +(data.can_see_resources?'<span class="sepdot">·</span><button type="button" class="reflink" data-doc-sources title="Sources and templates for this document">'+label+'</button>':'')+'</div>'
@@ -349,6 +394,8 @@ function findText(root,text){
   r.setStart(a.n,a.k);r.setEnd(b.n,b.k+1);return r
 }
 const changed=async(msg)=>{if(msg)toast(msg);ctx.n=undefined;await load();ctx.onChange?.()}
+// After Ignore and continue, Revise and continue or Approve: close the document and show the plan, refreshed.
+function backToPlan(msg){const refresh=ctx?.onChange;if(msg)toast(msg);closeModal();refresh?.()}
 // A thread change answers with the deliverable's threads and status: no second request, and the plan refreshes behind.
 // The plan behind shows only each step's status: it is refreshed only when this change moved it (a new comment, the
 // last thread resolved), never for a reply or an edit.
@@ -384,21 +431,26 @@ function versionsDrawer(){
     +[...data.versions].reverse().map(x=>'<li><div><strong>v'+x.n+(x.n===current?' · current':'')+'</strong><small>'+E(x.actor_name)+' · '+E(x.source)+' · '+fmtTime(x.created_at)+'</small>'+(x.note?'<p>'+E(x.note)+'</p>':'')+'</div><div class="rowbtns">'
       +'<button type="button" class="sm" data-view-version="'+x.n+'">View</button>'+(x.n!==current&&(role==='owner'||role==='editor')?'<button type="button" class="sm" data-restore="'+x.n+'" title="Make a new version from this one">Restore</button>':'')+'</div></li>').join('')+'</ul>')
 }
+// Sources and templates of this document: a side panel over the document (as Versions), not a page in its place.
+// It opens at once; the three lists load together.
 async function sourcesDialog(){
-  const {data}=ctx,v=data.version,owner=data.role==='owner'
-  data.resources??=(await call('document.resources',{project:ctx.project,input:{document:data.document.id}})).resources
-  const row=(r,remove)=>'<li><span>'+E(r.name)+' <small class="muted">'+E([r.type,r.version&&'v'+r.version].filter(Boolean).join(' · '))+'</small></span>'+(remove&&owner?'<button type="button" class="textbtn" data-doc-res-remove="'+r.id+'">Remove for this document</button>':'')+'</li>'
+  const c=ctx,{data}=c,v=data.version,owner=data.role==='owner'
+  const head='<div class="line"><h2>Sources and templates</h2><button type="button" data-close-drawer aria-label="Close">✕</button></div><p class="drawersub">'+E(data.document.name)+' <span class="titlecode">'+E(c.code)+'</span></p>'
+  const used=v?'<h3 class="drawerh">Used in this version (v'+v.n+')</h3><p class="note">A fixed record of what was used when this version was made.</p><ul class="reslist">'+(v.resources.map(r=>resRow(r,false,owner)).join('')||'<li class="muted">None recorded</li>')+'</ul>':''
+  if(!data.resources)drawer('<div class="drawerbody">'+head+used+'<h3 class="drawerh">For the next run</h3><p class="muted">Loading…</p></div>')
+  const [docRes,lists]=await Promise.all([data.resources?{resources:data.resources}:call('document.resources',{project:c.project,input:{document:data.document.id}}),
+    owner?Promise.all(['source','template'].map(category=>call('resource.list',{input:{category}}))):null])
+  if(ctx!==c)return
+  data.resources=docRes.resources
+  const label=$('[data-doc-sources]');if(label)label.textContent=resourcesLabel(data.resources)
   let add=''
-  if(owner){
-    const [s,t]=await Promise.all(['source','template'].map(category=>call('resource.list',{input:{category}})))
-    const have=new Set(data.resources.map(r=>r.id)),candidates=[...s.resources,...t.resources].filter(r=>!have.has(r.id))
-    if(candidates.length)add='<div class="rowbtns"><select id="docresadd" aria-label="Add a source or template">'+options(candidates.map(r=>[r.id,r.name+(r.version?' v'+r.version:'')]))+'</select><button type="button" class="btn" data-doc-res-add>Add for this document</button></div>'
+  if(lists){
+    const have=new Set(data.resources.map(r=>r.id)),candidates=lists.flatMap(l=>l.resources).filter(r=>!have.has(r.id))
+    if(candidates.length)add='<div class="resadd"><select id="docresadd" aria-label="Add a source or template">'+options(candidates.map(r=>[r.id,r.name+(r.version?' v'+r.version:'')]))+'</select><button type="button" class="btn" data-doc-res-add>Add for this document</button></div>'
   }
-  modal('<div class="modalhead"><div><h2 id="overlaytitle">Sources and templates · '+E(data.document.name)+'</h2></div><button type="button" class="iconbtn" data-back-reader aria-label="Back">'+icon('close')+'</button></div>'
-    +'<div class="modalbody pad">'+(v?'<h3>Used in this version (v'+v.n+')</h3><p class="note">A fixed record of what was used when this version was made.</p><ul class="reslist">'+(v.resources.map(r=>row(r,false)).join('')||'<li class="muted">None recorded</li>')+'</ul>':'')
-    +'<h3>For the next run</h3><p class="note">Starts from the project’s sources and templates. Changes here apply to this document only.</p><ul class="reslist">'+(data.resources.map(r=>row(r,true)).join('')||'<li class="muted">None</li>')+'</ul>'+add
-    +'<div class="rowbtns"><button type="button" class="btn" data-back-reader>Back to the document</button></div></div>',{drawer:true})
+  drawer('<div class="drawerbody">'+head+used+'<h3 class="drawerh">For the next run</h3><p class="note">Starts from the project’s sources and templates. Changes here apply to this document only.</p><ul class="reslist">'+(data.resources.map(r=>resRow(r,true,owner)).join('')||'<li class="muted">None</li>')+'</ul>'+add+'</div>')
 }
+const resRow=(r,remove,owner)=>'<li><span>'+E(r.name)+' <small class="muted">'+E([r.type,r.version&&'v'+r.version].filter(Boolean).join(' · '))+'</small></span>'+(remove&&owner?'<button type="button" class="textbtn" data-doc-res-remove="'+r.id+'">Remove for this document</button>':'')+'</li>'
 function inviteDialog(){
   const {data}=ctx,doc=data.document
   modal('<div class="modalhead"><div><h2 id="overlaytitle">Invite</h2></div><button type="button" class="iconbtn" data-back-reader aria-label="Back">'+icon('close')+'</button></div>'
@@ -414,12 +466,15 @@ function reviseMessage(){
   const {data}=ctx,doc=data.document,v=data.version,plan=nav.state?.plan?.project,wc=window.ctisHost?.workspaceContext
   return 'Revise '+docNo(doc.id)+' '+doc.name+' ('+data.step.name+', '+ctx.code+') in TrialAgents CTIS'+(plan?' project '+plan.name:'')+' from my comments and replies, then continue the plan. '
     +'Call get_ctis_step with project '+ctx.project+', deliverable '+ctx.code+' and revise: true'+(wc?', workspace_context '+wc:'')
-    +'. Save version '+(v.n+1)+' with only the changed sections and a one-line answer to each comment, then follow the returned next.'
+    +'. Save version '+(v.n+1)+' with only the changed sections and a one-line answer to each open comment, then follow the returned next.'
+    +' Comments I resolved are ignored: do not raise them again; keep the default wording and leave details only I can give blank.'
     +reopenLine({deliverable:ctx.code})
 }
 // The workspace_context above is the one this view was opened with. If the conversation's is another, the call does not
 // run; the assistant reopens the workspace and repeats it, rather than asking the person to click again.
 const reopenLine=({deliverable}={})=>' If a call says to open the workspace first, call open_ctis with project '+ctx.project+(deliverable?' and deliverable '+deliverable:'')+' and repeat the call yourself.'
+  // A connector or session error means the call did not arrive: the request is kept on the server, so retrying is safe.
+  +' If a call fails with a connector, network or session error or times out, call it again yourself, up to three times, then reopen as above and try once more; this request is kept, so never ask me to click again.'
 // A fact: its card in the Sources panel, with the passage around it once loaded.
 async function openClaim(i){
   const c=ctx.data.version?.claims?.[i];if(!c)return
@@ -470,6 +525,8 @@ document.addEventListener('click',async e=>{
       document.querySelectorAll('#overlay .para.activePara').forEach(x=>x.classList.remove('activePara'))
       const sec=$('.para[data-section="'+CSS.escape(ctx.section??'')+'"]');sec?.classList.add('activePara');sec?.scrollIntoView({block:'nearest'})
       $('[data-thread="'+t.number+'"]')?.scrollIntoView({block:'nearest'});return}
+    if(d.reply!==undefined){const key=d.reply;ctx.replying.add(key);redrawSidebar()
+      $(key.startsWith('c:')?'[data-check-reply="'+CSS.escape(key.slice(2))+'"] textarea':'[data-reply-form="'+CSS.escape(key)+'"] textarea')?.focus();return}
     if(d.newThread!==undefined){ctx.compose={};return redrawSidebar()}
     if(d.cancelCompose!==undefined){ctx.compose=null;return redrawSidebar()}
     if(d.history!==undefined){ctx.history=!ctx.history;return redrawSidebar()}
@@ -480,19 +537,25 @@ document.addEventListener('click',async e=>{
     if(d.reopen){const number=+d.reopen
       return await optimistic(ts=>{const t=ts.find(x=>x.number===number);t.status='open'},()=>write('thread.reopen',{project:ctx.project,input:{deliverable:ctx.code,number}}),'Reopened #'+number)}
     if(d.continue!==undefined){
+      const msg=host!=='browser'?continueMessage():null
       await write('continue.set',{project:ctx.project,input:{deliverable:ctx.code,n:ctx.data.version.n}})
-      // Inside an assistant, moving on also asks it for the next document of the plan.
-      if(host!=='browser'){const msg=continueMessage();await changed();return askAssistant(msg)}
-      return changed('The next step can run. The issues here stay open.')
+      // The document closes and the plan shows where the run goes next; inside an assistant, moving on also asks it for
+      // the next document of the plan.
+      backToPlan(msg?null:'The next step can run. The issues here stay open.')
+      if(msg)await askAssistant(msg)
+      return
     }
     if(d.undoContinue!==undefined)return write('continue.undo',{project:ctx.project,input:{deliverable:ctx.code}}).then(()=>changed('Continue undone'))
-    if(d.approve)return write('approval.create',{project:ctx.project,input:{deliverable:ctx.code,n:+d.approve}}).then(()=>changed('Final document approved'))
+    if(d.approve){await write('approval.create',{project:ctx.project,input:{deliverable:ctx.code,n:+d.approve}});return backToPlan('Final document approved')}
     if(d.versions!==undefined)return versionsDrawer()
     if(d.viewVersion){closeDrawer();ctx.n=+d.viewVersion;return load()}
     if(d.restore){closeDrawer();return write('version.restore',{project:ctx.project,input:{deliverable:ctx.code,n:+d.restore,base:ctx.data.versions.at(-1).n}}).then(()=>changed('Restored as a new version'))}
     if(d.docSources!==undefined)return sourcesDialog()
-    if(d.docResRemove)return write('document.resources.set',{project:ctx.project,input:{document:ctx.data.document.id,remove:[d.docResRemove]}}).then(async()=>{await load();sourcesDialog()})
-    if(d.docResAdd!==undefined)return write('document.resources.set',{project:ctx.project,input:{document:ctx.data.document.id,add:[$('#docresadd').value]}}).then(async()=>{await load();sourcesDialog()})
+    if(d.docResRemove||d.docResAdd!==undefined){
+      const change=d.docResRemove?{remove:[d.docResRemove]}:{add:[$('#docresadd').value]}
+      await write('document.resources.set',{project:ctx.project,input:{document:ctx.data.document.id,...change}})
+      ctx.data.resources=null;return sourcesDialog()
+    }
     if(d.invite!==undefined){
       if(host==='chatgpt'){
         const query=new URLSearchParams({project:ctx.project,deliverable:ctx.code,action:'invite'})
@@ -514,11 +577,12 @@ document.addEventListener('click',async e=>{
           delete c.drafts[k];if(ctx===c)reviewed(r)
         }
         if(ctx!==c)return
+        const msg=host==='browser'?null:reviseMessage()
         await write('revision.request',{project:c.project,input:{deliverable:c.code,n}})
         c.data.revision={n,by:me()}
-        if(host==='browser')toast('Revision requested. Ask Claude or ChatGPT to continue the plan: it revises this first.')
-        else await askAssistant(reviseMessage())
-        const bar=$('#reader-bottom');if(bar)bar.innerHTML=bottom()
+        // The document closes: the plan shows the request, and the assistant's new version appears there.
+        if(ctx===c)backToPlan(msg?null:'Revision requested. Ask Claude or ChatGPT to continue the plan: it revises this first.')
+        if(msg)await askAssistant(msg)
       }finally{c.revising=false;b.disabled=false}
       return
     }
@@ -555,9 +619,11 @@ document.addEventListener('input',e=>{
   ctx.drafts[f.dataset.replyForm??'c:'+f.dataset.checkReply]=e.target.value
   e.target.style.height='auto';e.target.style.height=Math.min(e.target.scrollHeight,160)+'px'
 })
-// Enter sends a reply; Shift+Enter starts a new line.
+// Enter sends a reply; Shift+Enter starts a new line; Escape in an empty reply box closes it.
 document.addEventListener('keydown',e=>{
-  const f=e.target.closest?.('[data-reply-form],[data-check-reply]');if(!ctx||!f||e.key!=='Enter'||e.shiftKey||e.isComposing)return
+  const f=e.target.closest?.('[data-reply-form],[data-check-reply]');if(!ctx||!f)return
+  if(e.key==='Escape'&&!e.target.value.trim()){e.preventDefault();e.stopPropagation();ctx.replying.delete(f.dataset.replyForm??'c:'+f.dataset.checkReply);delete ctx.drafts[f.dataset.replyForm??'c:'+f.dataset.checkReply];return redrawSidebar()}
+  if(e.key!=='Enter'||e.shiftKey||e.isComposing)return
   e.preventDefault();f.requestSubmit()
 })
 document.addEventListener('submit',async e=>{
@@ -566,7 +632,7 @@ document.addEventListener('submit',async e=>{
   if(form.dataset.replyForm){
     e.preventDefault()
     const number=+form.dataset.replyForm,text=form.text.value.trim();if(!text)return
-    delete ctx.drafts[number]
+    delete ctx.drafts[number];ctx.replying.delete(String(number))
     try{await optimistic(ts=>ts.find(x=>x.number===number).replies.push({text,by:me(),pending:true}),
       ()=>write('thread.reply',{project:ctx.project,input:{deliverable:ctx.code,number,text}}),'Reply added')}
     catch(err){ctx.drafts[number]=text;redrawSidebar();toast(err.message)}
@@ -576,7 +642,7 @@ document.addEventListener('submit',async e=>{
   if(form.dataset.checkReply){
     e.preventDefault()
     const check=form.dataset.checkReply,key='c:'+check,text=form.text.value.trim(),c=ctx;if(!text)return
-    delete c.drafts[key];form.querySelector('textarea').disabled=true
+    delete c.drafts[key];c.replying.delete(key);form.querySelector('textarea').disabled=true
     const job=write('thread.reply',{project:c.project,input:{deliverable:c.code,check,text}})
     saving.add(job);job.finally(()=>saving.delete(job)).catch(()=>{})
     try{const r=await job;if(ctx===c)reviewed(r,'Reply added')}

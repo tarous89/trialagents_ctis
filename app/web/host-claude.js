@@ -69,12 +69,14 @@ app.ontoolresult=result=>{
   const r=result.structuredContent?.result,next=r?.open??(r?.view?r:null)
   if(r?.workspace_context)workspaceContext=r.workspace_context
   for(const p of result._meta?.['trialagents/prefetch']??[])prefetched.set(prefetchKey(p.op,p.project,p.input),{result:p.result,at:Date.now()})
+  // The assistant is at work: the workspace looks for its next saves often for a while (main.js, watch).
+  window.dispatchEvent(new Event('ctis:expect'))
   if(!next?.view)return
   const first=!target
   target={view:next.view,project:next.project??null,deliverable:next.deliverable??null}
   gotTarget(target)
   // The first result is picked up by main.js's start; later ones (a save shown in the same view) navigate.
-  if(!first&&nav.state)void nav.go(target.view,{project:target.project,deliverable:target.deliverable})
+  if(!first&&nav.state)void nav.go(target.view,{project:target.project,deliverable:target.deliverable,fresh:true})
 }
 app.onhostcontextchanged=ctx=>{fit(ctx);void showNextToChat(ctx)}
 app.onteardown=async()=>({})

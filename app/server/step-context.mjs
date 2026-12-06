@@ -17,6 +17,15 @@ const threadSql=`SELECT t.number,t.kind,t.category,t.severity,t.version_n,t.anch
     coalesce((SELECT json_agg(json_build_object('text',r.text,'by',r.actor_name,'source',r.source) ORDER BY r.id) FROM ctis.thread_reply r WHERE r.thread_id=t.id),'[]') AS replies
   FROM ctis.thread t WHERE t.project_id=$1 AND t.document_id=$2 AND t.step_id=$3 AND t.status='open' ORDER BY t.number`
 
+// Findings and comments a person resolved on this document (any step up to this one): ignored, not requests. The
+// assistant gets them so it does not raise them again or ask about them (scope 0.1.22 §8). Newest first, at most 30.
+const resolvedSql=`SELECT t.step_id,t.number,t.kind,t.category,t.text,t.anchor,t.key,t.resolved_at,
+    (SELECT r.text FROM ctis.thread_reply r WHERE r.thread_id=t.id ORDER BY r.id DESC LIMIT 1) AS last_reply
+  FROM ctis.thread t WHERE t.project_id=$1 AND t.document_id=$2 AND t.step_id=ANY($3::text[]) AND t.status='resolved'
+    AND coalesce(t.resolved_source,'web') NOT IN ('system','assistant','Claude','ChatGPT')
+  ORDER BY t.resolved_at DESC NULLS LAST LIMIT 30`
+export const resolvedRule='Each item in resolved_by_people was resolved by a person without asking for a change: treat it as ignored. Do not raise it again (as a finding or a comment), do not ask the user about it, and do not answer it. Where it asked for information or a decision, keep the default or standard wording (the content template\'s, or the option you recommended); where only the user could supply a detail (a name, a date, a site or contact detail), leave the blank as [[...]] in place. Where it suggested a change, leave that text as it is.'
+
 const itemText=i=>i&&{id:i.id,name:i.name,version:i.version,text:i.body}
 
 export async function stepContext({q,project,board,catalog,deliverable,revise=false,canRun}){
@@ -41,6 +50,10 @@ export async function stepContext({q,project,board,catalog,deliverable,revise=fa
   const input=prev?await versionOf(prev.step,prev.version):null
   const cat=catalog.forDeliverable(doc,step.type,{submission_type:project.submission_type})
   const threads=await q(threadSql,[project.id,docId,stepId])
+  const resolvedRows=await q(resolvedSql,[project.id,docId,applicable.slice(0,Math.max(idx,0)+1).map(s=>s.step)])
+  const resolved=resolvedRows.map(t=>({deliverable:docId+'-'+t.step_id,number:t.number,kind:t.kind,category:t.category,text:t.text,
+    ...(t.anchor?.section?{section:t.anchor.section}:{}),...(t.anchor?.quote?{quote:t.anchor.quote}:{}),...(t.key?{key:t.key}:{}),...(t.last_reply?{last_reply:t.last_reply}:{}),
+    ...(t.step_id===stepId&&current&&t.resolved_at&&new Date(t.resolved_at)>new Date(current.created_at)?{since_current_version:true}:{})}))
   const resources=await effectiveResources(q,project.id,docId),states=await sourceStates(q,resources.map(r=>r.id))
   // Earlier steps the user moved past keep their open issues visible here, and flagged items (completed later) too.
   const earlier=[]
@@ -53,6 +66,7 @@ export async function stepContext({q,project,board,catalog,deliverable,revise=fa
     const [snap]=await q('SELECT resources FROM ctis.version WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND n=$4',[project.id,docId,stepId,current.n])
     const was=new Set(snap.resources.map(r=>r.id)),now=new Set(resources.map(r=>r.id))
     revision={version:current.n,open_threads:threads.filter(t=>t.severity!=='flagged').length,flagged:threads.filter(t=>t.severity==='flagged').length,
+      resolved_since_version:resolved.filter(t=>t.since_current_version).length,
       added:resources.filter(r=>!was.has(r.id)).map(r=>({id:r.id,name:r.name,version:r.version})),
       removed:snap.resources.filter(r=>!now.has(r.id)).map(r=>({id:r.id,name:r.name,version:r.version})),
       input_changed:status.sourceChanged}
@@ -86,10 +100,14 @@ export async function stepContext({q,project,board,catalog,deliverable,revise=fa
     instructions:workflow,
     // A revision changes the sections the comments ask about: the planning checklist (how the plan names and files the
     // document) is not needed, and the checklist is already at the end of the template's text.
-    content_template:cat.content_template?{id:cat.content_template.id,name:cat.content_template.name,version:cat.content_template.version,text:cat.content_template.body,
-      ...(revise?{}:{checklist:cat.content_template.parsed.checklist})}:null,
+    // A revision answers comments on the current version: the content template's full text (up to 80 KB for a consent
+    // form) is left out, so the call that brings the comments stays small and quick; it is one read away if a comment needs
+    // it. So is the styling guide, except in the Style step, which fills the Word fields.
+    content_template:cat.content_template?{id:cat.content_template.id,name:cat.content_template.name,version:cat.content_template.version,
+      ...(revise?{text_left_out:'Not needed to answer comments. If a comment needs the template\'s wording, read it with read_ctis what: catalog_item, id '+cat.content_template.id+'.'}
+        :{text:cat.content_template.body,checklist:cat.content_template.parsed.checklist})}:null,
     ...(revise?{}:{planning_checklist:cat.planning_checklist}),
-    styling:cat.styling,
+    styling:revise&&step.type!=='style'&&cat.styling?{id:cat.styling.id,version:cat.styling.version,kind:cat.styling.kind}:cat.styling,
     input:input?{deliverable:docId+'-'+prev.step,...input}:null,
     current:current??null,
     // A stored scan is not searchable: its note says what to ask the user for (text-based PDF, Word file or pasted text).
@@ -97,9 +115,10 @@ export async function stepContext({q,project,board,catalog,deliverable,revise=fa
     sources:resources.map(r=>{const st=states.get(r.id);return {id:r.id,category:r.category,name:r.name,type:r.type,version:r.version,searchable:!!st&&st.text!=='no_text',
       original:st?.original??(r.file_mode==='stored'?'stored':'pending'),...(st?.note?{text:st.text,note:st.note}:{})}}),
     threads,revision,
+    ...(resolved.length?{resolved_by_people:resolved,resolved_rule:resolvedRule}:{}),
     output:supplyStep?'save_ctis action supply_document with document '+docId+' and one of: file_base64 and file_name (a file the user gave you, if you can read its bytes), resource (a stored source holding the file), or held_outside: true (the user confirms the final file is ready outside TrialAgents CTIS). Add sponsor_version when you know it.'
       // Claims belong to Source QC; a Draft or Checklist revision sends none (as their guides say).
-      :revise?'save_ctis action save_version with base '+base+' and changes (only the changed sections)'+(step.type==='qc'?', claims for those sections':'')+', and addressed (each comment you answered, with a one-line reply).'
+      :revise?'save_ctis action save_version with base '+base+' and changes (only the changed sections)'+(step.type==='qc'?', claims for those sections':'')+', and addressed (each open comment you answered, with a one-line reply). Comments a person resolved are ignored (resolved_rule). If nothing needs to change, send changes with no sections: the request is closed without a new version and the run moves on.'
       :doc.supplied?outputs[step.type]+' This document is supplied by the sponsor: do not rewrite it. Save without content or changes to keep the supplied file as it is, with findings for anything the user must fix in their file (they then supply a new version).'
       :outputs[step.type],
     next:!canRun?'You can work on this deliverable, but only the owner or a project editor can run the rest of the plan.'

@@ -257,7 +257,7 @@ body{display:flex;flex-direction:column;height:100dvh;overflow:hidden}
 .pl .ticks,.ticks.pl{display:flex;justify-content:space-between;font-size:11px;padding-right:4px;color:#4b596b}
 .pl .drawer,.drawer.pl{position:fixed;inset:0 0 0 auto;margin:0;height:100dvh;max-height:100dvh;width:min(560px,100vw);max-width:100vw;border:0;padding:0;box-shadow:-9px 0 50px #18263a33;color:#172638}
 .pl .drawer::backdrop,.drawer.pl::backdrop,.pl dialog::backdrop,dialog.pl::backdrop{background:#14243b55}
-.pl .drawer[open],.drawer[open].pl{animation:slide .18s ease-out}
+.pl .drawer[open],.drawer[open].pl{animation:slide .12s ease-out}
 .pl .drawer form,.drawer.pl form{padding:24px 28px}
 .pl .drawer .line,.drawer.pl .line{margin-bottom:22px}
 .pl .field,.field.pl{display:block;margin:16px 0;font-size:13px;font-weight:600}
@@ -844,7 +844,7 @@ body{display:flex;flex-direction:column;height:100dvh;overflow:hidden}
 .ctis .roster,.roster.ctis{font-size:.83rem;color:#52665a;margin-top:9px}
 .ctis .roster summary,.roster.ctis summary{cursor:pointer}
 .ctis dialog.drawer,dialog.drawer.ctis{position:fixed;inset:0 0 0 auto;margin:auto 0 auto auto;width:min(96vw,1680px);max-width:100vw;height:96dvh;max-height:100dvh;border-radius:14px 0 0 14px;overflow:hidden;background:#fbfcfa}
-.ctis dialog.drawer[open],dialog.drawer[open].ctis{animation:glide .24s ease-out}
+.ctis dialog.drawer[open],dialog.drawer[open].ctis{animation:glide .14s ease-out}
 .ctis .drawer #dialog-content,.drawer.ctis #dialog-content{display:flex;flex-flow:column;height:100%;min-height:0}
 .ctis .drawer .modalhead,.drawer.ctis .modalhead{position:static;flex:none;padding:15px clamp(15px,2.1vw,36px) 12px;background:white}
 .ctis .drawer .modalhead h2,.drawer.ctis .modalhead h2{font-size:clamp(1.35rem,1.75vw,1.95rem);line-height:1.2}
@@ -1476,7 +1476,7 @@ main#app{min-height:0;margin-block:0;align-self:stretch;overflow-y:auto;overflow
 .ctis .threadcard .reply b{display:block;font-size:.8rem;color:#43554a}
 .ctis .threadcard .reply p{margin:3px 0 0}
 .ctis .edited{color:#7a877e;font-size:.75rem}
-.ctis .editlink{display:inline-flex;align-items:center;gap:4px;font-size:.78rem;color:#4e6157;padding:0;margin:0 0 2px}
+.ctis .editlink{display:inline-flex;align-items:center;gap:4px}
 .ctis .editlink svg{width:13px;height:13px}
 .ctis .editform textarea{width:100%;border:1px solid #b9c9be;border-radius:6px;padding:7px 8px;font:inherit;font-size:.9rem;margin:6px 0;resize:vertical}
 .ctis .replyform{display:flex;align-items:flex-end;gap:6px;margin:9px 0 0 10px;padding:4px 4px 4px 9px;border:1px solid #cbd7cf;border-radius:9px;background:#fff}
@@ -1571,3 +1571,32 @@ main#app{min-height:0;margin-block:0;align-self:stretch;overflow-y:auto;overflow
 /* The reader opens before its document arrives: a quiet placeholder, no layout jump when it fills in. */
 .ctis .paper.loading{min-height:60vh}
 .ctis .paper.loading .loadingtitle{color:#66776c;font-weight:600}
+
+/* 0.1.22: plan facts, review cards, fact card, document sources panel */
+.planhead .resfacts{display:inline-flex;align-items:center;gap:8px}
+.planhead .resfacts b{color:#9aa9b6;font-weight:400}
+/* Edit, Save, Cancel and Comment: the same small buttons, right-aligned, in every card and form of the review panel. */
+.ctis .editbtns{display:flex;justify-content:flex-end;align-items:center;gap:6px;margin:6px 0 0}
+.ctis .editbtns .btn.sm{min-height:29px;padding:5px 10px;font-size:.79rem}
+.ctis .editbtns .btn svg{width:13px;height:13px}
+.ctis .editform textarea{margin:6px 0 0}
+.ctis .reply .editbtns{margin-top:4px}
+/* Reply and Resolve sit together on the right of a card's foot; the reply box opens from the Reply icon. */
+.ctis .threadFoot .threadacts{display:flex;align-items:center;gap:4px;margin-left:auto}
+.ctis .threadFoot .goto{margin:0}
+.ctis .threadcard .replyform{margin:9px 0 0 10px}
+.ctis .factcard .factback{margin-top:12px;padding-top:9px;border-top:1px solid #dbe7df}
+/* Sources and templates of a document: a side panel over the document. */
+.pl #drawer .drawerbody{padding:24px 28px}
+.pl #drawer .drawersub{margin:-12px 0 14px;color:#536478;font-size:.9rem}
+.pl #drawer .drawersub .titlecode{font:600 .75rem/1 ui-monospace,monospace;padding:3px 6px;border:1px solid #c9d8e8;border-radius:5px;background:#eef5fd;color:#285e99;margin-left:4px}
+.pl #drawer .drawerh{margin:18px 0 4px;font-size:1rem}
+.pl #drawer .note{margin:0 0 8px;color:#5d6b7a;font-size:.875rem}
+.pl #drawer .reslist{list-style:none;padding:0;margin:0 0 12px}
+.pl #drawer .reslist li{display:flex;justify-content:space-between;align-items:baseline;gap:16px;padding:9px 0;border-bottom:1px solid #e1e6ec}
+.pl #drawer .reslist .textbtn{border:0;background:none;padding:0;color:#204f8e;text-decoration:underline;text-underline-offset:3px;font-size:.82rem;white-space:nowrap}
+.pl #drawer .resadd{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-top:16px}
+.pl #drawer .resadd select{flex:1 1 220px;min-width:0;padding:8px;border:1px solid #bcc9d7;border-radius:7px;background:white}
+.pl #drawer .resadd .btn{white-space:nowrap}
+.pl #drawer .muted{color:#7a8794}
+.ctis .rowbtns{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px}

@@ -18,7 +18,7 @@ export const workspaceRequestTool='ctis_workspace_request'
 // runs only these ops through it; everything else goes through ctis_workspace_request.
 export const workspaceReadTool='ctis_workspace_read'
 export const viewReads=new Set(['account.read','preferences.read','project.list','project.read','deliverable.read','document.resources','resource.list','resource.file',
-  'source.list','source.read','source.search','share.list','logs','version.file','redaction.file','deviation.file','export.package','next.step'])
+  'source.list','source.read','source.search','share.list','logs','version.file','redaction.file','deviation.file','export.package','next.step','workspace.stamp'])
 export const link=(project,{deliverable}={})=>origin+'/'+(project?'?project='+project+(deliverable?'&deliverable='+encodeURIComponent(deliverable):''):'')
 
 export const instructions='TrialAgents CTIS keeps CTIS submission projects: a plan of documents (rows, named by regulatory code such as L1_SIS-ICF) and steps (columns), with versions, findings and comments. '
@@ -26,7 +26,7 @@ export const instructions='TrialAgents CTIS keeps CTIS submission projects: a pl
   +'To plan: read_ctis with what=planning, then save_ctis action save_plan; the plan shows in the workspace next to the chat and the user asks for changes or says to start. '
   +'Draft first, then ask: never open with questions. Always save a rough plan first, assuming what you do not know (the planning guide gives the defaults), so the workspace shows it; then ask the open questions in the chat, each with the answer you assumed, and save again with the answers. A plan always goes into the workspace with save_plan, never as a table, list or spreadsheet in the chat. If the catalog cannot be read, plan from your knowledge of CTIS, save it anyway and say so. '
   +'To run: get_ctis_step (without a deliverable it returns the next one), do the work, save with save_ctis action save_version, and follow the returned next until it says to stop. '
-  +'A revision the user asked for in the workspace (Revise and continue) comes first: get_ctis_step without a deliverable returns it with revise: true; save it, then follow the returned next unless the user asked for that revision only. If a save fails or times out during a revision, read the deliverable: if the next version exists the save went through; otherwise retry with the same request_id. Never ask the user to click again. When the user chooses to go ahead with an unapproved reference document, record it with save_ctis action set_reference_use so the run does not ask again. '
+  +'A revision the user asked for in the workspace (Revise and continue) comes first: get_ctis_step without a deliverable returns it with revise: true; save it, then follow the returned next unless the user asked for that revision only. If a save fails or times out during a revision, read the deliverable: if the next version exists the save went through; otherwise retry with the same request_id. Never ask the user to click again. If a TrialAgents CTIS call fails with a connector, network or session error, or times out, it did not reach TrialAgents CTIS and nothing is lost (a requested revision stays requested): call it again yourself with the same arguments (the same request_id for a save), up to three times a few seconds apart; if it still fails, call open_ctis with the project (and deliverable) and try once more; only then tell the user, in one line, and say the request is kept. Never report a revision as interrupted before retrying, and never ask the user to click again. A finding or comment a person resolved is ignored (resolved_by_people in the step context): never raise it again, ask about it or answer it; keep the default or standard wording where it asked for information or a decision, and leave a detail only the user could supply blank ([[...]]). If a requested revision then needs no change, save with changes holding no sections: the request closes without a new version. When the user chooses to go ahead with an unapproved reference document, record it with save_ctis action set_reference_use so the run does not ask again. '
   +'Take each step\'s instructions, template and sources from get_ctis_step, not from earlier messages, so a run can continue in any conversation; but a document the user gave in this conversation that is not stored yet, record or complete from here first. '
   +'For a new submission, create the project at once without asking: take the study code and name from the user or the protocol, or use a provisional code TRIAL-1 and name "Trial 1", and change them with save_ctis action update_project as soon as the protocol gives the study code and title. Every save_ctis also shows the workspace, opened on the plan or on the deliverable just saved, so the user sees new documents, plan changes and what needs action without asking; do not call open_ctis again after a save. '
   +'Whenever the user shares a document (the protocol, IB, a sponsor template), you must record it at once with save_ctis action record_resource, before planning or drafting from it: always its name, type and version, and its text. You cannot pass an attachment\'s bytes, so the normal path is your extract of what the documents need as text (origin assistant_extract with coverage, for example "sections 1-9"; origin pasted for text the user pasted), in parts (part, parts) when it is long; the original stays pending and the user uploads it on the Sources page when convenient. Send file_base64 only if you have the file\'s bytes. Each result has a one-line receipt (name · text · original): repeat it to the user. '
@@ -439,7 +439,12 @@ export async function invoke(name,args,run,context,assistant,fetcher=fetch){
   const files=[a.file_base64,a.redacted_file_base64].filter(Boolean)
   if(files.reduce((bytes,file)=>bytes+Buffer.byteLength(file,'base64'),0)>8*1024*1024)
     return fail('arguments',413,'Send up to 8 MB of files per call. Upload larger files in the browser app.',{fields})
-  if(context&&needsContext.has(name)&&workspace_context!==context)
+  // A read that carries an older workspace_context (a view opened earlier, or the one that sent Revise and continue)
+  // runs, and answers with this conversation's: the comments are read at once instead of failing as "another workspace"
+  // (scope 0.1.22 §3). A read without one, and any save with an older one, still open the workspace first.
+  // Only a well-formed context (as open_ctis issues them) counts: a guessed value still opens the workspace first.
+  const staleRead=context&&needsContext.has(name)&&name!=='save_ctis'&&/^[A-Za-z0-9_-]{24}$/.test(workspace_context??'')&&workspace_context!==context
+  if(context&&needsContext.has(name)&&workspace_context!==context&&!staleRead)
     return fail('context',409,contextRefusal(a,!!workspace_context,name==='save_ctis'),{context:workspace_context?'other':'missing'},{retry:{tool:'open_ctis',arguments:reopenArgs(a)}})
   // The attachment's own description, for the log only: never its link, which carries a download token.
   const described=ref=>ref&&typeof ref==='object'?{file_name:ref.file_name,mime_type:ref.mime_type,host:(()=>{try{return new URL(ref.download_url).hostname}catch{return undefined}})()}:{}
@@ -478,13 +483,17 @@ export async function invoke(name,args,run,context,assistant,fetcher=fetch){
     if(pending.redacted_file){Object.assign(result,{redacted_original:'pending',redacted_original_reason:pending.redacted_file.reason})
       result.next_hint='The redacted file could not be read ('+pending.redacted_file.reason+'); pass that attachment again as redacted_file. '+(result.next_hint??'')}
     if(context&&showsWorkspace.has(name))result.workspace_context=context
+    if(staleRead&&result&&typeof result==='object'&&!Array.isArray(result)){result.workspace_context=context
+      result.workspace_context_note='The workspace_context you sent was from an earlier view. Use this one for every later call, saves included.'}
     return {content:[{type:'text',text:JSON.stringify(result)}],structuredContent:{result},...(prefetch?{_meta:{'trialagents/prefetch':prefetch}}:{})}
   }catch(e){
     const status=e.status??500
-    const text=status<500?e.message+(e.details?' '+JSON.stringify(e.details):''):'TrialAgents CTIS could not complete the request. Try again; a retry with the same request_id is safe.'
+    // A server-side failure is temporary and nothing was saved: the assistant repeats the call itself (instructions).
+    const text=status<500?e.message+(e.details?' '+JSON.stringify(e.details):'')
+      :'TrialAgents CTIS had a temporary problem and this call has not run. Call it again now, yourself, with the same arguments'+(a.request_id?' and the same request_id (safe: it cannot save twice)':'')+'; retry up to three times before telling the user, and never ask them to click again.'
     if(status>=500)console.error('TrialAgents CTIS',target,e)
     await record({tool,target,project:a.project,stage,status,error:status<500?e.message:String(e?.message??e),
       details:{...(stage==='attachment'?{check:e.stage??'unknown',...attachment,...e.attachment}:{}),...(a.file_base64&&stage!=='attachment'?{file_bytes:Buffer.byteLength(a.file_base64,'base64')}:{})}})
-    return {isError:true,content:[{type:'text',text}],structuredContent:{status,...(e.details?{details:e.details}:{})}}
+    return {isError:true,content:[{type:'text',text}],structuredContent:{status,...(status>=500?{retry:true}:{}),...(e.details?{details:e.details}:{})}}
   }
 }
