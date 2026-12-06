@@ -71,6 +71,19 @@ export const planning=z.strictObject({
   format_choice:z.enum(['sponsor_format','country_format']).optional(),
   notes:text(4000).default('')
 })
+// A source's content as the assistant sends it: the original file, and text with its origin (the assistant's extract or
+// text the user pasted), whole or in parts (part 1..parts) so a long extract fits within tool-call limits.
+const sourceContent={
+  file:z.strictObject({name:text(255).min(1),mime:text(200).default(''),content_base64:z.string().min(1).max(36_000_000)}).optional(),
+  text:z.string().max(2_000_000).optional(),
+  origin:z.enum(['assistant_extract','pasted']).default('assistant_extract'),
+  coverage:text(300).optional(),
+  part:z.int().min(1).max(50).optional(),parts:z.int().min(1).max(50).optional()}
+const partsCheck=(v,ctx)=>{
+  if(!v.part!==!v.parts)ctx.addIssue({code:'custom',message:'give part and parts together'})
+  else if(v.part&&v.part>v.parts)ctx.addIssue({code:'custom',message:'part is larger than parts'})
+  if(v.part&&!v.text)ctx.addIssue({code:'custom',message:'part goes with text'})
+}
 export const inputs={
   'project.create':z.strictObject({code:text(40).min(1),name,sponsor:text(200).default(''),phase:text(40).default(''),
     submission_type:text(200).default(''),eu_ct_number:text(40).default(''),countries:z.array(country).max(30).default([])}),
@@ -133,10 +146,11 @@ export const inputs={
   'resource.record':z.strictObject({category:z.enum(['source','template']),name,type:text(100).min(1),version:text(50).default(''),doc_date:text(40).default(''),
     notes:text(2000).default(''),link:z.url().refine(u=>/^https?:/.test(u),'must be http or https').optional(),
     scope:z.record(z.string(),z.unknown()).default({}),attach_to_project:z.boolean().default(true),
-    // The source itself, when the assistant has it: its text, or the file a user gave it (stored, searchable and quotable).
-    text:z.string().max(2_000_000).optional(),
-    file:z.strictObject({name:text(255).min(1),mime:text(200).default(''),content_base64:z.string().min(1).max(36_000_000)}).optional()})
-    .refine(v=>!(v.text&&v.file),'give text or file, not both'),
+    // The source itself, when the assistant has it: the file a user gave it, and/or text (stored, searchable and quotable).
+    ...sourceContent}).superRefine(partsCheck),
+  // Adds the original file or text (in parts) to a source that has been recorded already.
+  'resource.complete':z.strictObject({resource:uuid,notes:text(2000).optional(),...sourceContent})
+    .superRefine(partsCheck).refine(v=>v.file||v.text,'send the file, the text, or both'),
   'resources.set':z.strictObject({resources:z.array(uuid).max(500)}),
   'resource.upload':z.strictObject({resource:uuid,name:text(255).min(1),mime:text(200).default(''),content_base64:z.string().min(1).max(36_000_000)}),
   'source.search':z.strictObject({query:text(500).min(2),resource:uuid.optional(),document:documentId.optional(),limit:z.int().min(1).max(20).default(8)}),

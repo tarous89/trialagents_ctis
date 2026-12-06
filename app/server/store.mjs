@@ -6,7 +6,7 @@ import {projectAccess,requireOwner,requireEdit,requireComment,teamActive} from '
 import {loadBoard,visibleBoard,effectiveResources} from './board.mjs'
 import {cell,documentStatuses,finalStatus,nextStep,canApprove,orderedDocuments,issueCount,referenceOf,inReferencePackage,applicableSteps,redactionStatus,deviationStatus,awaitingFile,needsRedaction,sourceMatches,isRedactedName,ACTION_REQUIRED,APPROVED} from './status.mjs'
 import {applyChanges} from './content.mjs'
-import {attachUpload,searchPassages,snippet,storeFile,readFile as readStoredFile,extractText,textState,readableNote,sourceStates,kindOf,MAX_FILE_BYTES} from './sources.mjs'
+import {attachUpload,attachText,searchPassages,snippet,storeFile,readFile as readStoredFile,extractText,textState,readableNote,sourceStates,receipt,sha256,kindOf,MAX_FILE_BYTES} from './sources.mjs'
 import {currentCatalog,catalogFile,submissionNote} from './catalog.mjs'
 import {fillTemplate} from './word.mjs'
 import {stepContext} from './step-context.mjs'
@@ -97,6 +97,51 @@ function planView(c,board,cat=null){
   const canRun=a.owner||a.projectRole==='editor'
   return {project:projectView(a.project),role:a.owner?'owner':a.projectRole||'shared',steps:board.steps,documents,
     summary:summarize(b),next:canRun?nextStep(board):null}
+}
+
+// The project's sources and templates, each with what is stored: its text (from the file, an extract, pasted) and
+// whether the original file is stored or still pending, in one line the assistant can repeat (receipt).
+async function projectSources(c){
+  const rows=await c.q(`SELECT r.id,r.category,r.name,r.type,r.version,r.doc_date,r.file_mode,r.file_id,r.extract FROM ctis.resource r
+    JOIN ctis.project_resource pr ON pr.resource_id=r.id WHERE pr.project_id=$1 ORDER BY r.category,r.name`,[c.access.project.id])
+  const states=await sourceStates(c.q,rows.map(r=>r.id))
+  return rows.map(({file_id,extract,...r})=>{const st=states.get(r.id)
+    return {...r,text:st?.text??'none',original:file_id?'stored':'pending',receipt:st?.receipt??receipt({...r,file_id,extract},{}),...(st?.note?{note:st.note}:{})}})
+}
+// The original file and the text the assistant sends, added to a source (resource.record and resource.complete).
+// A file that cannot be stored (unreadable, too large, not PDF, Word or text) does not fail the call: the source keeps
+// what was sent and its original stays pending, with the reason. The same bytes as another source of the project are
+// reported (duplicate_of); the same bytes as this source's own file are not stored again.
+async function completeSource(c,r,i){
+  const q=c.q,out={}
+  if(i.file){
+    const buffer=Buffer.from(i.file.content_base64,'base64'),hash=sha256(buffer)
+    const own=r.file_id&&await one(q,'SELECT sha256 FROM ctis.file WHERE id=$1',[r.file_id])
+    if(own?.sha256!==hash){
+      const other=await one(q,`SELECT r.id FROM ctis.resource r JOIN ctis.file f ON f.id=r.file_id WHERE r.owner_id=$1 AND f.sha256=$2 AND r.id<>$3`
+        +(c.access?' AND r.id IN (SELECT resource_id FROM ctis.project_resource WHERE project_id=$4)':'')+' ORDER BY r.created_at LIMIT 1',[r.owner_id,hash,r.id,...(c.access?[c.access.project.id]:[])])
+      if(other)out.duplicate_of=other.id
+      try{out.file=await attachUpload(q,{resourceId:r.id,ownerId:r.owner_id,name:i.file.name,mime:i.file.mime,buffer})}
+      catch(e){out.reason=e.message}
+    }
+  }
+  if(i.text){
+    try{await attachText(q,{resourceId:r.id,text:i.text,origin:i.origin,part:i.part})}catch(e){check(false,e.message,e.status??400)}
+    const ex=r.extract??{},received=i.part?[...new Set([...(ex.parts===i.parts?ex.received??[]:[]),i.part])].sort((a,b)=>a-b):[1]
+    const extract={...ex,parts:i.parts??1,received,...(i.coverage!==undefined?{coverage:i.coverage}:{})}
+    await q('UPDATE ctis.resource SET extract=$2,updated_at=now() WHERE id=$1',[r.id,json(extract)])
+  }
+  if(i.notes&&i.notes!==r.notes)await q('UPDATE ctis.resource SET notes=$2,updated_at=now() WHERE id=$1',[r.id,i.notes])
+  return out
+}
+// What recording or completing a source returns: whether text is stored and searchable, whether the original is,
+// and the one-line receipt.
+async function sourceResult(c,id,done,extra={}){
+  const st=(await sourceStates(c.q,[id])).get(id),row=await one(c.q,'SELECT name,version,file_id,extract FROM ctis.resource WHERE id=$1',[id])
+  const passages=(await one(c.q,'SELECT count(*)::int AS n FROM ctis.resource_text WHERE resource_id=$1',[id])).n
+  const parts=row.extract?.parts>1?{parts:{expected:row.extract.parts,received:row.extract.received??[]}}:{}
+  return {resource:id,...extra,...(done.duplicate_of?{duplicate_of:done.duplicate_of}:{}),stored:!!st,passages,text:st?.text??null,note:done.file?.note??st?.note??null,
+    original:row.file_id?'stored':'pending',...(done.reason?{original_reason:done.reason}:{}),...parts,receipt:st?.receipt??receipt(row,{})}
 }
 
 async function nextNumber(q,p,doc,step){
@@ -233,8 +278,7 @@ const ops={
     const board=await loadBoard(c.q,c.access.project)
     const view=await withSourceSuggestions(c,planView(c,board,await currentCatalog(c.q)),board)
     // Sources and templates of the project, for the plan header and Project details (owner and whole-project shares).
-    view.resources=c.access.canSeeResources?await c.q(`SELECT r.id,r.category,r.name,r.type,r.version,r.doc_date,r.file_mode FROM ctis.resource r
-      JOIN ctis.project_resource pr ON pr.resource_id=r.id WHERE pr.project_id=$1 ORDER BY r.category,r.name`,[c.access.project.id]):null
+    view.resources=c.access.canSeeResources?await projectSources(c):null
     return view
   }},
   'project.update':{project:true,write:true,async run(c){
@@ -561,7 +605,7 @@ const ops={
       let fileId=null,resource=null
       if(i.file){const u=await fromUpload(i.file);fileId=u.fileId;name=u.name;kind=u.kind;chunks=u.chunks;scan=u}
       else if(i.resource){const r=await fromResource(i.resource);fileId=r.fileId;name=r.name;kind=r.kind;resource=i.resource;scan=r
-        chunks=await q('SELECT locator,text FROM ctis.resource_text WHERE resource_id=$1 ORDER BY chunk',[i.resource])}
+        chunks=await q("SELECT locator,text FROM ctis.resource_text WHERE resource_id=$1 AND origin='file' ORDER BY chunk",[i.resource])}
       const when=new Date().toISOString().slice(0,10)
       const content=i.held_outside
         ?{title:d.name,sections:[{id:'S01',heading:'Held outside TrialAgents CTIS',blocks:[{type:'note',tone:'info',
@@ -799,31 +843,55 @@ const ops={
   }},
 
   'resource.record':{write:true,async run(c){
-    const i=c.input,id=randomUUID()
+    const i=c.input
     let ownerId=c.user.id
     if(c.request.project){
       c.access=await projectAccess(c.q,c.user,c.request.project,{lock:true})
       check(c.access.owner||c.access.projectRole==='editor','Only the owner or a project editor can record sources for this project',403)
       ownerId=c.access.project.owner_id
     }
-    await c.q(`INSERT INTO ctis.resource(id,owner_id,category,name,type,version,doc_date,scope,notes,file_mode,link,actor,actor_name,source)
+    // Recorded once: the same name and version (an assistant retrying, or recording again in a new conversation), or
+    // the same file as a source of the project, is that source, completed with what was sent. Other versions stay apart.
+    let existing=await one(c.q,'SELECT * FROM ctis.resource WHERE owner_id=$1 AND category=$2 AND lower(name)=lower($3) AND version=$4 ORDER BY created_at LIMIT 1',[ownerId,i.category,i.name,i.version])
+    let sameFile=null
+    if(!existing&&i.file){
+      const hash=sha256(Buffer.from(i.file.content_base64,'base64'))
+      existing=sameFile=await one(c.q,`SELECT r.* FROM ctis.resource r JOIN ctis.file f ON f.id=r.file_id WHERE r.owner_id=$1 AND r.category=$2 AND f.sha256=$3`
+        +(c.access?' AND r.id IN (SELECT resource_id FROM ctis.project_resource WHERE project_id=$4)':'')+' ORDER BY r.created_at LIMIT 1',[ownerId,i.category,hash,...(c.access?[c.access.project.id]:[])])
+    }
+    const id=existing?.id??randomUUID()
+    if(!existing)await c.q(`INSERT INTO ctis.resource(id,owner_id,category,name,type,version,doc_date,scope,notes,file_mode,link,actor,actor_name,source)
       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
       [id,ownerId,i.category,i.name,i.type,i.version,i.doc_date,json(i.scope),i.notes,i.link?'link':'name',i.link??null,c.user.id,person(c.user),c.source])
-    const attached=!!(c.access&&i.attach_to_project&&c.access.owner)
+    // Editors record sources for the project as the owner does, so the steps see them.
+    const attached=!!(c.access&&i.attach_to_project&&(c.access.owner||c.access.projectRole==='editor'))
     if(attached)await c.q('INSERT INTO ctis.project_resource VALUES($1,$2) ON CONFLICT DO NOTHING',[c.access.project.id,id])
-    // The source itself, when the assistant has it: stored, split into passages, searchable and quotable like an upload.
-    let stored=null
-    if(i.text||i.file){
-      const up=i.file?{name:i.file.name,mime:i.file.mime,buffer:Buffer.from(i.file.content_base64,'base64')}
-        :{name:i.name.replace(/[^\w.-]+/g,'_').slice(0,120)+'.txt',mime:'text/plain',buffer:Buffer.from(i.text,'utf8')}
-      try{stored=await attachUpload(c.q,{resourceId:id,ownerId,...up})}catch(e){check(false,e.message,e.status??400)}
+    const row=existing??await one(c.q,'SELECT * FROM ctis.resource WHERE id=$1',[id])
+    const done=await completeSource(c,row,{...i,file:sameFile?undefined:i.file,notes:existing?i.notes||undefined:undefined})
+    await audit(c,existing?'resource.completed':'resource.recorded',i.name,{id,category:i.category,version:i.version,attached,...(existing?{reused:true}:{}),
+      file:i.file?(done.reason?'pending':'stored'):undefined,text:i.text?(i.part?'part '+i.part+' of '+i.parts:'whole'):undefined},c.access?.project??{owner_id:ownerId,id:null})
+    if(!existing){
+      const older=await one(c.q,"SELECT version FROM ctis.resource WHERE owner_id=$1 AND category=$2 AND lower(name)=lower($3) AND id<>$4 AND version<>$5 ORDER BY created_at DESC LIMIT 1",[ownerId,i.category,i.name,id,i.version])
+      if(older){const to=(await one(c.q,'SELECT email FROM ctis.account WHERE user_id=$1',[ownerId]))?.email
+        await enqueue(c.q,{owner:ownerId,project:c.access?.project.id,recipient:to,category:'source',dedupe:'source:'+id,subject:'New version of '+i.name,
+          message:i.name+(i.version?' v'+i.version:'')+' was recorded'+(older.version?' (earlier: v'+older.version+')':'')+'. Documents made with the earlier version may need a rerun.',link:mailLink(c.access?.project.id)})}
     }
-    await audit(c,'resource.recorded',i.name,{id,category:i.category,version:i.version,attached},c.access?.project??{owner_id:ownerId,id:null})
-    const older=await one(c.q,"SELECT version FROM ctis.resource WHERE owner_id=$1 AND category=$2 AND lower(name)=lower($3) AND id<>$4 AND version<>$5 ORDER BY created_at DESC LIMIT 1",[ownerId,i.category,i.name,id,i.version])
-    if(older){const to=(await one(c.q,'SELECT email FROM ctis.account WHERE user_id=$1',[ownerId]))?.email
-      await enqueue(c.q,{owner:ownerId,project:c.access?.project.id,recipient:to,category:'source',dedupe:'source:'+id,subject:'New version of '+i.name,
-        message:i.name+(i.version?' v'+i.version:'')+' was recorded'+(older.version?' (earlier: v'+older.version+')':'')+'. Documents made with the earlier version may need a rerun.',link:mailLink(c.access?.project.id)})}
-    return {resource:id,attached,...(stored?{stored:true,passages:stored.chunks,text:stored.text,note:stored.note}:{stored:false})}
+    return sourceResult(c,id,{...done,...(sameFile?{duplicate_of:sameFile.id}:{})},{attached,...(existing?{reused:true}:{})})
+  }},
+  // Adds what a source still lacks: its original file (or a newer one), or text in parts (an extract or pasted text).
+  // For the assistant as for people: a retry or a later conversation completes the source instead of recording another.
+  'resource.complete':{write:true,async run(c){
+    const i=c.input,r=await one(c.q,'SELECT * FROM ctis.resource WHERE id=$1',[i.resource])
+    check(r,'Source or template not found',404)
+    if(c.request.project){
+      c.access=await projectAccess(c.q,c.user,c.request.project,{lock:true})
+      check(c.access.owner||c.access.projectRole==='editor','Only the owner or a project editor can complete sources for this project',403)
+      check(r.owner_id===c.access.project.owner_id,'Source or template not found',404)
+    }else check(r.owner_id===c.user.id,'Source or template not found',404)
+    const done=await completeSource(c,r,i)
+    await audit(c,'resource.completed',r.name,{id:r.id,file:i.file?(done.reason?'pending':'stored'):undefined,text:i.text?(i.part?'part '+i.part+' of '+i.parts:'whole'):undefined,origin:i.text?i.origin:undefined},
+      c.access?.project??{owner_id:r.owner_id,id:null})
+    return sourceResult(c,r.id,done)
   }},
   // Uploads come through the app (browser or the workspace inside an assistant), never as tool arguments.
   'resource.upload':{write:true,people:true,async run(c){
@@ -850,9 +918,15 @@ const ops={
     const names=new Map((await c.q('SELECT id,name,version,file_mode FROM ctis.resource WHERE id=ANY($1::uuid[])',[allowed])).map(r=>[r.id,r]))
     const rows=await searchPassages(c.q,ids,i.query,i.limit)
     // Stored sources whose text cannot (all) be read: scans. The note says what to ask the user for.
-    const states=await sourceStates(c.q,ids),unreadable=[...states].filter(([,st])=>st.note).map(([id,st])=>({name:names.get(id).name,text:st.text,note:st.note}))
-    return {query:i.query,passages:rows.map(r=>({resource:r.resource_id,name:names.get(r.resource_id).name,version:names.get(r.resource_id).version,passage:r.chunk,locator:r.locator,text:snippet(r.text,i.query)})),
-      not_stored:[...names.values()].filter(r=>ids.includes(r.id)&&r.file_mode!=='stored').map(r=>r.name),...(unreadable.length?{not_machine_readable:unreadable}:{})}
+    const states=await sourceStates(c.q,ids),unreadable=[...states].filter(([,st])=>st.note&&st.text!=='searchable').map(([id,st])=>({name:names.get(id).name,text:st.text,note:st.note}))
+    // Each passage says where its text came from: the file, the assistant's extract, or pasted text (file first).
+    return {query:i.query,passages:rows.map(r=>({resource:r.resource_id,name:names.get(r.resource_id).name,version:names.get(r.resource_id).version,passage:r.chunk,origin:r.origin,locator:r.locator,text:snippet(r.text,i.query)})),
+      not_stored:[...names.values()].filter(r=>ids.includes(r.id)&&!states.has(r.id)).map(r=>r.name),...(unreadable.length?{not_machine_readable:unreadable}:{})}
+  }},
+  // The project's sources with what each holds (read_ctis what: sources without a query): read before asking for a file.
+  'source.list':{project:true,input:empty,async run(c){
+    check(c.access.canSeeResources,'Sources are visible to the owner and to people the whole project is shared with',403)
+    return {sources:await projectSources(c)}
   }},
   'source.read':{project:true,async run(c){
     check(c.access.canSeeResources,'Sources are visible to the owner and to people the whole project is shared with',403)
@@ -860,10 +934,12 @@ const ops={
     const ok=await one(c.q,`SELECT 1 FROM ctis.project_resource WHERE project_id=$1 AND resource_id=$2 UNION SELECT 1 FROM ctis.document_resource_override WHERE project_id=$1 AND resource_id=$2 AND op='add'`,[pid,i.resource])
     check(ok,'That source is not used in this project',404)
     const r=await one(c.q,'SELECT name,version FROM ctis.resource WHERE id=$1',[i.resource])
-    const rows=await c.q('SELECT chunk,locator,text FROM ctis.resource_text WHERE resource_id=$1 AND chunk>=$2 ORDER BY chunk LIMIT $3',[i.resource,i.from,i.count])
+    // File passages are numbered from 1, extract and pasted text from 100001: next_from says where to read on.
+    const rows=await c.q('SELECT chunk,locator,text,origin FROM ctis.resource_text WHERE resource_id=$1 AND chunk>=$2 ORDER BY chunk LIMIT $3',[i.resource,i.from,i.count+1])
     const total=(await one(c.q,'SELECT count(*)::int AS n FROM ctis.resource_text WHERE resource_id=$1',[i.resource])).n
-    const st=(await sourceStates(c.q,[i.resource])).get(i.resource)
-    return {resource:i.resource,name:r.name,version:r.version,passages:rows.map(x=>({passage:x.chunk,locator:x.locator,text:x.text})),total,...(st?{text:st.text,...(st.note?{note:st.note}:{})}:{})}
+    const st=(await sourceStates(c.q,[i.resource])).get(i.resource),more=rows.length>i.count
+    return {resource:i.resource,name:r.name,version:r.version,passages:rows.slice(0,i.count).map(x=>({passage:x.chunk,origin:x.origin,locator:x.locator,text:x.text})),total,
+      next_from:more?rows[i.count].chunk:null,...(st?{text:st.text,original:st.original,...(st.note?{note:st.note}:{})}:{})}
   }},
   'version.file':{project:true,async run(c){
     const i=c.input,board=await loadBoard(c.q,c.access.project),{doc,step,key}=deliverableOf(c,board,i.deliverable)
@@ -956,8 +1032,8 @@ const ops={
           WHERE pr.resource_id=r.id AND p.archived_at IS NULL),'[]') AS projects,
         (SELECT count(DISTINCT (v.project_id,v.document_id,v.step_id))::int FROM ctis.version v,jsonb_array_elements(v.resources) e WHERE e->>'id'=r.id::text) AS used_in
       FROM ctis.resource r LEFT JOIN ctis.file f ON f.id=r.file_id WHERE r.owner_id=$1 AND r.category=$2 ORDER BY r.name`,[c.user.id,c.input.category])
-    const states=await sourceStates(c.q,rows.filter(r=>r.file_mode==='stored').map(r=>r.id))
-    return {resources:rows.map(r=>states.get(r.id)?.note?{...r,text:states.get(r.id)}:r)}
+    const states=await sourceStates(c.q,rows.map(r=>r.id))
+    return {resources:rows.map(r=>{const st=states.get(r.id);return st?{...r,...(st.note?{text:st}:{}),receipt:st.receipt,original:st.original}:r})}
   }},
   'resource.update':{write:true,async run(c){
     const {id,...fields}=c.input

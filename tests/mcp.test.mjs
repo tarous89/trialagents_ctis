@@ -173,7 +173,8 @@ test('Claude runs a submission over MCP: plan, loop, block, resume in a new conv
     const item=await call('read_ctis',{what:'catalog_item',id:'K1_recruitment-arrangements_DE'});assert.equal(item.kind,'form')
     const found=await call('read_ctis',{what:'catalog_search',category:'styling',code:'L1_SIS-ICF'});assert.deepEqual(found.items.map(i=>i.id),['L1_SIS-ICF'])
     const src=await call('read_ctis',{what:'sources',project,query:'adults'});assert.deepEqual(src.passages,[])
-    assert.match(await fails('read_ctis',{what:'sources',project}),/read_ctis sources needs resource/)
+    // Without a query or a source: the project's sources with what each holds, read before asking for a file.
+    assert.ok(Array.isArray((await call('read_ctis',{what:'sources',project})).sources))
     const {entries}=await call('read_ctis',{what:'logs',project})
     assert.ok(entries.every(e=>['Claude','web'].includes(e.source)))
   })

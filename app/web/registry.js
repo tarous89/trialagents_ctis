@@ -17,7 +17,10 @@ export async function registryPage(category,state){
   // A scan: stored, but its text cannot be read (the note says what to give instead).
   const readable=t=>!t?.note?'':'<small class="sub textstate warn" title="'+E(t.note)+'">'+(t.text==='no_text'?'Scan · no readable text':t.scanned+' of '+t.pages+' pages scanned')+'</small>'
   const file=r=>r.file_mode==='stored'?'<a class="filelink" href="'+sourceUrl(r.id)+'" title="Download">'+E(r.file_name)+'</a><small class="sub">'+fmtSize(r.file_size)+'</small>'+readable(r.text)
-    :r.file_mode==='link'?'<a class="filelink" href="'+E(r.link)+'" target="_blank" rel="noopener noreferrer">Open link</a>':'<span class="muted" title="Only the name and version are recorded">—</span>'
+    :r.file_mode==='link'?'<a class="filelink" href="'+E(r.link)+'" target="_blank" rel="noopener noreferrer">Open link</a>'
+    // Text the assistant recorded (its extract or pasted text): searchable, the original still to upload.
+    :r.receipt?'<span class="muted" title="'+E(r.receipt)+'">Text only</span><small class="sub textstate">Original pending · upload it here</small>'
+    :'<span class="muted" title="Only the name and version are recorded">—</span>'
   const row=r=>'<tr><td><button type="button" class="link" data-res="'+r.id+'" title="Details and where it is used">'+E(r.name)+'</button><small class="sub">'+E([r.type,r.version&&'v'+r.version,r.doc_date&&fmtDate(r.doc_date)].filter(Boolean).join(' · '))+'</small></td>'
     +'<td>'+(r.projects.map(p=>'<button type="button" class="ctry" data-project="'+p.id+'" title="'+E(p.name)+'">'+E(p.code)+'</button>').join(' ')||'<span class="muted">—</span>')+'</td>'
     +'<td>'+file(r)+'</td><td>'+E(r.source==='web'?'Browser':r.source)+'<small class="sub">'+fmtDate(r.created_at)+'</small></td><td>'+r.used_in+'</td>'

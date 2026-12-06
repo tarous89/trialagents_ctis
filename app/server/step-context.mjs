@@ -90,8 +90,9 @@ export async function stepContext({q,project,board,catalog,deliverable,revise=fa
     input:input?{deliverable:docId+'-'+prev.step,...input}:null,
     current:current??null,
     // A stored scan is not searchable: its note says what to ask the user for (text-based PDF, Word file or pasted text).
-    sources:resources.map(r=>{const st=states.get(r.id);return {id:r.id,category:r.category,name:r.name,type:r.type,version:r.version,searchable:r.file_mode==='stored'&&st?.text!=='no_text',
-      ...(st?.note?{text:st.text,note:st.note}:{})}}),
+    // original: pending while only an extract or pasted text is stored; ask for the file only if this step needs it.
+    sources:resources.map(r=>{const st=states.get(r.id);return {id:r.id,category:r.category,name:r.name,type:r.type,version:r.version,searchable:!!st&&st.text!=='no_text',
+      original:st?.original??(r.file_mode==='stored'?'stored':'pending'),...(st?.note?{text:st.text,note:st.note}:{})}}),
     threads,revision,
     output:supplyStep?'save_ctis action supply_document with document '+docId+' and one of: file_base64 and file_name (a file the user gave you, if you can read its bytes), resource (a stored source holding the file), or held_outside: true (the user confirms the final file is ready outside TrialAgents CTIS). Add sponsor_version when you know it.'
       // Claims belong to Source QC; a Draft or Checklist revision sends none (as their guides say).

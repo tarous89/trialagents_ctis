@@ -92,7 +92,10 @@ test('ChatGPT exposes scoped operations and advertises the effect of replacing a
   assert.deepEqual(tools.ctis_record_resource._meta['openai/fileParams'],['file'])
   assert.deepEqual(tools.ctis_supply_document._meta['openai/fileParams'],['file','redacted_file'])
   assert.equal(tools.ctis_save_plan._meta['openai/fileParams'],undefined)
-  assert.equal(tools.ctis_record_resource.inputSchema.properties.file.type,undefined,'ChatGPT fills in the attachment object')
+  // Declared as the attachment object ChatGPT fills in: with a description only, the model sent the file's name.
+  const file=tools.ctis_record_resource.inputSchema.properties.file
+  assert.equal(file.type,'object');assert.deepEqual(file.required,['download_url','file_id']);assert.equal(file.additionalProperties,true)
+  assert.deepEqual(tools.ctis_complete_resource._meta['openai/fileParams'],['file'])
 })
 
 test('ChatGPT runs a submission over its own endpoint and is recorded as ChatGPT',async t=>{
