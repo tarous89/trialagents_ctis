@@ -13,7 +13,7 @@ const outputs={
   custom:'save_ctis action save_version with the result of the step as content, and findings for what needs a person.'
 }
 
-const threadSql=`SELECT t.number,t.kind,t.category,t.version_n,t.anchor,t.text,t.actor_name,t.source,
+const threadSql=`SELECT t.number,t.kind,t.category,t.severity,t.version_n,t.anchor,t.text,t.actor_name,t.source,
     coalesce((SELECT json_agg(json_build_object('text',r.text,'by',r.actor_name,'source',r.source) ORDER BY r.id) FROM ctis.thread_reply r WHERE r.thread_id=t.id),'[]') AS replies
   FROM ctis.thread t WHERE t.project_id=$1 AND t.document_id=$2 AND t.step_id=$3 AND t.status='open' ORDER BY t.number`
 
@@ -40,16 +40,17 @@ export async function stepContext({q,project,board,catalog,deliverable,revise=fa
   const cat=catalog.forDeliverable(doc,step.type,{submission_type:project.submission_type})
   const threads=await q(threadSql,[project.id,docId,stepId])
   const resources=await effectiveResources(q,project.id,docId),states=await sourceStates(q,resources.map(r=>r.id))
-  // Earlier steps the user moved past keep their open issues visible here.
+  // Earlier steps the user moved past keep their open issues visible here, and flagged items (completed later) too.
   const earlier=[]
-  for(const s of applicable.slice(0,Math.max(idx,0)).filter(x=>x.status==='action_required'))
-    earlier.push({deliverable:docId+'-'+s.step,continued:s.continued,source_changed:s.sourceChanged,open:(await q(threadSql,[project.id,docId,s.step])).map(t=>({number:t.number,category:t.category,text:t.text}))})
+  for(const s of applicable.slice(0,Math.max(idx,0)).filter(x=>x.status==='action_required'||board.flagged.get(cell(docId,x.step))))
+    earlier.push({deliverable:docId+'-'+s.step,continued:s.continued,source_changed:s.sourceChanged,
+      open:(await q(threadSql,[project.id,docId,s.step])).map(t=>({number:t.number,category:t.category,severity:t.severity,text:t.text}))})
   let revision=null
   if(revise){
     if(!current)throw Object.assign(new Error('There is no version of '+code+' to revise yet'),{status:409})
     const [snap]=await q('SELECT resources FROM ctis.version WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND n=$4',[project.id,docId,stepId,current.n])
     const was=new Set(snap.resources.map(r=>r.id)),now=new Set(resources.map(r=>r.id))
-    revision={version:current.n,open_threads:threads.length,
+    revision={version:current.n,open_threads:threads.filter(t=>t.severity!=='flagged').length,flagged:threads.filter(t=>t.severity==='flagged').length,
       added:resources.filter(r=>!was.has(r.id)).map(r=>({id:r.id,name:r.name,version:r.version})),
       removed:snap.resources.filter(r=>!now.has(r.id)).map(r=>({id:r.id,name:r.name,version:r.version})),
       input_changed:status.sourceChanged}

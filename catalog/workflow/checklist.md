@@ -1,15 +1,15 @@
 ---
 id: checklist
 name: Checklist
-version: 1.4
-effective: 2026-12-03
+version: 1.5
+effective: 2026-12-06
 use_when: Running a Checklist step (after Draft, before Source QC).
 applies_to: [checklist]
 ---
 Check the current draft against the content template's checklist (the country checklist, covering every population and scenario; items marked "applies when" only where they apply), the planning checklist row for this document, and the participant-document checks below. Then fix what you can and save the corrected document.
 
 - Go item by item and fix everything you can from the draft, the sources and the country rules: missing or wrong content, mandatory sections, order, wording the country requires, the reader, the signature blocks, the document name and language. The saved content is the corrected document: it is the deliverable.
-- Record a result for every item in `checks`: the content template's items (C01, C1.01, …; items marked "applies when" are `not_applicable` where the condition is false), then the participant-document (P01–P07) or supplied-document (S01–S07) items below. The user sees this list as the step's checklist. Results: `passed`, `fixed` (say what in `note`), `finding` (a person must act; raise the finding too), `not_applicable`, or `source_qc`.
+- Record a result for every item in `checks`: the content template's items (C01, C1.01, …; items marked "applies when" are `not_applicable` where the condition is false), then the participant-document (P01–P07) or supplied-document (S01–S07) items below. The user sees this list as the step's checklist. Results: `passed`, `fixed` (say what in `note`), `finding` (a person must act; raise the finding too, `flagged` when it is a detail filled in later, `input_required` when it changes the content), `not_applicable`, or `source_qc`.
 - Items that compare facts with the protocol or another source ("match the protocol", "as in the IB", "the same as the approved letter", numbers, dates, visits, samples, doses) are `source_qc`: Source QC checks every fact next. Check here only that the content they need is there.
 - Give `section` where an item is met or failed, so the user can jump to it. Never put the checklist into the document. Say in `note`, in one line, what you corrected.
 - Raise a finding only where a person must act (see the findings guide): information no source has, sources that contradict each other, or a decision that is the user's.

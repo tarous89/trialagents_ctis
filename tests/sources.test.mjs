@@ -78,6 +78,8 @@ test('a Style step fills the default layout and reports required fields left emp
   const st=await run(owner,w('version.save',{deliverable:'D04-ST',base:0,content,fill:{subtitle:'Erwachsene',page_label:'Seite ',page_of:' von '}}),'Claude')
   assert.equal(st.file,'L1_SIS-ICF_adults_DE_de_v1.docx')
   assert.deepEqual(st.findings.map(f=>f.category+':'+f.text.split(':')[0]),['missing:Fill the Word field footer'])
+  // §5.6: an empty Word field is completed later: flagged, not blocking.
+  assert.equal(st.findings[0].severity,'flagged');assert.equal(st.status.status,'done')
   const f=await run(owner,r('version.file',{deliverable:'D04-ST'}))
   const zip=await JSZip.loadAsync(Buffer.from(f.content_base64,'base64'))
   const text=(await zip.file('word/document.xml').async('string')).replace(/<[^>]+>/g,'')

@@ -172,7 +172,7 @@ function sidebar(){
   const card=t=>{
     const cat=t.category,meta=categories[cat],ai=t.kind==='finding',who=ai?'TrialAgents AI'+(t.source&&t.source!=='web'?' · '+t.source:''):t.actor_name
     const isOpen=t.status==='open'
-    return '<article class="threadcard '+(ai?'finding':'usercomment')+(ctx.focus===t.number?' selected':'')+(t.pending?' pending':'')+'" style="'+tone(cat)+'" data-thread="'+t.number+'"><div class="threadHead"><span class="personTile'+(ai?' auto':'')+'">'+(ai?icon('spark'):E(initials(t.actor_name)))+'</span><div><b>'+E(who)+'</b><div class="threadKind">'+icon(meta.icon)+(t.status==='resolved'?'Resolved':meta.label)+'</div></div><button type="button" class="threadnum" data-focus-thread="'+t.number+'" title="Go to the text">#'+t.number+'</button></div>'
+    return '<article class="threadcard '+(ai?'finding':'usercomment')+(ctx.focus===t.number?' selected':'')+(t.pending?' pending':'')+'" style="'+tone(cat)+'" data-thread="'+t.number+'"><div class="threadHead"><span class="personTile'+(ai?' auto':'')+'">'+(ai?icon('spark'):E(initials(t.actor_name)))+'</span><div><b>'+E(who)+'</b><div class="threadKind">'+icon(meta.icon)+(t.status==='resolved'?'Resolved':meta.label)+(ai&&isOpen?' · <span class="sev '+(t.severity==='flagged'?'flagged':'required')+'" title="'+(t.severity==='flagged'?'Can be completed later: it does not stop the document':'Needs your answer before the document moves on')+'">'+(t.severity==='flagged'?'Flagged':'Input required')+'</span>':'')+'</div></div><button type="button" class="threadnum" data-focus-thread="'+t.number+'" title="Go to the text">#'+t.number+'</button></div>'
       +(t.anchor?.quote?'<button class="anchorQuote" data-focus-thread="'+t.number+'">'+E(t.anchor.quote)+'</button>':'')
       +(editing('comment',t.number)?editor('comment',t.number,t.text):'<p>'+inline(t.text)+(t.edited_at?' <small class="edited">(edited)</small>':'')+'</p>'+(t.mine&&isOpen&&!t.pending?editBtn('comment',t.number):''))
       +t.replies.map(r=>'<div class="reply'+(r.pending?' pending':'')+'"><b>'+E(r.by)+(r.source&&r.source!=='web'&&!/workspace$/.test(r.source)?' · '+E(r.source):'')+'</b>'
@@ -222,7 +222,9 @@ function bottom(){
   }
   if(approvable)btns.push('<button type="button" class="btn primary" data-approve="'+v.n+'" title="Approve v'+v.n+' as the final document">'+icon('check')+' Approve final document</button>')
   if(isLast&&data.final.status==='approved')btns.unshift('<span class="tag good">Approved v'+data.final.version+'</span>')
-  return '<div class="readerBottom"><span>'+E(supplyStep()?'Supplied file':stepOutput[data.step.type]??'')+'</span><div class="actions">'+btns.join('')+'</div></div>'
+  // Flagged items never block approval; they are named so nobody approves without knowing they are there.
+  const carried=isLast&&data.flagged?.document?'<span class="flagnote">'+icon('flag')+plural(data.flagged.document,'flagged item')+' carried into the final document</span>':''
+  return '<div class="readerBottom"><span>'+E(supplyStep()?'Supplied file':stepOutput[data.step.type]??'')+'</span>'+carried+'<div class="actions">'+btns.join('')+'</div></div>'
 }
 
 function draw(){

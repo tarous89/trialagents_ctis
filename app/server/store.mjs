@@ -4,7 +4,7 @@ import {check,parse,inputs,splitDeliverable,stepTypes,stepNames,uuid,planFilenam
 import {redactDocx,redactPdf,redactContent} from './redact.mjs'
 import {projectAccess,requireOwner,requireEdit,requireComment,teamActive} from './access.mjs'
 import {loadBoard,visibleBoard,effectiveResources} from './board.mjs'
-import {cell,documentStatuses,finalStatus,nextStep,canApprove,orderedDocuments,issueCount,referenceOf,inReferencePackage,applicableSteps,redactionStatus,deviationStatus,awaitingFile,needsRedaction,sourceMatches,isRedactedName,ACTION_REQUIRED,APPROVED} from './status.mjs'
+import {cell,documentStatuses,finalStatus,nextStep,canApprove,orderedDocuments,issueCount,flaggedCount,referenceOf,inReferencePackage,applicableSteps,redactionStatus,deviationStatus,awaitingFile,needsRedaction,sourceMatches,isRedactedName,ACTION_REQUIRED,APPROVED} from './status.mjs'
 import {applyChanges} from './content.mjs'
 import {attachUpload,attachText,searchPassages,snippet,storeFile,readFile as readStoredFile,extractText,textState,readableNote,sourceStates,receipt,sha256,kindOf,MAX_FILE_BYTES} from './sources.mjs'
 import {currentCatalog,catalogFile,submissionNote} from './catalog.mjs'
@@ -90,7 +90,7 @@ function planView(c,board,cat=null){
     const fin=finalStatus(board,d.id),mime=fin.version&&board.files.get(cell(d.id,fin.step)+'|'+fin.version)
     return {...d,published:needsRedaction(d),
       cells:statuses.map(s=>{const sup=s.step===applicableSteps(board,d.id)[0]?.id&&board.current.get(cell(d.id,s.step))?.supplied
-        return {...s,deliverable:d.id+'-'+s.step,issues:board.issues.get(cell(d.id,s.step))||0,...(sup?{supplied:{held_outside:!!sup.held_outside,name:sup.name??''}}:{})}}),
+        return {...s,deliverable:d.id+'-'+s.step,issues:board.issues.get(cell(d.id,s.step))||0,flagged:board.flagged.get(cell(d.id,s.step))||0,...(sup?{supplied:{held_outside:!!sup.held_outside,name:sup.name??''}}:{})}}),
       final:{...fin,...(mime?{ext:extOf(mime)}:{})},redaction:redactionStatus(board,d.id),submission_note:noteOf(d),deviation:deviationStatus(board,d.id,!!nationalOf(d)),...(awaitingFile(board,d)?{awaiting_file:true}:{}),
       ...(inReferencePackage(board,d)?{reference_package:true}:{}),...(ref?{reference:{document:ref.document,approved:!!ref.approved}}:{})}
   })
@@ -158,15 +158,15 @@ async function mentionable(c,emails){
 }
 // The review threads of one deliverable as the workspace shows them; mine: the person may edit it.
 async function threadsOf(c,doc,step){
-  return c.q(`SELECT t.number,t.kind,t.category,t.version_n,t.anchor,t.text,t.status,t.mentions,t.actor_name,t.source,t.created_at,t.resolved_by,t.edited_at,
+  return c.q(`SELECT t.number,t.kind,t.category,t.severity,t.key,t.version_n,t.anchor,t.text,t.status,t.mentions,t.actor_name,t.source,t.created_at,t.resolved_by,t.edited_at,
       (t.kind='comment' AND t.actor=$4) AS mine,
       coalesce((SELECT json_agg(json_build_object('id',r.id,'text',r.text,'by',r.actor_name,'source',r.source,'at',r.created_at,'edited_at',r.edited_at,'mine',r.actor=$4) ORDER BY r.id) FROM ctis.thread_reply r WHERE r.thread_id=t.id),'[]') AS replies
     FROM ctis.thread t WHERE t.project_id=$1 AND t.document_id=$2 AND t.step_id=$3 ORDER BY t.number`,[c.access.project.id,doc,step,c.user.id])
 }
 // What a thread change returns: the deliverable's threads and status, so the workspace needs no second request.
-// board: the one the operation already loaded; opened: how the change moved this step's count of open threads
-// (+1 a new comment or a reopened thread, -1 a resolved one, 0 a reply or an edit). Only that count changes, so the
-// board is not loaded a second time.
+// board: the one the operation already loaded; opened: how the change moved this step's count of open Input required
+// threads (+1 a new comment or a reopened one, -1 a resolved one, 0 a reply, an edit or any flagged item). Only that
+// count changes, so the board is not loaded a second time.
 async function reviewOf(c,doc,step,board,opened=0){
   const key=cell(doc,step)
   if(opened)board={...board,issues:new Map(board.issues).set(key,Math.max(0,(board.issues.get(key)||0)+opened))}
@@ -431,7 +431,9 @@ const ops={
       const cat=await currentCatalog(c.q)
       version.checklist=checklistView(cat.contentTemplate(board.documents.find(x=>x.id===doc)),version.checks,cat.workflow('checklist'))
     }
-    return {deliverable:c.input.deliverable,document:d,step:s,status,final:finalStatus(board,doc),versions,version,threads,
+    // Flagged items stay visible: this step's, and the document's across its steps (carried into the final document).
+    const flagged={step:board.flagged.get(key)||0,document:flaggedCount(board,doc)}
+    return {deliverable:c.input.deliverable,document:d,step:s,status,flagged,final:finalStatus(board,doc),versions,version,threads,
       first_step:applicableSteps(board,doc)[0]?.id===step,redaction:redactionStatus(board,doc),
       role:c.access.role(doc,step),resources:c.access.canSeeResources?await effectiveResources(c.q,pid,doc):null}
   }},
@@ -459,7 +461,7 @@ const ops={
       check(i.continue_past,codes.join(', ')+' needs action. Tell the user what is unresolved and ask whether to move on anyway; if they agree, save again with continue_past: true.',409,{blocked_by:codes})
       for(const x of pastIssues){
         await q('INSERT INTO ctis.continued(project_id,document_id,step_id,version_n,actor) VALUES($1,$2,$3,$4,$5) ON CONFLICT(project_id,document_id,step_id) DO UPDATE SET version_n=EXCLUDED.version_n,actor=EXCLUDED.actor,created_at=now()',[pid,doc,x.step,x.version,c.user.id])
-        const open=await q("SELECT number,category,text FROM ctis.thread WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND status='open' ORDER BY number",[pid,doc,x.step])
+        const open=await q("SELECT number,category,text FROM ctis.thread WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND status='open' AND severity='input_required' ORDER BY number",[pid,doc,x.step])
         flagged.push({deliverable:doc+'-'+x.step,version:x.version,source_changed:x.sourceChanged,open})
         await audit(c,'continue.set',doc+'-'+x.step,{n:x.version,asked_in_chat:true,for:i.deliverable})
       }
@@ -507,8 +509,9 @@ const ops={
           files:async id=>{const f=await readStoredFile(q,id);return f&&f.owner_id===owner?f:null}})}
         catch(e){check(false,'The Word file of styling '+styling.item.id+' could not be filled: '+e.message,422)}
         fileId=await storeFile(q,{ownerId:owner,name:docRow.filename+'_v'+n+'.docx',mime:DOCX,buffer:r.buffer})
-        for(const m of r.missing){const sl=slots.find(x=>x.id===m);wordFindings.push({category:'missing',text:'Fill the Word field '+m+(sl?.description?': '+sl.description:''),key:'word-'+m})}
-        for(const img of r.images.filter(x=>!x.ok))wordFindings.push({category:'missing',text:'An image could not be added: upload it as a PNG or JPEG file in the workspace.',key:'image-'+img.file})
+        // Empty Word fields and images that could not be added are completed later: flagged, never blocking.
+        for(const m of r.missing){const sl=slots.find(x=>x.id===m);wordFindings.push({category:'missing',severity:'flagged',text:'Fill the Word field '+m+(sl?.description?': '+sl.description:''),key:'word-'+m})}
+        for(const img of r.images.filter(x=>!x.ok))wordFindings.push({category:'missing',severity:'flagged',text:'An image could not be added: upload it as a PNG or JPEG file in the workspace.',key:'image-'+img.file})
         for(const x of styling.chain)used.push({id:x.id,version:x.version})
       }
     }
@@ -530,12 +533,12 @@ const ops={
       const anchor=json({section:f.section,quote:f.quote})
       const known=f.key&&await one(q,'SELECT id,number FROM ctis.thread WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND key=$4',[pid,doc,step,f.key])
       if(known){
-        await q("UPDATE ctis.thread SET category=$2,text=$3,anchor=$4,version_n=$5,status='open',resolved_by=NULL,resolved_at=NULL WHERE id=$1",[known.id,f.category,f.text,anchor,n])
-        keep.add(known.id);saved.push({number:known.number,category:f.category,text:f.text})
+        await q("UPDATE ctis.thread SET category=$2,text=$3,anchor=$4,version_n=$5,severity=$6,status='open',resolved_by=NULL,resolved_at=NULL WHERE id=$1",[known.id,f.category,f.text,anchor,n,f.severity??'input_required'])
+        keep.add(known.id);saved.push({number:known.number,category:f.category,severity:f.severity??'input_required',text:f.text})
       }else{
-        await q(`INSERT INTO ctis.thread(id,project_id,document_id,step_id,number,kind,category,version_n,anchor,text,key,actor,actor_name,source)
-          VALUES($1,$2,$3,$4,$5,'finding',$6,$7,$8,$9,$10,$11,$12,$13)`,[randomUUID(),pid,doc,step,number,f.category,n,anchor,f.text,f.key??null,c.user.id,person(c.user),c.source])
-        saved.push({number:number++,category:f.category,text:f.text})
+        await q(`INSERT INTO ctis.thread(id,project_id,document_id,step_id,number,kind,category,version_n,anchor,text,key,actor,actor_name,source,severity)
+          VALUES($1,$2,$3,$4,$5,'finding',$6,$7,$8,$9,$10,$11,$12,$13,$14)`,[randomUUID(),pid,doc,step,number,f.category,n,anchor,f.text,f.key??null,c.user.id,person(c.user),c.source,f.severity??'input_required'])
+        saved.push({number:number++,category:f.category,severity:f.severity??'input_required',text:f.text})
       }
     }
     for(const t of open){
@@ -554,7 +557,8 @@ const ops={
     {
       // No email per saved draft. One email when a document needs the owner: its name and step, and what to answer.
       const p=c.access.project,to=await ownerEmail(q,p),d=docRow.name
-      const fresh=saved.filter(f=>!open.some(t=>t.number===f.number))
+      // Flagged items are completed later: they need no email.
+      const fresh=saved.filter(f=>f.severity==='input_required'&&!open.some(t=>t.number===f.number))
       if(fresh.length)await enqueue(q,{owner:p.owner_id,project:pid,recipient:to,category:'finding',dedupe:'finding:'+pid+':'+i.deliverable+':'+n,
         subject:'Action needed: '+d+' ('+stepRow.name+')',
         message:docNumber(doc)+' '+d+' in '+p.name+' needs your input. The '+stepRow.name+' (version '+n+') has '+(fresh.length===1?'one question':fresh.length+' questions')+' for you:\n\n'
@@ -562,12 +566,14 @@ const ops={
     }
     const after=await loadBoard(q,c.access.project)
     const fin=finalStatus(after,doc)
+    const carried=flaggedCount(after,doc)
     if(fin.status==='awaiting_approval'&&fin.step===step){const p=c.access.project,to=await ownerEmail(q,p)
       await enqueue(q,{owner:p.owner_id,project:pid,recipient:to,category:'approval',dedupe:'approval:'+pid+':'+i.deliverable+':'+n,
-        subject:docRow.name+' is ready for your approval',message:docNumber(doc)+' '+docRow.name+' in '+p.name+' has finished its last step ('+stepRow.name+', version '+n+'). Read it and approve the final document in TrialAgents CTIS.',link:mailLink(pid,i.deliverable)})}
+        subject:docRow.name+' is ready for your approval',message:docNumber(doc)+' '+docRow.name+' in '+p.name+' has finished its last step ('+stepRow.name+', version '+n+'). Read it and approve the final document in TrialAgents CTIS.'
+          +(carried?' '+(carried===1?'One flagged item is':carried+' flagged items are')+' carried into the final document, to complete later.':''),link:mailLink(pid,i.deliverable)})}
     const notFound=claims.filter(x=>x.located===false).map(x=>({section:x.section,text:x.text}))
     const unchecked=claims.filter(x=>x.kind==='source'&&x.source?.checked===false).map(x=>({section:x.section,text:x.text,passage:x.source.passage}))
-    return {deliverable:i.deliverable,n,status:documentStatuses(after,doc).find(x=>x.step===step),findings:saved,past_issues:flagged,
+    return {deliverable:i.deliverable,n,status:documentStatuses(after,doc).find(x=>x.step===step),findings:saved,past_issues:flagged,flagged:{step:after.flagged.get(cell(doc,step))||0,document:carried},
       ...(notFound.length?{claims_not_in_text:notFound.slice(0,20)}:{}),...(unchecked.length?{claims_passage_missing:unchecked.slice(0,20)}:{}),file:fileId?(stepRow.type==='style'?docRow.filename+'_v'+n+'.docx':supplied?.name??null):null,
       next:c.access.owner||c.access.projectRole==='editor'?nextStep(after):null}
   }},
@@ -756,8 +762,8 @@ const ops={
     // The restored version's own findings come back on their original threads; the current ones are superseded.
     const {findings}=await one(q,'SELECT findings FROM ctis.version WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND n=$4',[pid,doc,step,i.n])
     await q("UPDATE ctis.thread SET status='resolved',resolved_by='system',resolved_at=now() WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND kind='finding' AND status='open'",[pid,doc,step])
-    for(const f of findings)await q("UPDATE ctis.thread SET status='open',category=$5,text=$6,anchor=$7,version_n=$8,resolved_by=NULL,resolved_at=NULL WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND number=$4",
-      [pid,doc,step,f.number,f.category,f.text,json(f.anchor),n])
+    for(const f of findings)await q("UPDATE ctis.thread SET status='open',category=$5,text=$6,anchor=$7,version_n=$8,severity=$9,resolved_by=NULL,resolved_at=NULL WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND number=$4",
+      [pid,doc,step,f.number,f.category,f.text,json(f.anchor),n,f.severity??'input_required'])
     await snapshotFindings(q,pid,doc,step,n)
     await touch(c)
     await audit(c,'version.restored',i.deliverable,{n,from:i.n})
@@ -1108,7 +1114,7 @@ const ops={
 }
 
 async function snapshotFindings(q,pid,doc,step,n){
-  await q(`UPDATE ctis.version SET findings=coalesce((SELECT json_agg(json_build_object('number',number,'category',category,'text',text,'anchor',anchor,'key',key) ORDER BY number)
+  await q(`UPDATE ctis.version SET findings=coalesce((SELECT json_agg(json_build_object('number',number,'category',category,'severity',severity,'text',text,'anchor',anchor,'key',key) ORDER BY number)
       FROM ctis.thread WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND kind='finding' AND status='open'),'[]') WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND n=$4`,[pid,doc,step,n])
 }
 async function notifyComment(c,code,number,text,mentions,reply=false){
@@ -1130,7 +1136,7 @@ async function setThread(c,status){
   await c.q('UPDATE ctis.thread SET status=$2,resolved_by=$3,resolved_at=$4 WHERE id=$1',[t.id,status,status==='resolved'?c.user.id:null,status==='resolved'?new Date():null])
   await touch(c)
   await audit(c,'thread.'+(status==='resolved'?'resolved':'reopened'),i.deliverable,{number:i.number})
-  return {deliverable:i.deliverable,number:i.number,...await reviewOf(c,doc,step,board,status==='resolved'?-1:1),thread_status:status}
+  return {deliverable:i.deliverable,number:i.number,...await reviewOf(c,doc,step,board,t.severity==='flagged'?0:status==='resolved'?-1:1),thread_status:status}
 }
 async function changeShare(c,what){
   requireOwner(c.access)

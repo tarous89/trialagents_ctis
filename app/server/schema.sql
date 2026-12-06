@@ -252,3 +252,11 @@ ALTER TABLE ctis.resource_text DROP CONSTRAINT IF EXISTS resource_text_origin_ch
 ALTER TABLE ctis.resource_text ADD CONSTRAINT resource_text_origin_check CHECK(origin IN ('file','assistant_extract','pasted'));
 ALTER TABLE ctis.resource ADD COLUMN IF NOT EXISTS extract jsonb NOT NULL DEFAULT '{}';
 CREATE INDEX IF NOT EXISTS ctis_file_sha256 ON ctis.file(owner_id,sha256);
+
+-- Review items block only when they must (scope 0.1.21 §1.2). input_required: the answer changes the document's
+-- structure, scope or substance; it stops the assistant's automatic run of the next step (Ignore and continue still
+-- moves on). flagged: non-material, completed later (names, signatures, dates, contact details, empty Word fields);
+-- never blocks. Existing findings and comments, and every comment by a person, are input_required.
+ALTER TABLE ctis.thread ADD COLUMN IF NOT EXISTS severity text NOT NULL DEFAULT 'input_required';
+ALTER TABLE ctis.thread DROP CONSTRAINT IF EXISTS thread_severity_check;
+ALTER TABLE ctis.thread ADD CONSTRAINT thread_severity_check CHECK(severity IN ('flagged','input_required'));

@@ -1544,3 +1544,11 @@ main#app{min-height:0;margin-block:0;align-self:stretch;overflow-y:auto;overflow
 .ctis .filllist{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;font-size:.82rem;margin:0}
 .ctis .filllist dt{color:#5c6b61;font-family:ui-monospace,monospace;font-size:.76rem}
 .ctis .filllist dd{margin:0;word-break:break-word}
+/* Severity of an AI finding: flagged items are completed later and never block; input required stops the document. */
+.ctis .sev{font-weight:600}
+.ctis .sev.flagged{color:#8a6100}
+.ctis .sev.required{color:#b3261e}
+.ctis .flagcount{display:inline-flex;align-items:center;gap:2px;margin-left:6px;font-size:.72rem;color:#8a6100;font-weight:600}
+.ctis .flagcount svg{width:11px;height:11px}
+.ctis .flagnote{display:inline-flex;align-items:center;gap:4px;font-size:.8rem;color:#8a6100;margin-right:auto;margin-left:12px}
+.ctis .flagnote svg{width:13px;height:13px}

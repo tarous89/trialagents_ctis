@@ -178,7 +178,7 @@ async function planPage(){
     // Nothing to open yet: the cell says what starts it. The assistant generates documents when asked in the chat.
     if(c.status==='waiting'&&!c.version){const tip=E(waitingTip(d,c))
       return '<td class="workcell"><span class="waitcell tipcell" tabindex="0" aria-label="Waiting. '+tip+'" data-tip="'+tip+'"><span class="state '+statusClass.waiting+'">'+label+'</span></span></td>'}
-    return '<td class="workcell"><button type="button" class="cellbutton" data-cell="'+c.deliverable+'" title="Open '+c.deliverable+' · '+E(steps.find(s=>s.id===c.step).name)+(c.sourceChanged?' · source changed':'')+'"><span class="state '+(c.continued&&c.status==='action_required'?'ignored':statusClass[c.status])+'">'+label+(c.version&&c.status!=='waiting'?' <span class="vtag">v'+c.version+'</span>':'')+'</span></button></td>'
+    return '<td class="workcell"><button type="button" class="cellbutton" data-cell="'+c.deliverable+'" title="Open '+c.deliverable+' · '+E(steps.find(s=>s.id===c.step).name)+(c.sourceChanged?' · source changed':'')+(c.flagged?' · '+plural(c.flagged,'flagged item')+' to complete later':'')+'"><span class="state '+(c.continued&&c.status==='action_required'?'ignored':statusClass[c.status])+'">'+label+(c.version&&c.status!=='waiting'?' <span class="vtag">v'+c.version+'</span>':'')+'</span>'+(c.flagged?'<span class="flagcount" aria-label="'+plural(c.flagged,'flagged item')+'">'+icon('flag')+c.flagged+'</span>':'')+'</button></td>'
   }
   const who=host==='browser'?'Claude or ChatGPT':window.ctisHost?.name??'the assistant',stepName=id=>steps.find(s=>s.id===id)?.name??id
   const waitingTip=(d,c)=>{

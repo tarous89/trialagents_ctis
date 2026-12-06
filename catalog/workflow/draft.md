@@ -1,8 +1,8 @@
 ---
 id: draft
 name: Draft
-version: 1.3
-effective: 2026-12-03
+version: 1.4
+effective: 2026-12-06
 use_when: Running a Draft step.
 applies_to: [draft]
 ---
@@ -16,7 +16,7 @@ Write the document from the content template, the sources and the fill levels. T
 - Follow the content template's sections, in order, with the same section ids (S01, S02, …). Without a content template, choose clear sections and ids yourself.
 - `study`: write from the sources only. Use the protocol's facts exactly (numbers, visits, durations, doses). Do not invent.
 - `standard`: use the standard wording; adapt only grammar, language and the study's own terms.
-- `user`: use what the user supplied; if it is missing, write a placeholder and report a `missing` finding naming what is needed.
+- `user`: use what the user supplied; if it is missing, write a placeholder and report a `missing` finding naming what is needed: `flagged` when it is a detail filled in later (a name, date, contact or site detail), `input_required` when it changes the content.
 - `site`: write a placeholder block with the text from "Leave as placeholder".
 - `blank`: leave the section empty.
 - Participant-facing documents: plain language in the document's language, short sentences, second person.

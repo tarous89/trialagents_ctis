@@ -9,7 +9,8 @@ export const cell=(document,step)=>document+'|'+step
 
 // board: {documents, steps, countries, na:Set, current:Map, issues:Map, continued:Map, approvals:Map}
 //  documents: [{id, part, country, position}]   steps: [{id, position, paused}]
-//  current:   cell -> {n, basis:{step,n}|null}  issues: cell -> number of open threads on the current version
+//  current:   cell -> {n, basis:{step,n}|null}  issues: cell -> open Input required threads (findings and comments)
+//  flagged:   cell -> open flagged threads (never block; shown as "to complete later")
 //  continued: cell -> version n                  approvals: document -> [{step, n}] oldest first
 
 export function applicableSteps(board,documentId){
@@ -46,6 +47,9 @@ export function referenceChanged(board,documentId,stepId){
 export function issueCount(board,documentId,stepId){
   return (board.issues.get(cell(documentId,stepId))||0)+(sourceChanged(board,documentId,stepId)?1:0)+(referenceChanged(board,documentId,stepId)?1:0)
 }
+
+// Open flagged items of a document across its steps: carried into the final document, never a reason to stop.
+export const flaggedCount=(board,documentId)=>applicableSteps(board,documentId).reduce((n,s)=>n+(board.flagged?.get(cell(documentId,s.id))||0),0)
 
 export function isContinued(board,documentId,stepId){
   const cur=board.current.get(cell(documentId,stepId))

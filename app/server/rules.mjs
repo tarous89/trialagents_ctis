@@ -56,8 +56,11 @@ export const claim=z.strictObject({
   source:z.strictObject({resource:uuid.optional(),passage:z.int().min(0).optional(),catalog:text(200).optional(),name:text(300).default(''),version:text(50).default(''),locator:text(300).default(''),quote:text(4000).default('')}).optional(),
   supplied_by:text(200).optional()
 })
+// severity: flagged (non-material, completed later: names, signatures, dates, contact or site details, Word fields; never
+// blocks) or input_required (the answer changes structure, scope or substance; stops the automatic next step).
+export const severities=['flagged','input_required']
 export const finding=z.strictObject({
-  category:z.enum(['missing','conflict','decision','comment']), text:text(4000).min(1),
+  category:z.enum(['missing','conflict','decision','comment']), text:text(4000).min(1), severity:z.enum(severities).default('input_required'),
   section:sectionId.optional(), quote:text(2000).optional(), key:text(120).optional()
 })
 export const addressed=z.strictObject({thread:z.int().positive(),reply:text(4000).min(1),resolve:z.boolean().default(true)})
