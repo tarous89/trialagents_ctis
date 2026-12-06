@@ -80,7 +80,7 @@ test('a scanned protocol is stored and said plainly; a few scanned pages are; a 
   assert.doesNotMatch(JSON.stringify(held.version.content),/machine-readable/)
   // The user pastes the synopsis instead: recorded as text, searchable at once, nothing to say.
   const pasted=JSON.parse((await call('save_ctis',{action:'record_resource',request_id:randomUUID(),project,category:'source',name:'Protocol synopsis (pasted)',type:'Protocol',version:'2.0',attach_to_project:true,
-    text:'# Synopsis\nStudy population: adults with advanced NSCLC, ECOG 0 to 1.\n# Endpoints\nPrimary: objective response rate by RECIST 1.1 at week 24.'})).content[0].text)
+    origin:'pasted',text:'# Synopsis\nStudy population: adults with advanced NSCLC, ECOG 0 to 1.\n# Endpoints\nPrimary: objective response rate by RECIST 1.1 at week 24.'})).content[0].text)
   assert.equal(pasted.stored,true);assert.equal(pasted.text,'searchable');assert.equal(pasted.note,null)
   const recist=await run(owner,{op:'source.search',project,input:{query:'RECIST'}})
   assert.equal(recist.passages[0].name,'Protocol synopsis (pasted)');assert.deepEqual(recist.passages[0].locator,{section:'Endpoints'})

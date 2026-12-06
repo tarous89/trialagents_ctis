@@ -69,37 +69,64 @@ export async function extractText(buffer,kind){
 }
 export const extractChunks=async(buffer,kind)=>(await extractText(buffer,kind)).chunks
 
-// What a stored file's text allows. TrialAgents CTIS does not read scans (no OCR): the person gives a text-based PDF,
-// the Word file, or pastes the text. no_text: nothing to search; partial: enough pages are scanned to matter (three or
-// more, or a fifth of the file; a scanned signature page or two does not); searchable otherwise.
-export function textState(passages,scanned=0,pages=null){
-  if(!passages)return {text:'no_text',...(pages?{pages}:{})}
-  if(scanned>=3||(pages&&scanned/pages>=0.2))return {text:'partial',scanned,pages}
-  return {text:'searchable'}
+// What a source's text allows. TrialAgents CTIS does not read scans (no OCR): the person gives a text-based PDF, the
+// Word file, or pastes the text, or the assistant reads the scan in the chat and records an extract. no_text: nothing to
+// search; partial: enough pages of the file are scanned to matter (three or more, or a fifth of the file; a scanned
+// signature page or two does not) and no extract covers them; searchable otherwise. Passages of any origin count;
+// extract_only says the only text is the assistant's extract, to be checked against the original.
+export function textState(passages,scanned=0,pages=null,{extract=0,pasted=0}={}){
+  const any=passages+extract+pasted
+  if(!any)return {text:'no_text',...(pages?{pages}:{})}
+  if(!extract&&!pasted&&(scanned>=3||(pages&&scanned/pages>=0.2)))return {text:'partial',scanned,pages}
+  return {text:'searchable',...(!passages&&extract&&!pasted?{extract_only:true}:{})}
 }
 // Two ways on: a readable file (most accurate), or the assistant reads the scan in the chat and records the main
 // information as text, which the user checks. TrialAgents CTIS itself never reads scans.
 const ask='For the best accuracy, ask the user for a text-based PDF (exported from Word, not scanned) or the Word (.docx) file, or to paste the synopsis or the sections needed into the chat. If that is not possible, the assistant can read the scan in the chat and record the main study information as text, for the user to check against the original.'
-// The message for the person (and the assistant) about a stored file's text, or null when it can be used.
+// The message for the person (and the assistant) about a source's text, or null when it can be used as it is.
 export function readableNote(name,state){
   const file=name?'"'+name+'"':'This file'
   if(state.text==='no_text')return file+' has no machine-readable text (it is probably a scanned PDF). It is stored, but it cannot be searched, quoted, checked or redacted, and TrialAgents CTIS does not read scans. '+ask
   if(state.text==='partial')return file+': '+state.scanned+' of '+state.pages+' pages have no machine-readable text (scanned), so those pages cannot be searched or quoted. If they hold information the documents need, '+ask.replace(/^For the best accuracy, a/,'for the best accuracy a')
+  if(state.extract_only)return (name?'"'+name+'"':'This source')+': the only text is an extract the assistant made'+(state.coverage?' ('+state.coverage+')':'')+'. Check numbers and names against the original.'
   return null
 }
-// Each stored source's text state and note (searches, step contexts, the Sources page).
+// One line the assistant repeats to the user after recording or completing a source, for example
+// "Protocol v5.0 · text: extract (sections 1-9) · original: pending".
+export function receipt(r,st){
+  const o=st?.origins??{},ex=r.extract??{},parts=[]
+  if(o.file)parts.push('from the file')
+  // A long extract arrives in parts: said until the last one is in.
+  const got=ex.received?.length??0,detail=[ex.coverage,ex.parts>got?got+' of '+ex.parts+' parts':null].filter(Boolean).join('; ')
+  if(o.assistant_extract)parts.push('extract'+(detail?' ('+detail+')':''))
+  if(o.pasted)parts.push('pasted')
+  const text=parts.length?parts.join(' + '):r.file_id?'none (no machine-readable text)':'none'
+  return r.name+(r.version?' v'+String(r.version).replace(/^v/i,''):'')+' · text: '+text+' · original: '+(r.file_id?'stored':'pending')
+}
+// Each source's text state, note and receipt (searches, step contexts, the Sources page), for sources with a stored
+// file or text. original: stored when the source has its file, pending otherwise.
 export async function sourceStates(q,resourceIds){
   const ids=[...new Set(resourceIds)]
   if(!ids.length)return new Map()
-  const rows=await q(`SELECT r.id,r.name,r.file_mode,r.scanned_pages,r.total_pages,(SELECT count(*) FROM ctis.resource_text t WHERE t.resource_id=r.id)::int AS passages
+  const rows=await q(`SELECT r.id,r.name,r.version,r.file_id,r.file_mode,r.scanned_pages,r.total_pages,r.extract,
+      (SELECT count(*) FROM ctis.resource_text t WHERE t.resource_id=r.id AND t.origin='file')::int AS file,
+      (SELECT count(*) FROM ctis.resource_text t WHERE t.resource_id=r.id AND t.origin='assistant_extract')::int AS assistant_extract,
+      (SELECT count(*) FROM ctis.resource_text t WHERE t.resource_id=r.id AND t.origin='pasted')::int AS pasted
     FROM ctis.resource r WHERE r.id=ANY($1::uuid[])`,[ids])
-  return new Map(rows.filter(r=>r.file_mode==='stored').map(r=>{const st=textState(r.passages,r.scanned_pages,r.total_pages);return [r.id,{...st,note:readableNote(r.name,st)}]}))
+  return new Map(rows.filter(r=>r.file_id||r.file||r.assistant_extract||r.pasted).map(r=>{
+    const origins={file:r.file,assistant_extract:r.assistant_extract,pasted:r.pasted}
+    const st={...textState(r.file,r.scanned_pages,r.total_pages,{extract:r.assistant_extract,pasted:r.pasted}),coverage:r.extract?.coverage}
+    return [r.id,{...st,original:r.file_id?'stored':'pending',origins,note:readableNote(r.name,st),receipt:receipt(r,{origins})}]
+  }))
 }
 
+// Passage numbers: the file's text from 1, extract and pasted text from 100001, 2000 per part (schema.sql).
+export const EXTRACT_FROM=100001,PART_SPAN=2000,MAX_PARTS=50
+export const sha256=buffer=>createHash('sha256').update(buffer).digest('hex')
 export async function storeFile(q,{ownerId,name,mime,buffer}){
   const id=randomUUID()
   await q('INSERT INTO ctis.file(id,owner_id,name,mime,size,sha256,content) VALUES($1,$2,$3,$4,$5,$6,$7)',
-    [id,ownerId,name,mime,buffer.length,createHash('sha256').update(buffer).digest('hex'),buffer])
+    [id,ownerId,name,mime,buffer.length,sha256(buffer),buffer])
   return id
 }
 export async function readFile(q,id){
@@ -107,7 +134,7 @@ export async function readFile(q,id){
   return f?{...f,buffer:Buffer.from(f.content)}:null
 }
 
-// Replace a resource's stored file and text.
+// Replace a resource's stored file and the text read from it. Extract and pasted passages stay as they are.
 export async function attachUpload(q,{resourceId,ownerId,name,mime,buffer}){
   const kind=kindOf(name,mime)
   if(!kind)throw Object.assign(new Error('Upload a PDF, Word (.docx) or text file'),{status:400})
@@ -117,23 +144,37 @@ export async function attachUpload(q,{resourceId,ownerId,name,mime,buffer}){
   const {chunks}=text
   const fileId=await storeFile(q,{ownerId,name,mime:mimeOf(kind),buffer})
   await q("UPDATE ctis.resource SET file_mode='stored',file_id=$2,scanned_pages=$3,total_pages=$4,updated_at=now() WHERE id=$1",[resourceId,fileId,text.scanned,text.pages])
-  await q('DELETE FROM ctis.resource_text WHERE resource_id=$1',[resourceId])
-  for(const [i,c] of chunks.entries())await q('INSERT INTO ctis.resource_text(resource_id,chunk,locator,text) VALUES($1,$2,$3,$4)',[resourceId,i+1,JSON.stringify(c.locator),c.text])
+  await q("DELETE FROM ctis.resource_text WHERE resource_id=$1 AND origin='file'",[resourceId])
+  for(const [i,c] of chunks.slice(0,EXTRACT_FROM-1).entries())await q("INSERT INTO ctis.resource_text(resource_id,chunk,locator,text,origin) VALUES($1,$2,$3,$4,'file')",[resourceId,i+1,JSON.stringify(c.locator),c.text])
   const state=textState(chunks.length,text.scanned,text.pages)
   return {file:fileId,chunks:chunks.length,scanned:kind==='pdf'&&!chunks.length,...state,note:readableNote(name,state)}
+}
+
+// Text the assistant sends for a source: its extract (from a scan, or a file it cannot pass) or text the user pasted.
+// Sent whole, it replaces the source's earlier extract; sent in parts (part 1..parts, so a long extract fits within a
+// tool call), each part replaces only itself, so a retried part never doubles and parts may arrive in any order.
+export async function attachText(q,{resourceId,text,origin='assistant_extract',part}){
+  const chunks=(await extractText(Buffer.from(text,'utf8'),'text')).chunks
+  if(chunks.length>PART_SPAN)throw Object.assign(new Error('This text is too long for one call: send it in parts (part 1, 2, … of parts).'),{status:413})
+  const from=EXTRACT_FROM+((part??1)-1)*PART_SPAN
+  if(part)await q("DELETE FROM ctis.resource_text WHERE resource_id=$1 AND origin<>'file' AND chunk>=$2 AND chunk<$3",[resourceId,from,from+PART_SPAN])
+  else await q("DELETE FROM ctis.resource_text WHERE resource_id=$1 AND origin<>'file'",[resourceId])
+  for(const [i,c] of chunks.entries())await q('INSERT INTO ctis.resource_text(resource_id,chunk,locator,text,origin) VALUES($1,$2,$3,$4,$5)',[resourceId,from+i,JSON.stringify({...c.locator,...(part?{part}:{})}),c.text,origin])
+  return {chunks:chunks.length}
 }
 
 // Ranked passages for a query, from the given resources. Falls back to plain matching for short or unusual terms.
 export async function searchPassages(q,resourceIds,query,limit=8){
   if(!resourceIds.length)return []
-  const ranked=await q(`SELECT t.resource_id,t.chunk,t.locator,t.text,ts_rank(to_tsvector('simple',t.text),websearch_to_tsquery('simple',$2)) AS rank
+  // The file's own text first: an extract is the assistant's reading of it.
+  const ranked=await q(`SELECT t.resource_id,t.chunk,t.locator,t.text,t.origin,ts_rank(to_tsvector('simple',t.text),websearch_to_tsquery('simple',$2)) AS rank
     FROM ctis.resource_text t WHERE t.resource_id=ANY($1::uuid[]) AND to_tsvector('simple',t.text) @@ websearch_to_tsquery('simple',$2)
-    ORDER BY rank DESC,t.chunk LIMIT $3`,[resourceIds,query,limit])
+    ORDER BY (t.origin='file') DESC,rank DESC,t.chunk LIMIT $3`,[resourceIds,query,limit])
   if(ranked.length)return ranked
   const words=query.split(/\s+/).filter(w=>w.length>2).slice(0,6)
   if(!words.length)return []
-  return q(`SELECT resource_id,chunk,locator,text,0 AS rank FROM ctis.resource_text WHERE resource_id=ANY($1::uuid[]) AND (${words.map((_,i)=>'text ILIKE $'+(i+3)).join(' OR ')})
-    ORDER BY chunk LIMIT $2`,[resourceIds,limit,...words.map(w=>'%'+w.replace(/[%_]/g,'')+'%')])
+  return q(`SELECT resource_id,chunk,locator,text,origin,0 AS rank FROM ctis.resource_text WHERE resource_id=ANY($1::uuid[]) AND (${words.map((_,i)=>'text ILIKE $'+(i+3)).join(' OR ')})
+    ORDER BY (origin='file') DESC,chunk LIMIT $2`,[resourceIds,limit,...words.map(w=>'%'+w.replace(/[%_]/g,'')+'%')])
 }
 
 // A window of text around the query terms, so results stay short.

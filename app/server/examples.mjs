@@ -41,7 +41,7 @@ export async function seedExamples(run,{db}){
   await w(alex,'approval.create',p,{deliverable:'D02-CL',n:1},{},'web')
   await w(alex,'redaction.save',p,{document:'D02',terms:[{text:'Lena Brandt',category:'name'}],pdf_method:'pages_as_images'})
   await w(alex,'document.supply',p,{document:'D03',held_outside:true,sponsor_version:'7.0'})
-  await w(alex,'version.save',p,{deliverable:'D03-CL',base:0,findings:[{category:'conflict',text:'IB edition 7.0 covers EX-101 tablets only; the protocol also uses the oral solution.',key:'ib-formulation'}],
+  await w(alex,'version.save',p,{deliverable:'D03-CL',base:0,findings:[{category:'conflict',text:'IB edition 7.0 covers EX-101 tablets only; the protocol also uses the oral solution.',key:'check-S02'}],
     checks:[{id:'S01',result:'passed'},{id:'S02',result:'finding',note:'The IB covers the tablets only; the protocol also uses the oral solution.'},{id:'S03',result:'passed'},{id:'S04',result:'passed'},{id:'S05',result:'not_applicable',note:'Held outside TrialAgents CTIS.'},{id:'S06',result:'passed'},{id:'S07',result:'not_applicable'}]})
   const synopsis=doc('Protocol synopsis',['S01','Population','The study enrols adults aged 18 years or older with condition Y.'],['S02','Visit schedule',{type:'timeline',items:[{label:'Week 0',detail:'Baseline'},{label:'Week 6',detail:'Telephone call'},{label:'Week 12',detail:'Follow-up visit'}]}])
   await w(alex,'version.save',p,{deliverable:'D01-DR',base:0,content:synopsis})

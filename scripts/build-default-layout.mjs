@@ -1,21 +1,13 @@
 // Writes catalog/styling/default-layout.docx: the TrialAgents default Word layout.
 // Design: the earlier CTIS app's patient information documents (sample L1_SIS_and_ICF_main_adult_patients_ES_es):
-// blue title box, shaded section bands, bordered info tables, cyan highlight for missing information, blue footer rule.
+// title box, shaded section bands, bordered info tables, cyan highlight for missing information, footer rule.
+// Font, sizes and colours come from app/shared/document-style.mjs, which the Style step's view uses too.
 // Slots are Word content controls tagged title, subtitle, body, footer and footer_ids (docs/CATALOG.md §4).
 // Run: node scripts/build-default-layout.mjs
 import JSZip from 'jszip'
 import {writeFile} from 'node:fs/promises'
 
-const style={
-  font:'Arial',bodyPt:12,line:1.25,afterPt:8,text:'000000',muted:'555555',
-  // Patient information design (the earlier CTIS app's renderer; sample L1 SIS and ICF, ES).
-  title:{color:'034B8A',fill:'DCEDFC',pt:18},subtitle:{color:'034B8A',pt:14},
-  band:{color:'0461B0',fill:'B8DEFF',pt:13},heading:'034B8A',
-  headings:[[13,240,160],[12,200,100],[12,160,80],[12,120,60]], // size pt, before and after (twips)
-  tableHeaderBg:'DCEDFC',tableBorder:'000000',rule:'0287F7',missing:'cyan',
-  summaryBg:'ECFDF5',infoBg:'DCEDFC',warningBg:'FEF2F2',
-  margins:{top:1134,right:1134,bottom:1134,left:1418,header:284,footer:284},footerPt:9
-}
+import {documentStyle as style} from '../app/shared/document-style.mjs'
 const tw=pt=>Math.round(pt*20),hp=pt=>Math.round(pt*2),mm=v=>Math.round(v*56.6929)
 const W='xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'
 const head='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
@@ -32,19 +24,19 @@ const styles=head+`<w:styles ${W}>
 <w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>
 <w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/><w:next w:val="Subtitle"/><w:qFormat/><w:pPr><w:pBdr>${['top','left','bottom','right'].map(b=>`<w:${b} w:val="single" w:sz="4" w:space="8" w:color="${style.title.fill}"/>`).join('')}</w:pBdr><w:shd w:val="clear" w:color="auto" w:fill="${style.title.fill}"/><w:spacing w:before="120" w:after="320"/><w:jc w:val="center"/></w:pPr><w:rPr><w:b/><w:bCs/><w:color w:val="${style.title.color}"/><w:sz w:val="${hp(style.title.pt)}"/><w:szCs w:val="${hp(style.title.pt)}"/></w:rPr></w:style>
 <w:style w:type="paragraph" w:styleId="Subtitle"><w:name w:val="Subtitle"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:spacing w:before="320" w:after="240"/><w:jc w:val="center"/></w:pPr><w:rPr><w:b/><w:bCs/><w:color w:val="${style.subtitle.color}"/><w:sz w:val="${hp(style.subtitle.pt)}"/><w:szCs w:val="${hp(style.subtitle.pt)}"/></w:rPr></w:style>
-${style.headings.map(([size,before,after],i)=>`<w:style w:type="paragraph" w:styleId="Heading${i+1}"><w:name w:val="heading ${i+1}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:uiPriority w:val="9"/><w:qFormat/><w:pPr><w:keepNext/>${i===0?`<w:pBdr>${['top','left','bottom','right'].map(b=>`<w:${b} w:val="single" w:sz="4" w:space="6" w:color="${style.band.fill}"/>`).join('')}</w:pBdr><w:shd w:val="clear" w:color="auto" w:fill="${style.band.fill}"/>`:''}<w:spacing w:before="${before}" w:after="${after}"/><w:outlineLvl w:val="${i}"/></w:pPr><w:rPr><w:b/><w:bCs/><w:color w:val="${i===0?style.band.color:style.heading}"/><w:sz w:val="${hp(size)}"/><w:szCs w:val="${hp(size)}"/></w:rPr></w:style>`).join('\n')}
+${style.headings.map(([size,before,after],i)=>`<w:style w:type="paragraph" w:styleId="Heading${i+1}"><w:name w:val="heading ${i+1}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:uiPriority w:val="9"/><w:qFormat/><w:pPr><w:keepNext/>${i===0?`<w:pBdr>${['top','left','bottom','right'].map(b=>`<w:${b} w:val="single" w:sz="4" w:space="6" w:color="${style.band.fill}"/>`).join('')}</w:pBdr><w:shd w:val="clear" w:color="auto" w:fill="${style.band.fill}"/>`:''}<w:spacing w:before="${before}" w:after="${after}"/><w:outlineLvl w:val="${i}"/></w:pPr><w:rPr><w:b/><w:bCs/><w:color w:val="${i===0?style.band.color:style.heading.color}"/><w:sz w:val="${hp(size)}"/><w:szCs w:val="${hp(size)}"/></w:rPr></w:style>`).join('\n')}
 <w:style w:type="paragraph" w:styleId="ListBullet"><w:name w:val="List Bullet"/><w:basedOn w:val="Normal"/><w:qFormat/><w:pPr><w:numPr><w:numId w:val="1"/></w:numPr><w:spacing w:after="${tw(4)}"/></w:pPr></w:style>
 <w:style w:type="paragraph" w:styleId="ListNumber"><w:name w:val="List Number"/><w:basedOn w:val="Normal"/><w:qFormat/><w:pPr><w:numPr><w:numId w:val="2"/></w:numPr><w:spacing w:after="${tw(4)}"/></w:pPr></w:style>
 <w:style w:type="paragraph" w:styleId="Caption"><w:name w:val="caption"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:spacing w:before="${tw(6)}" w:after="${tw(8)}"/></w:pPr><w:rPr><w:i/><w:color w:val="${style.muted}"/><w:sz w:val="${hp(10)}"/></w:rPr></w:style>
-${shaded('NoteInfo','Note info',style.infoBg)}
-${shaded('NoteWarning','Note warning',style.warningBg)}
-${shaded('NoteSummary','Note summary',style.summaryBg)}
+${shaded('NoteInfo','Note info',style.notes.info)}
+${shaded('NoteWarning','Note warning',style.notes.warning)}
+${shaded('NoteSummary','Note summary',style.notes.summary)}
 <w:style w:type="paragraph" w:styleId="Footer"><w:name w:val="footer"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/></w:pPr><w:rPr><w:sz w:val="${hp(style.footerPt)}"/><w:szCs w:val="${hp(style.footerPt)}"/></w:rPr></w:style>
 <w:style w:type="character" w:styleId="PlaceholderText"><w:name w:val="Placeholder Text"/><w:rPr><w:color w:val="808080"/></w:rPr></w:style>
-<w:style w:type="character" w:customStyle="1" w:styleId="MissingInfo"><w:name w:val="Missing information"/><w:rPr><w:highlight w:val="${style.missing}"/></w:rPr></w:style>
+<w:style w:type="character" w:customStyle="1" w:styleId="MissingInfo"><w:name w:val="Missing information"/><w:rPr><w:highlight w:val="${style.missing.highlight}"/></w:rPr></w:style>
 <w:style w:type="table" w:default="1" w:styleId="TableNormal"><w:name w:val="Normal Table"/><w:tblPr><w:tblInd w:w="0" w:type="dxa"/><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="108" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style>
 <w:style w:type="table" w:customStyle="1" w:styleId="CtisTable"><w:name w:val="CTIS table"/><w:basedOn w:val="TableNormal"/><w:pPr><w:spacing w:before="0" w:after="${tw(4)}"/></w:pPr><w:tblPr><w:tblBorders>${['top','left','bottom','right','insideH','insideV'].map(b=>`<w:${b} w:val="single" w:sz="4" w:space="0" w:color="${style.tableBorder}"/>`).join('')}</w:tblBorders><w:tblCellMar><w:top w:w="${mm(2)}" w:type="dxa"/><w:left w:w="${mm(2.5)}" w:type="dxa"/><w:bottom w:w="${mm(2)}" w:type="dxa"/><w:right w:w="${mm(2.5)}" w:type="dxa"/></w:tblCellMar></w:tblPr>
-<w:tblStylePr w:type="firstRow"><w:rPr><w:b/></w:rPr><w:tcPr><w:shd w:val="clear" w:color="auto" w:fill="${style.tableHeaderBg}"/></w:tcPr></w:tblStylePr></w:style>
+<w:tblStylePr w:type="firstRow"><w:rPr><w:b/><w:color w:val="${style.tableHeader.color}"/></w:rPr><w:tcPr><w:shd w:val="clear" w:color="auto" w:fill="${style.tableHeader.fill}"/></w:tcPr></w:tblStylePr></w:style>
 <w:style w:type="table" w:customStyle="1" w:styleId="CtisInfoTable"><w:name w:val="CTIS info table"/><w:basedOn w:val="CtisTable"/><w:pPr><w:spacing w:before="0" w:after="0"/></w:pPr><w:tblPr><w:tblCellMar><w:top w:w="113" w:type="dxa"/><w:left w:w="142" w:type="dxa"/><w:bottom w:w="113" w:type="dxa"/><w:right w:w="142" w:type="dxa"/></w:tblCellMar></w:tblPr>
 <w:tblStylePr w:type="firstCol"><w:rPr><w:b/></w:rPr></w:tblStylePr></w:style>
 </w:styles>`

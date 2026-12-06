@@ -57,7 +57,8 @@ test('Claude runs a submission over MCP: plan, loop, block, resume in a new conv
   await t.test('four tools, so at most four permission prompts; only save_ctis writes, and it never overwrites or deletes',async()=>{
     const {tools:listed}=await rpc('tools/list')
     const appOnly=listed.filter(x=>x._meta.ui?.visibility?.includes('app')),tools=listed.filter(x=>!appOnly.includes(x))
-    assert.deepEqual(appOnly.map(x=>x.name),['ctis_workspace_request'],'the workspace view’s own tool is hidden from the model')
+    assert.deepEqual(appOnly.map(x=>x.name),['ctis_workspace_read','ctis_workspace_request'],'the workspace view’s own tools are hidden from the model')
+    assert.equal(appOnly[0].annotations.readOnlyHint,true,'the view reads without a prompt')
     assert.deepEqual(tools.map(x=>x.name),['open_ctis','read_ctis','get_ctis_step','save_ctis'])
     assert.deepEqual(tools.filter(x=>x._meta.ui?.resourceUri).map(x=>x.name),['open_ctis','save_ctis'],'opening and every save show the workspace view')
     for(const x of tools){
@@ -173,7 +174,8 @@ test('Claude runs a submission over MCP: plan, loop, block, resume in a new conv
     const item=await call('read_ctis',{what:'catalog_item',id:'K1_recruitment-arrangements_DE'});assert.equal(item.kind,'form')
     const found=await call('read_ctis',{what:'catalog_search',category:'styling',code:'L1_SIS-ICF'});assert.deepEqual(found.items.map(i=>i.id),['L1_SIS-ICF'])
     const src=await call('read_ctis',{what:'sources',project,query:'adults'});assert.deepEqual(src.passages,[])
-    assert.match(await fails('read_ctis',{what:'sources',project}),/read_ctis sources needs resource/)
+    // Without a query or a source: the project's sources with what each holds, read before asking for a file.
+    assert.ok(Array.isArray((await call('read_ctis',{what:'sources',project})).sources))
     const {entries}=await call('read_ctis',{what:'logs',project})
     assert.ok(entries.every(e=>['Claude','web'].includes(e.source)))
   })

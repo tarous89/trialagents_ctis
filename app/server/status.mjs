@@ -9,8 +9,10 @@ export const cell=(document,step)=>document+'|'+step
 
 // board: {documents, steps, countries, na:Set, current:Map, issues:Map, continued:Map, approvals:Map}
 //  documents: [{id, part, country, position}]   steps: [{id, position, paused}]
-//  current:   cell -> {n, basis:{step,n}|null}  issues: cell -> number of open threads on the current version
+//  current:   cell -> {n, basis:{step,n}|null}  issues: cell -> open Input required threads (findings and comments)
+//  flagged:   cell -> open flagged threads (never block; shown as "to complete later")
 //  continued: cell -> version n                  approvals: document -> [{step, n}] oldest first
+//  revisions: [{document, step, n}] open revision requests, oldest first
 
 export function applicableSteps(board,documentId){
   return board.steps.filter(s=>!s.paused&&!board.na.has(cell(documentId,s.id)))
@@ -35,6 +37,19 @@ export function referenceOf(board,documentId){
   return {document:ref.id,name:ref.name,approved:approved&&{step:approved.step,n:approved.n},latest:cur?{step:last.id,n:cur.n}:null}
 }
 
+// The user chose to go ahead with an unapproved reference (planning.reference_use): for this document while it is adapted
+// from the same reference, or for every document of the run ('*'). nextStep then does not pause to ask again.
+export function referenceDecided(board,documentId,ref=referenceOf(board,documentId)){
+  const use=board.planning?.reference_use??{}
+  return !!ref&&(use[documentId]?.reference===ref.document||!!use['*'])
+}
+
+// An open revision request that still applies: the step is in the plan and its current version is the one revised.
+export function openRevision(board,documentId,stepId){
+  const r=(board.revisions??[]).find(x=>x.document===documentId&&x.step===stepId)
+  return r&&board.current.get(cell(documentId,stepId))?.n===r.n&&applicableSteps(board,documentId).some(s=>s.id===stepId)?r:null
+}
+
 // "Reference changed": the first content step was drafted from a reference version that is no longer the approved one.
 export function referenceChanged(board,documentId,stepId){
   if(applicableSteps(board,documentId)[0]?.id!==stepId)return false
@@ -46,6 +61,9 @@ export function referenceChanged(board,documentId,stepId){
 export function issueCount(board,documentId,stepId){
   return (board.issues.get(cell(documentId,stepId))||0)+(sourceChanged(board,documentId,stepId)?1:0)+(referenceChanged(board,documentId,stepId)?1:0)
 }
+
+// Open flagged items of a document across its steps: carried into the final document, never a reason to stop.
+export const flaggedCount=(board,documentId)=>applicableSteps(board,documentId).reduce((n,s)=>n+(board.flagged?.get(cell(documentId,s.id))||0),0)
 
 export function isContinued(board,documentId,stepId){
   const cur=board.current.get(cell(documentId,stepId))
@@ -140,6 +158,9 @@ export function orderedDocuments(board){
 
 // The next deliverable the assistant should work on, or a stop summary.
 export function nextStep(board){
+  // A revision the user asked for comes first: it answers their comments, then the run continues.
+  for(const r of board.revisions??[])if(openRevision(board,r.document,r.step)&&board.documents.some(d=>d.id===r.document))
+    return {deliverable:r.document+'-'+r.step,document:r.document,step:r.step,revise:true}
   const summary={approved:[],awaitingApproval:[],blocked:[],waiting:[],awaitingFile:[],toRedact:[]}
   const awaiting=[]
   for(const d of orderedDocuments(board)){
@@ -152,7 +173,7 @@ export function nextStep(board){
       const next={deliverable:d.id+'-'+todo.step,document:d.id,step:todo.step,...(awaiting.length?{awaiting_file:awaiting}:{})}
       // Drafting from a reference document that is not approved yet: no automatic continue; the assistant asks the user.
       const ref=applicableSteps(board,d.id)[0]?.id===todo.step&&referenceOf(board,d.id)
-      if(ref&&!ref.approved)next.unapproved_reference={document:ref.document,name:ref.name,latest:ref.latest}
+      if(ref&&!ref.approved&&!referenceDecided(board,d.id,ref))next.unapproved_reference={document:ref.document,name:ref.name,latest:ref.latest}
       return next
     }
     const final=finalStatus(board,d.id,statuses)

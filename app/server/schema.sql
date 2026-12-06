@@ -241,3 +241,33 @@ CREATE TABLE IF NOT EXISTS ctis.deviation (
 -- text-based PDF, the Word file, or pastes the text instead (sources.mjs readableNote).
 ALTER TABLE ctis.resource ADD COLUMN IF NOT EXISTS scanned_pages integer NOT NULL DEFAULT 0;
 ALTER TABLE ctis.resource ADD COLUMN IF NOT EXISTS total_pages integer;
+
+-- A source keeps its original file and text read by the assistant side by side (scope 0.1.21 §1.1): each passage says
+-- where its text came from. file: read from the stored file (replaced when a new file arrives); assistant_extract: the
+-- assistant's own extract (from a scan, or a file it could not pass); pasted: text the user pasted. Extract and pasted
+-- passages are numbered from 100001 (2000 per part), so replacing the file never renumbers them and file passages
+-- read first. extract: what an extract covers and its notes ({coverage, notes, parts}).
+ALTER TABLE ctis.resource_text ADD COLUMN IF NOT EXISTS origin text NOT NULL DEFAULT 'file';
+ALTER TABLE ctis.resource_text DROP CONSTRAINT IF EXISTS resource_text_origin_check;
+ALTER TABLE ctis.resource_text ADD CONSTRAINT resource_text_origin_check CHECK(origin IN ('file','assistant_extract','pasted'));
+ALTER TABLE ctis.resource ADD COLUMN IF NOT EXISTS extract jsonb NOT NULL DEFAULT '{}';
+CREATE INDEX IF NOT EXISTS ctis_file_sha256 ON ctis.file(owner_id,sha256);
+
+-- Review items block only when they must (scope 0.1.21 §1.2). input_required: the answer changes the document's
+-- structure, scope or substance; it stops the assistant's automatic run of the next step (Ignore and continue still
+-- moves on). flagged: non-material, completed later (names, signatures, dates, contact details, empty Word fields);
+-- never blocks. Existing findings and comments, and every comment by a person, are input_required.
+ALTER TABLE ctis.thread ADD COLUMN IF NOT EXISTS severity text NOT NULL DEFAULT 'input_required';
+ALTER TABLE ctis.thread DROP CONSTRAINT IF EXISTS thread_severity_check;
+ALTER TABLE ctis.thread ADD CONSTRAINT thread_severity_check CHECK(severity IN ('flagged','input_required'));
+-- A revision the user asked for from the view (Revise and continue): any later turn sees it, so the run picks it up first
+-- and the view shows "Revision requested" from the server. Done when a version with that base is saved.
+CREATE TABLE IF NOT EXISTS ctis.revision_request (
+ id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, project_id uuid NOT NULL, document_id text NOT NULL, step_id text NOT NULL,
+ version_n integer NOT NULL, status text NOT NULL DEFAULT 'requested' CHECK(status IN ('requested','done','cancelled')),
+ done_version integer, requested_by text NOT NULL, requested_name text NOT NULL DEFAULT '', source text NOT NULL DEFAULT '',
+ created_at timestamptz NOT NULL DEFAULT now(), done_at timestamptz,
+ FOREIGN KEY(project_id,document_id) REFERENCES ctis.document ON DELETE CASCADE,
+ FOREIGN KEY(project_id,step_id) REFERENCES ctis.step ON DELETE CASCADE
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ctis_revision_open ON ctis.revision_request(project_id,document_id,step_id) WHERE status='requested';

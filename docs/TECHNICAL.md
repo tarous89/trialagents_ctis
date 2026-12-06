@@ -34,16 +34,23 @@ deliverable status(d, step):
   if an earlier applicable step is ACTION_REQUIRED and has not been
      "continued" for its current version                           -> WAITING
   if no completed current version                                  -> WAITING
-  if open findings or open comments on the current version         -> ACTION_REQUIRED
+  if open Input required findings or open comments on the
+     current version                                               -> ACTION_REQUIRED
   else                                                             -> DONE
 ```
+
+- **Severity.** Each finding thread has `severity`: `input_required` (default; existing rows keep it) or `flagged`. Only `input_required` findings and comments count as issues. `flagged` threads (to complete later: empty Word fields, images that could not be added, replies on a checklist item or a fact) leave the step DONE and never stop `next`; the board counts them per cell (`flagged`) and per document, and approval mentions the ones carried into the final document.
+- **Revision requests.** `ctis.revision_request` keeps a revision a person asked for from the view (`revision.request`, `revision.cancel`; one open request per deliverable). `next` returns it first with `revise: true`; a saved version newer than the requested one marks it done.
+- **Reference decisions.** `planning.reference_use` keeps the user's choice to go ahead with an unapproved reference (`reference.use`, owner or editor; per document or `*` for all). `next` then skips the `unapproved_reference` pause for those documents. A plan save keeps it; `use: ask` forgets it.
 
 - **Continue past issues** ("Ignore and continue") stores `continued[step] = current_version_number`. It unblocks later steps for that version only. The step stays ACTION_REQUIRED. A new version clears it automatically because the number no longer matches.
 - **Final document status:** `APPROVED vN` if any version was approved (the latest approval wins), `AWAITING_APPROVAL` if the last step is DONE but not approved, otherwise `WAITING`.
 - A newer version of the last step does not remove the previous approval. The final column keeps showing the last approved version until the new one is approved.
 - Project "needs action" = number of documents with any ACTION_REQUIRED step.
 
-Findings types (shown in the review panel): missing data, conflicting information, decision needed, open comment, source changed. In the table they all collapse into "Action required".
+Findings types (shown in the Review list): missing data, conflicting information, decision needed, open comment, source changed. In the table the Input required ones collapse into "Action required"; flagged ones show as a small count on a Done cell.
+
+The Review list (one per step) shows each item once, labelled Input required, Comment, Flagged, Passed or Other (not applicable, checked in Source QC), with filters. A checklist item and the finding raised with it share the thread key `check-<id>`; replying to a passed item or a fact (`thread.reply` with `check`) creates that thread as a flagged comment, so the step stays DONE.
 
 ## 3. Workflow and the assistant loop
 
@@ -52,9 +59,9 @@ Specified in [MCP.md §5](MCP.md#5-the-loop). In short:
 1. **Plan.** The assistant reads the planning checklists and naming instructions from the catalog and saves the plan, naming each document by its regulatory code (for example `L1_SIS-ICF`, variant `adults`). It opens in the workspace at once; there is no confirmation step. The user asks for changes in the chat and says when to start.
 2. **Order.** Part I first, then each country's documents top to bottom. A document runs through all its steps before the next document starts.
 3. **One step at a time, context from the server.** Each step's context comes from `get_ctis_step`, never from chat history, so a run can resume in any conversation.
-4. **Blocks.** Any unresolved finding or comment on the current version blocks that document (missing data, conflicting information, decision needed, open comment, source changed). The loop moves to the next document. **Ignore and continue** (this version only) unblocks it: a person clicks it in the app, or asks the assistant to move on, which records it and flags the unresolved issues on the next version.
+4. **Blocks.** Any unresolved Input required finding or comment on the current version blocks that document (missing data, conflicting information, decision needed, open comment, source changed). Flagged findings never block. The loop moves to the next document. **Ignore and continue** (this version only) unblocks it: a person clicks it in the app, or asks the assistant to move on, which records it and flags the unresolved issues on the next version.
 5. **No cascade.** A new version of an earlier step does not rerun later steps or other documents; those show "Source changed" until the user asks for a rerun.
-6. **Revise.** The server sends the version, open comments and source changes; the assistant returns only the changed sections.
+6. **Revise.** The server sends the version, open comments and source changes; the assistant returns only the changed sections. A revision asked for from the workspace (Revise and continue) is picked up first by the next run, in any conversation, and the run then continues.
 7. **Approve.** Only the project owner, in the app. Never a tool.
 
 The loop runs inside the conversation. Unattended runs (no chat open) would require TrialAgents to call a model itself. Not in scope for the first release.
@@ -66,7 +73,8 @@ The loop runs inside the conversation. Unattended runs (no chat open) would requ
 A record has: id, category (`source` | `template`), name, type, version, document date, scope (country, document type, language for templates), notes, file mode (`name` | `link` | `stored`), link or stored file, who recorded it, via which client, when.
 
 - The assistant records every source and template it uses, with name, version and date read from the document. Users can correct the metadata.
-- Storing the file is the default; the user can choose name only. A name-only record still makes every deliverable traceable. Files are uploaded in the app (browser or the workspace inside Claude), not through tool calls.
+- Storing the file is the default; the user can choose name only. A name-only record still makes every deliverable traceable. Files are uploaded in the app (browser or the workspace inside Claude), or attached in the chat (ChatGPT file parameters, or base64 from Claude).
+- A source keeps its original file and the assistant's text side by side: each passage in `resource_text` has `origin` (`file`, `assistant_extract`, `pasted`). A new file replaces only the file's passages; `resource.complete` adds a file or text (in parts) to a recorded source. Recording the same name and version, or the same bytes, returns the existing source. A source recorded by an editor is attached to the project. `source.list` and the results report `original: stored | pending` and a one-line receipt.
 
 ### Project and document level
 
@@ -128,9 +136,13 @@ Changes write to an outbox in the same transaction; a worker delivers them and c
 
 ## 7. MCP tools
 
-Specified in [MCP.md §3](MCP.md#3-tools): three read-only tools (`open_ctis`, `read_ctis`, `get_ctis_step`) and one write tool, `save_ctis`, so a user approves at most four tools. `open_ctis` comes first in every conversation: the other tools need the `workspace_context` it returns. Approval, Ignore and continue, sharing, billing, deletion, restore, duplication and uploading sources are people-only actions in the app and are not tools. A supplied document's file may come from the assistant (§12).
+Specified in [MCP.md §3](MCP.md#3-tools): three read-only tools (`open_ctis`, `read_ctis`, `get_ctis_step`) and one write tool, `save_ctis`, so a user approves at most four tools. The workspace view has two app-only tools the model never sees: `ctis_workspace_read` (read-only, reads only) and `ctis_workspace_request` (people's actions). `open_ctis` comes first in every conversation: the other tools need the `workspace_context` it returns. Approval, Ignore and continue, sharing, billing, deletion, restore, duplication and uploading sources are people-only actions in the app and are not tools. A supplied document's file may come from the assistant (§12).
 
 Writes take an idempotency key and the expected current version number. A stale write returns the current version instead of overwriting.
+
+New store operations in 0.1.21: `resource.complete`, `revision.request`, `revision.cancel` (people), `reference.use`, `document.resources` (a document's effective sources, loaded when the view opens them; `deliverable.read` with `resources: false` leaves them out), and `thread.reply` with `check` instead of `number`.
+
+Logging: the MCP endpoint writes one JSON line per request (`ctis: 'mcp'`, assistant, method, tool, op, auth outcome, error, status, `duration_ms`); failed calls also write a `request.failed` activity entry with `duration_ms`.
 
 ## 8. Hosting
 
@@ -149,7 +161,7 @@ Copied from TrialAgents Pipeline: dark header (sidebar toggle, product name, ass
 |---|---|
 | Projects | Summary cards, own projects table (edit, duplicate), Shared with you. |
 | Project plan | Title, sponsor, country codes, sources and templates links, Project details; Document plan table with filters, Edit steps, Download all. |
-| Deliverable (dialog) | Top: status, step, language, version, sources and templates link, Download, Versions, Invite. Middle: document and review panel. Bottom: Ignore and continue, Revise, Approve final document. |
+| Deliverable (dialog) | Top: status, step, language, version, sources and templates link, Download, Versions, Invite. Middle: document and the Review list. Bottom: Ignore and continue, Revise and continue, Approve final document. Opens at once with the plan's name and status; a document opened before shows from a cache until the plan changes. The Style step of a document made with the default layout uses the Word file's font and colours (`app/shared/document-style.mjs`). |
 | Sources, Templates | Searchable registry with filters; record drawer with used-in projects and deliverables. |
 | Settings | Personal, Team, Logs (filters: project, person, document, text), Billing, Notifications, Support. |
 
@@ -161,7 +173,7 @@ Rules agreed during design:
 - No document codes in the plan table; deliverable codes only inside the opened deliverable.
 - Not applicable is set in the plan, never from inside a deliverable.
 - Inside Claude or ChatGPT the header shows **Open TrialAgents app ↗**. In the browser it shows **Open in Claude** and **Open in ChatGPT**, which open the plugin's directory page.
-- Assistant-only actions (New project, Revise, Continue) are disabled in the browser with the tooltip "Available in Claude or ChatGPT". Inside the assistant, they post the matching message into the chat. See [MCP.md §9](MCP.md#9-workspace-inside-claude-vs-browser).
+- Assistant-only actions (New project, Continue) are disabled in the browser with the tooltip "Available in Claude or ChatGPT". Revise and continue works in the browser too: it records the request, and the next run picks it up. Inside the assistant, they post the matching message into the chat. See [MCP.md §9](MCP.md#9-workspace-inside-claude-vs-browser).
 
 ## 10. The prototype
 

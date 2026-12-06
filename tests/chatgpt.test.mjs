@@ -82,6 +82,14 @@ test('ChatGPT exposes scoped operations and advertises the effect of replacing a
   assert.equal(tools.ctis_read_project.annotations.readOnlyHint,true)
   assert.equal(tools.ctis_workspace_request._meta['openai/visibility'],'private')
   assert.equal(tools.ctis_workspace_request.annotations.destructiveHint,true)
+  // §5.10: the view's reads have their own read-only tool; the annotations say what each call can do (§2.3).
+  assert.deepEqual(tools.ctis_workspace_read.annotations,{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:false})
+  assert.equal(tools.ctis_workspace_read._meta['openai/visibility'],'private')
+  for(const name of ['ctis_reply','ctis_supply_document','ctis_record_resource','ctis_complete_resource','ctis_save_version','ctis_create_project'])
+    assert.equal(tools[name].annotations.destructiveHint,false,name)
+  for(const name of ['ctis_update_project','ctis_save_plan','ctis_continue_past'])assert.equal(tools[name].annotations.destructiveHint,true,name)
+  assert.ok(!tools.ctis_save_version.inputSchema.properties.continue_past,'moving past open findings is its own operation')
+  assert.ok(!tools.ctis_continue_past.inputSchema.properties.continue_past)
   assert.match(tools.ctis_save_plan.description,/omitted/i)
   // Only open_ctis shows the workspace; saves do not re-render it on every call of an answer.
   assert.equal(tools.open_ctis._meta['openai/outputTemplate'],tools.open_ctis._meta.ui.resourceUri)
@@ -92,7 +100,10 @@ test('ChatGPT exposes scoped operations and advertises the effect of replacing a
   assert.deepEqual(tools.ctis_record_resource._meta['openai/fileParams'],['file'])
   assert.deepEqual(tools.ctis_supply_document._meta['openai/fileParams'],['file','redacted_file'])
   assert.equal(tools.ctis_save_plan._meta['openai/fileParams'],undefined)
-  assert.equal(tools.ctis_record_resource.inputSchema.properties.file.type,undefined,'ChatGPT fills in the attachment object')
+  // Declared as the attachment object ChatGPT fills in: with a description only, the model sent the file's name.
+  const file=tools.ctis_record_resource.inputSchema.properties.file
+  assert.equal(file.type,'object');assert.deepEqual(file.required,['download_url','file_id']);assert.equal(file.additionalProperties,true)
+  assert.deepEqual(tools.ctis_complete_resource._meta['openai/fileParams'],['file'])
 })
 
 test('ChatGPT runs a submission over its own endpoint and is recorded as ChatGPT',async t=>{
@@ -154,6 +165,13 @@ test('ChatGPT runs a submission over its own endpoint and is recorded as ChatGPT
   const wrong=await rpc('tools/call',{name:'ctis_read_projects',arguments:{workspace_context:other.workspace_context},...session})
   assert.ok(wrong.isError,'a context from another conversation does not run')
   assert.ok(sources.length&&sources.every(s=>s==='ChatGPT'),sources.join())
+  // §5.10: the read-only view tool runs reads and refuses any change, whatever the view sends.
+  const listedByView=await rpc('tools/call',{name:'ctis_workspace_read',arguments:{request:{op:'project.list'}}})
+  assert.ok(!listedByView.isError);assert.ok(Array.isArray(listedByView.structuredContent.result.projects))
+  for(const request of [{op:'comment.create',project:created.structuredContent.result.project.id,input:{},requestId:randomUUID()},{op:'project.list',requestId:randomUUID()},{op:'billing.portal'}]){
+    const refused=await rpc('tools/call',{name:'ctis_workspace_read',arguments:{request}})
+    assert.ok(refused.isError,request.op);assert.equal(refused.structuredContent.status,403);assert.match(refused.content[0].text,/not a read/)
+  }
   for(const op of ['billing.checkout','billing.portal']){
     const response=await rpc('tools/call',{name:'ctis_workspace_request',arguments:{request:{op,requestId:randomUUID()}}})
     assert.equal(response.structuredContent.result.url,(await billing[op.split('.')[1]]()).url)

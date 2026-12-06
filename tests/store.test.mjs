@@ -69,7 +69,7 @@ test('a finding blocks the document; the loop moves on to the next document',asy
   const qc=await run(owner,w('version.save',{deliverable:'D04-QC',base:0,content:doc(section('S01','Besuch in Woche 12.'),section('S02','Reisekosten bis 50 € pro Besuch.')),
     findings:[{category:'conflict',text:'The source caps reimbursement at €50 for documented expenses.',section:'S02',key:'reimbursement'}]}),'Claude')
   assert.equal(qc.status.status,'action_required')
-  assert.deepEqual(qc.findings,[{number:1,category:'conflict',text:'The source caps reimbursement at €50 for documented expenses.'}])
+  assert.deepEqual(qc.findings,[{number:1,category:'conflict',severity:'input_required',text:'The source caps reimbursement at €50 for documented expenses.'}])
   assert.equal(qc.next.deliverable,'D07-DR')
   await assert.rejects(run(owner,w('version.save',{deliverable:'D04-ST',base:0,content:doc(section('S01','x'))}),'Claude'),err(409,/needs action.*ask whether to move on/))
 })

@@ -1544,3 +1544,30 @@ main#app{min-height:0;margin-block:0;align-self:stretch;overflow-y:auto;overflow
 .ctis .filllist{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;font-size:.82rem;margin:0}
 .ctis .filllist dt{color:#5c6b61;font-family:ui-monospace,monospace;font-size:.76rem}
 .ctis .filllist dd{margin:0;word-break:break-word}
+/* Severity of an AI finding: flagged items are completed later and never block; input required stops the document. */
+.ctis .sev{font-weight:600}
+.ctis .sev.flagged{color:#8a6100}
+.ctis .sev.required{color:#b3261e}
+.ctis .flagcount{display:inline-flex;align-items:center;gap:2px;margin-left:6px;font-size:.72rem;color:#8a6100;font-weight:600}
+.ctis .flagcount svg{width:11px;height:11px}
+.ctis .flagnote{display:inline-flex;align-items:center;gap:4px;font-size:.8rem;color:#8a6100;margin-right:auto;margin-left:12px}
+.ctis .flagnote svg{width:13px;height:13px}
+/* The Review list: one list per step, filtered by label. */
+.ctis .reviewfilters{display:flex;flex-wrap:wrap;gap:5px;margin:10px 0 8px}
+.ctis .reviewfilters button{border:1px solid #d5ded8;background:#fff;border-radius:999px;padding:4px 10px;font:500 .8rem/1.2 inherit;color:#3b4d41;cursor:pointer;display:inline-flex;align-items:center;gap:5px}
+.ctis .reviewfilters button span{font-size:.72rem;background:#eef2ef;border-radius:999px;padding:0 6px;color:#33463a}
+.ctis .reviewfilters button.on{background:#16241b;border-color:#16241b;color:#fff}
+.ctis .reviewfilters button.on span{background:#ffffff33;color:#fff}
+.ctis .reviewfilters button.quiet:not(.on){border-style:dashed;color:#66776c}
+.ctis .sev.comment{color:#234f8f;font-weight:600}
+.ctis .sev.passed{color:#175c3e;font-weight:600}
+.ctis .sev.other{color:#66776c;font-weight:600}
+.ctis .reviewitem.r-passed{--tone:#175c3e}
+.ctis .reviewitem.r-other{--tone:#66776c;opacity:.9}
+.ctis .reviewitem.r-flagged{--tone:#8a6100}
+.ctis .reviewitem.r-required{--tone:#b3261e}
+.ctis .reviewitem .goto{font-size:.8rem;display:inline-flex;align-items:center;gap:4px}
+.ctis .reviewitem .threadnum{cursor:default}
+/* The reader opens before its document arrives: a quiet placeholder, no layout jump when it fills in. */
+.ctis .paper.loading{min-height:60vh}
+.ctis .paper.loading .loadingtitle{color:#66776c;font-weight:600}

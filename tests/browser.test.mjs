@@ -45,38 +45,47 @@ test('Plan: Part I and each country, statuses, final column, filters',async()=>{
   await page.waitForFunction(()=>document.querySelectorAll('#matrix .docline').length===7)
 })
 
-test('Deliverable: threads, comment, resolve, ignore and continue; Revise is for the assistant',async()=>{
+test('Deliverable: threads, comment, resolve, ignore and continue; Revise and continue records the request',async()=>{
   await open('/?project='+dev.ids.ex101+'&deliverable=D04-QC')
   await page.waitForSelector('#review-sidebar .threadcard')
   assert.equal(await page.locator('.threadcard').count(),3)
   const revise=page.locator('[data-revise]')
-  assert.equal(await revise.getAttribute('title'),'Available in Claude or ChatGPT');assert.ok(await revise.isDisabled())
+  // In the browser the request is kept on the server: the next run in Claude or ChatGPT picks it up first.
+  assert.match(await revise.getAttribute('title'),/Ask Claude or ChatGPT for version \d+ .*then continue the plan/);assert.ok(!(await revise.isDisabled()))
   await page.click('[data-new-thread]');await page.fill('#thread-text','Check the reimbursement wording against the manual.')
   await page.click('#threadform button.primary')
   await page.waitForFunction(()=>document.querySelectorAll('.threadcard').length===4)
   await page.click('[data-thread="4"] [data-resolve="4"]')
   await page.waitForFunction(()=>document.querySelectorAll('.threadcard').length===3)
-  // Source QC: open comments come first; the Sources tab underlines each fact and shows where it comes from.
+  // Source QC: one Review list; verified facts are a count with a filter; each fact is underlined and shows its source.
   assert.deepEqual(await page.locator('.fact').evaluateAll(f=>[...new Set(f.map(x=>x.dataset.claim))]),['1','0'],'Source QC underlines each fact, across bold text too')
-  await page.click('[data-panel="step"]')
+  assert.equal(await page.locator('[data-panel]').count(),0,'no tabs: one Review panel')
+  await page.click('[data-review-filter="facts"]')
   assert.match(await text('#review-sidebar .stepsummary'),/2 facts.*1 from EX-101 study protocol.*1 standard wording/s)
   await page.hover('.fact.k-source');await page.waitForSelector('#facttip:not([hidden])')
   assert.match(await text('#facttip'),/From a source.*Schedule of activities.*The follow-up visit takes place at week 12/s)
   await page.click('.fact.k-source');await page.waitForSelector('#review-sidebar .factcard')
   assert.match(await text('#review-sidebar .factcard'),/Woche 12.*EX-101 study protocol · v3\.0 · Schedule of activities.*The follow-up visit takes place at week 12/s)
-  await page.click('[data-panel="comments"]');await page.waitForSelector('#review-sidebar .threadcard')
+  await page.click('[data-review-filter="all"]');await page.waitForSelector('#review-sidebar .threadcard')
   // The Draft shows no sources: only the text, what is missing, and the comments.
   await page.click('[data-close-reader]');await page.waitForFunction(()=>!location.search.includes('deliverable'))
   await page.click('[data-cell="D04-DR"]');await page.waitForSelector('#review-sidebar h3')
-  assert.equal(await page.locator('.fact, [data-panel], .claimtag').count(),0)
+  assert.equal(await page.locator('.fact, [data-review-filter="facts"], .claimtag').count(),0)
   await page.click('[data-close-reader]');await page.waitForFunction(()=>!location.search.includes('deliverable'))
-  // A Checklist step shows the checklist: every item with its result, what needs the user first.
-  await page.click('[data-cell="D03-CL"]');await page.waitForSelector('[data-panel="step"]')
-  await page.click('[data-panel="step"]')
-  assert.match(await text('#review-sidebar .stepsummary'),/1 needs your input.*4 passed.*2 not applicable/s)
-  const first=await text('#review-sidebar .checkitem >> nth=0')
-  assert.match(first,/Needs your input\s*S02 Versions match.*oral solution/s)
-  await page.click('[data-check-filter="all"]');assert.equal(await page.locator('.checkitem').count(),7)
+  // A Checklist step lists every item with its label: Input required first, Not applicable under a quiet Other.
+  await page.click('[data-cell="D03-CL"]');await page.waitForSelector('#review-sidebar .reviewfilters')
+  assert.match(await text('#review-sidebar .reviewfilters'),/Input required\s*1.*Passed\s*4.*Other\s*2/s)
+  // The checklist item and the finding raised with it (key check-S02) are one thread.
+  assert.match(await text('#review-sidebar .threadcard:has-text("oral solution")'),/Input required.*S02.*oral solution/s)
+  assert.equal(await page.locator('[data-check-item="S02"]').count(),0)
+  const status=await text('.readertitle')
+  await page.click('[data-review-filter="passed"]');assert.equal(await page.locator('.reviewitem').count(),4)
+  // Replying to a passed item opens its thread, flagged: the step's status does not change.
+  const passed=page.locator('.reviewitem.r-passed >> nth=0'),id=await passed.getAttribute('data-check-item')
+  await passed.locator('textarea').fill('Please keep this wording in the next version.');await passed.locator('textarea').press('Enter')
+  await page.click('[data-review-filter="flagged"]');await page.waitForSelector('#review-sidebar .threadcard:has-text("keep this wording")')
+  assert.match(await text('#review-sidebar .threadcard:has-text("keep this wording")'),new RegExp('Flagged.*'+id.replace('.','\\.'),'s'))
+  assert.equal(await text('.readertitle'),status)
   await page.click('[data-close-reader]');await page.waitForFunction(()=>!location.search.includes('deliverable'))
   await page.click('[data-cell="D04-QC"]');await page.waitForSelector('#review-sidebar .threadcard')
   await page.click('[data-continue]')
@@ -154,6 +163,26 @@ test('Settings: Personal embeds the TrialAgents account page; Billing offers the
   await page.waitForSelector('#prefsform output:has-text("Saved")')
   await page.click('[data-settings-section="Logs"]');await page.click('[data-settings-section="Notifications"]');await page.waitForSelector('#prefsform')
   assert.equal(await page.locator('#prefsform input[name=finding]').isChecked(),false)
+})
+
+test('Style step: a document made with the default layout shows the Word file\'s font and colours; other steps keep the workspace look',async()=>{
+  const {randomUUID}=await import('node:crypto')
+  const {documentStyle}=await import('../app/shared/document-style.mjs')
+  const save=(deliverable,input)=>dev.run(dev.people.alex,{op:'version.save',project:dev.ids.ex101,requestId:randomUUID(),input:{deliverable,base:0,...input}},'Claude')
+  const content=(await dev.run(dev.people.alex,{op:'deliverable.read',project:dev.ids.ex101,input:{deliverable:'D07-DR'}})).version.content
+  // Run every step before Style that has not run (an earlier test adds a step column).
+  const cells=(await dev.run(dev.people.alex,{op:'project.read',project:dev.ids.ex101,input:{}})).documents.find(d=>d.id==='D07').cells
+  for(const c of cells.slice(0,cells.findIndex(c=>c.step==='ST')))if(c.status!=='not_applicable'&&!c.version)await save('D07-'+c.step,{content})
+  await save('D07-ST',{content,fill:{title:content.title,subtitle:'Todos los participantes',footer:'Hoja - v1.0'}})
+  const rgb=hex=>'rgb('+[0,2,4].map(i=>parseInt(hex.slice(i,i+2),16)).join(', ')+')'
+  const look=()=>page.evaluate(()=>{const h=document.querySelector('#overlay .paper>h2'),band=document.querySelector('#overlay .paper .para h3'),cs=x=>x&&getComputedStyle(x)
+    return {doc:document.querySelector('#overlay .paper').classList.contains('docStyle'),font:cs(h).fontFamily,title:cs(h).color,titleBg:cs(h).backgroundColor,band:band&&cs(band).backgroundColor,sub:document.querySelector('#overlay .docSubtitle')?.textContent}})
+  await open('/?project='+dev.ids.ex101+'&deliverable=D07-ST');await page.waitForSelector('#overlay .paper.docStyle')
+  const st=await look()
+  assert.match(st.font,/^Arial/);assert.equal(st.title,rgb(documentStyle.title.color));assert.equal(st.titleBg,rgb(documentStyle.title.fill))
+  assert.equal(st.band,rgb(documentStyle.band.fill));assert.equal(st.sub,'Todos los participantes')
+  await open('/?project='+dev.ids.ex101+'&deliverable=D07-QC');await page.waitForSelector('#overlay .paper h2')
+  assert.equal((await look()).doc,false,'the Source QC step keeps the workspace look')
 })
 
 test('no page errors',()=>assert.deepEqual(errors,[]))

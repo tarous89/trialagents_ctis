@@ -56,8 +56,11 @@ export const claim=z.strictObject({
   source:z.strictObject({resource:uuid.optional(),passage:z.int().min(0).optional(),catalog:text(200).optional(),name:text(300).default(''),version:text(50).default(''),locator:text(300).default(''),quote:text(4000).default('')}).optional(),
   supplied_by:text(200).optional()
 })
+// severity: flagged (non-material, completed later: names, signatures, dates, contact or site details, Word fields; never
+// blocks) or input_required (the answer changes structure, scope or substance; stops the automatic next step).
+export const severities=['flagged','input_required']
 export const finding=z.strictObject({
-  category:z.enum(['missing','conflict','decision','comment']), text:text(4000).min(1),
+  category:z.enum(['missing','conflict','decision','comment']), text:text(4000).min(1), severity:z.enum(severities).default('input_required'),
   section:sectionId.optional(), quote:text(2000).optional(), key:text(120).optional()
 })
 export const addressed=z.strictObject({thread:z.int().positive(),reply:text(4000).min(1),resolve:z.boolean().default(true)})
@@ -71,6 +74,19 @@ export const planning=z.strictObject({
   format_choice:z.enum(['sponsor_format','country_format']).optional(),
   notes:text(4000).default('')
 })
+// A source's content as the assistant sends it: the original file, and text with its origin (the assistant's extract or
+// text the user pasted), whole or in parts (part 1..parts) so a long extract fits within tool-call limits.
+const sourceContent={
+  file:z.strictObject({name:text(255).min(1),mime:text(200).default(''),content_base64:z.string().min(1).max(36_000_000)}).optional(),
+  text:z.string().max(2_000_000).optional(),
+  origin:z.enum(['assistant_extract','pasted']).default('assistant_extract'),
+  coverage:text(300).optional(),
+  part:z.int().min(1).max(50).optional(),parts:z.int().min(1).max(50).optional()}
+const partsCheck=(v,ctx)=>{
+  if(!v.part!==!v.parts)ctx.addIssue({code:'custom',message:'give part and parts together'})
+  else if(v.part&&v.part>v.parts)ctx.addIssue({code:'custom',message:'part is larger than parts'})
+  if(v.part&&!v.text)ctx.addIssue({code:'custom',message:'part goes with text'})
+}
 export const inputs={
   'project.create':z.strictObject({code:text(40).min(1),name,sponsor:text(200).default(''),phase:text(40).default(''),
     submission_type:text(200).default(''),eu_ct_number:text(40).default(''),countries:z.array(country).max(30).default([])}),
@@ -117,11 +133,15 @@ export const inputs={
   'deviation.file':z.strictObject({document:documentId,n:z.int().positive().optional()}),
   'redaction.file':z.strictObject({document:documentId,n:z.int().positive().optional()}),
   'version.restore':z.strictObject({deliverable,n:z.int().positive(),base:z.int().positive()}),
-  'deliverable.read':z.strictObject({deliverable,n:z.int().positive().optional()}),
+  'deliverable.read':z.strictObject({deliverable,n:z.int().positive().optional(),resources:z.boolean().optional()}),
+  'document.resources':z.strictObject({document:documentId}),
   'comment.create':z.strictObject({deliverable,text:text(4000).min(1),version:z.int().positive(),
     anchor:z.strictObject({section:sectionId.optional(),quote:text(2000).optional(),parts:z.array(z.unknown()).max(20).optional(),region:z.unknown().optional()}).default({}),
     mentions:z.array(z.email()).max(20).default([])}),
-  'thread.reply':z.strictObject({deliverable,number:z.int().positive(),text:text(4000).min(1),mentions:z.array(z.email()).max(20).default([])}),
+  // A reply to a thread (number), or to a checklist item or a Source QC fact (check: C01, P02, S03, F<fact index>), which
+  // gets its thread on the first reply.
+  'thread.reply':z.strictObject({deliverable,number:z.int().positive().optional(),check:z.string().regex(/^([CPS][0-9][0-9.]{0,9}|F[0-9]{1,4})$/).optional(),
+    text:text(4000).min(1),mentions:z.array(z.email()).max(20).default([])}).refine(x=>!!x.number!==!!x.check,'give either number or check'),
   // People edit their own comments and replies (not the assistant's findings).
   'comment.edit':z.strictObject({deliverable,number:z.int().positive(),text:text(4000).min(1)}),
   'reply.edit':z.strictObject({deliverable,number:z.int().positive(),reply:z.int().positive(),text:text(4000).min(1)}),
@@ -129,14 +149,19 @@ export const inputs={
   'thread.reopen':z.strictObject({deliverable,number:z.int().positive()}),
   'continue.set':z.strictObject({deliverable,n:z.int().positive()}),
   'continue.undo':z.strictObject({deliverable}),
+  'revision.request':z.strictObject({deliverable,n:z.int().positive()}),
+  'revision.cancel':z.strictObject({deliverable}),
+  // Going ahead with an unapproved reference: for one document, or (no document) for every adapted document of the run.
+  'reference.use':z.strictObject({document:documentId.optional(),use:z.enum(['latest','ask']).default('latest')}),
   'approval.create':z.strictObject({deliverable,n:z.int().positive()}),
   'resource.record':z.strictObject({category:z.enum(['source','template']),name,type:text(100).min(1),version:text(50).default(''),doc_date:text(40).default(''),
     notes:text(2000).default(''),link:z.url().refine(u=>/^https?:/.test(u),'must be http or https').optional(),
     scope:z.record(z.string(),z.unknown()).default({}),attach_to_project:z.boolean().default(true),
-    // The source itself, when the assistant has it: its text, or the file a user gave it (stored, searchable and quotable).
-    text:z.string().max(2_000_000).optional(),
-    file:z.strictObject({name:text(255).min(1),mime:text(200).default(''),content_base64:z.string().min(1).max(36_000_000)}).optional()})
-    .refine(v=>!(v.text&&v.file),'give text or file, not both'),
+    // The source itself, when the assistant has it: the file a user gave it, and/or text (stored, searchable and quotable).
+    ...sourceContent}).superRefine(partsCheck),
+  // Adds the original file or text (in parts) to a source that has been recorded already.
+  'resource.complete':z.strictObject({resource:uuid,notes:text(2000).optional(),...sourceContent})
+    .superRefine(partsCheck).refine(v=>v.file||v.text,'send the file, the text, or both'),
   'resources.set':z.strictObject({resources:z.array(uuid).max(500)}),
   'resource.upload':z.strictObject({resource:uuid,name:text(255).min(1),mime:text(200).default(''),content_base64:z.string().min(1).max(36_000_000)}),
   'source.search':z.strictObject({query:text(500).min(2),resource:uuid.optional(),document:documentId.optional(),limit:z.int().min(1).max(20).default(8)}),

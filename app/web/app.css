@@ -40,3 +40,19 @@
 /* Space above the buttons in dialogs, and below the account at the foot of the sidebar. */
 #overlay .rowbtns{margin-top:18px}
 .pl #rail button.rail-account,#rail.pl button.rail-account,#rail button.rail-account{margin:6px 0 14px}
+/* The Style step of a document made with the default layout: the Word file's font and colours (app/shared/document-style.mjs). */
+.ctis .paper.docStyle,.ctis .paper.docStyle :is(h2,h3,h4,p,li,td,th,.prose){font-family:var(--doc-font);letter-spacing:0}
+.ctis .paper.docStyle>h2{color:var(--doc-title);background:var(--doc-title-bg);text-align:center;font-size:1.5rem;font-weight:700;padding:14px 16px;border-radius:2px}
+.ctis .paper.docStyle .docSubtitle{color:var(--doc-subtitle);text-align:center;font-weight:700;font-size:1.15rem;margin:14px 0 18px}
+.ctis .paper.docStyle .para h3{color:var(--doc-band);background:var(--doc-band-bg);font-weight:700;padding:5px 9px;border-radius:2px}
+.ctis .paper.docStyle .prose h4{color:var(--doc-heading);font-weight:700}
+.ctis .paper.docStyle table.visitTable{border:1px solid var(--doc-border);border-radius:0}
+.ctis .paper.docStyle table.visitTable :is(th,td){border:1px solid var(--doc-border)}
+.ctis .paper.docStyle table.visitTable tr:first-child th{background:var(--doc-th-bg);color:var(--doc-th);font-weight:700}
+.ctis .paper.docStyle table.visitTable.infoTable tr th{background:transparent;color:inherit}
+.ctis .paper.docStyle .noteBox{background:var(--doc-info)}
+.ctis .paper.docStyle .noteBox.warning{background:var(--doc-warning)}
+.ctis .paper.docStyle .noteBox.summary{background:var(--doc-summary)}
+.ctis .paper.docStyle .tlStep{background:var(--doc-tl-bg)}
+.ctis .paper.docStyle .tlStep strong,.ctis .paper.docStyle .tlArrow{color:var(--doc-tl)}
+.ctis .paper.docStyle .missingInfo{background:var(--doc-missing)}

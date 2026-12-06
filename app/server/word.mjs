@@ -6,6 +6,7 @@
 // Forms are never restyled: only fields, checkboxes and conditional regions change.
 import JSZip from 'jszip'
 import {DOMParser,XMLSerializer} from '@xmldom/xmldom'
+import {documentStyle} from '../shared/document-style.mjs'
 
 const W='http://schemas.openxmlformats.org/wordprocessingml/2006/main'
 const W14='http://schemas.microsoft.com/office/word/2010/wordml'
@@ -226,26 +227,28 @@ function blockWriter({styles,numbering,images}){
   const st=n=>styles[n]
   const pStyle=n=>st(n)?'<w:pPr><w:pStyle w:val="'+st(n)+'"/></w:pPr>':''
   const para=(text,style,{extraPPr=''}={})=>'<w:p><w:pPr>'+(st(style)?'<w:pStyle w:val="'+st(style)+'"/>':'')+extraPPr+'</w:pPr>'+inlineRuns(text,{baseRPr:!st(style)&&/heading/.test(style)?'<w:rPr><w:b/></w:rPr>':''})+'</w:p>'
-  const cellP=(text,bold)=>'<w:p><w:pPr><w:spacing w:before="0" w:after="0"/></w:pPr>'+inlineRuns(text,{baseRPr:bold?'<w:rPr><w:b/></w:rPr>':''})+'</w:p>'
+  // Colours a layout's own styles leave to direct formatting come from the shared document style, never hard-coded here.
+  const ds=documentStyle,shd=fill=>'<w:shd w:val="clear" w:color="auto" w:fill="'+fill+'"/>'
+  const cellP=(text,bold,color)=>'<w:p><w:pPr><w:spacing w:before="0" w:after="0"/></w:pPr>'+inlineRuns(text,{baseRPr:bold||color?'<w:rPr>'+(bold?'<w:b/>':'')+(color?'<w:color w:val="'+color+'"/>':'')+'</w:rPr>':''})+'</w:p>'
   const table=(rows,{header=true,style='standard',caption=''})=>{
     const cols=Math.max(1,...rows.map(r=>r.length)),info=style==='info'
     const widths=info?[45,55]:Array(cols).fill(Math.floor(100/cols))
     const grid=widths.map(w=>'<w:gridCol w:w="'+Math.round(9355*w/100)+'"/>').join('')
     const tblStyle=st(info?'ctis info table':'ctis table')
-    const borders=tblStyle?'':'<w:tblBorders>'+['top','left','bottom','right','insideH','insideV'].map(b=>'<w:'+b+' w:val="single" w:sz="4" w:space="0" w:color="000000"/>').join('')+'</w:tblBorders>'
+    const borders=tblStyle?'':'<w:tblBorders>'+['top','left','bottom','right','insideH','insideV'].map(b=>'<w:'+b+' w:val="single" w:sz="4" w:space="0" w:color="'+ds.tableBorder+'"/>').join('')+'</w:tblBorders>'
     const look='<w:tblLook w:val="0000" w:firstRow="'+(header&&!info?1:0)+'" w:lastRow="0" w:firstColumn="'+(info?1:0)+'" w:lastColumn="0" w:noHBand="1" w:noVBand="1"/>'
     // Header rows and info labels are also formatted directly, so every viewer shows them (not only Word's table styles).
     const tr=(r,i)=>{const head=i===0&&header&&!info
       return '<w:tr>'+(head?'<w:trPr><w:tblHeader/></w:trPr>':'')+Array.from({length:cols},(_,j)=>'<w:tc><w:tcPr><w:tcW w:w="'+widths[Math.min(j,widths.length-1)]*50+'" w:type="pct"/>'
-        +(head?'<w:shd w:val="clear" w:color="auto" w:fill="DCEDFC"/>':'')+'</w:tcPr>'+cellP(r[j]??'',head||(info&&j===0))+'</w:tc>').join('')+'</w:tr>'}
+        +(head?shd(ds.tableHeader.fill):'')+'</w:tcPr>'+cellP(r[j]??'',head||(info&&j===0),head&&ds.tableHeader.color)+'</w:tc>').join('')+'</w:tr>'}
     return '<w:tbl><w:tblPr>'+(tblStyle?'<w:tblStyle w:val="'+tblStyle+'"/>':'')+'<w:tblW w:w="5000" w:type="pct"/>'+borders+look+'</w:tblPr><w:tblGrid>'+grid+'</w:tblGrid>'+rows.map(tr).join('')+'</w:tbl>'
       +(caption?para(caption,'caption'):'<w:p><w:pPr><w:spacing w:before="0" w:after="120"/></w:pPr></w:p>')
   }
   const timeline=items=>{
     const cells=[];items.forEach((it,i)=>{
-      if(i)cells.push('<w:tc><w:tcPr><w:tcW w:w="300" w:type="dxa"/><w:vAlign w:val="center"/></w:tcPr><w:p><w:pPr><w:spacing w:before="0" w:after="0"/><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:b/><w:color w:val="034B8A"/><w:sz w:val="28"/></w:rPr><w:t>→</w:t></w:r></w:p></w:tc>')
-      cells.push('<w:tc><w:tcPr><w:shd w:val="clear" w:color="auto" w:fill="DCEDFC"/><w:tcMar><w:top w:w="113" w:type="dxa"/><w:left w:w="113" w:type="dxa"/><w:bottom w:w="113" w:type="dxa"/><w:right w:w="113" w:type="dxa"/></w:tcMar><w:vAlign w:val="center"/></w:tcPr>'
-        +'<w:p><w:pPr><w:spacing w:before="0" w:after="0"/><w:jc w:val="center"/></w:pPr>'+inlineRuns(it.label,{baseRPr:'<w:rPr><w:b/><w:color w:val="034B8A"/></w:rPr>'})+'</w:p>'
+      if(i)cells.push('<w:tc><w:tcPr><w:tcW w:w="300" w:type="dxa"/><w:vAlign w:val="center"/></w:tcPr><w:p><w:pPr><w:spacing w:before="0" w:after="0"/><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="'+ds.font+'" w:hAnsi="'+ds.font+'"/><w:b/><w:color w:val="'+ds.timeline.color+'"/><w:sz w:val="28"/></w:rPr><w:t>→</w:t></w:r></w:p></w:tc>')
+      cells.push('<w:tc><w:tcPr>'+shd(ds.timeline.fill)+'<w:tcMar><w:top w:w="113" w:type="dxa"/><w:left w:w="113" w:type="dxa"/><w:bottom w:w="113" w:type="dxa"/><w:right w:w="113" w:type="dxa"/></w:tcMar><w:vAlign w:val="center"/></w:tcPr>'
+        +'<w:p><w:pPr><w:spacing w:before="0" w:after="0"/><w:jc w:val="center"/></w:pPr>'+inlineRuns(it.label,{baseRPr:'<w:rPr><w:b/><w:color w:val="'+ds.timeline.color+'"/></w:rPr>'})+'</w:p>'
         +(it.detail?'<w:p><w:pPr><w:spacing w:before="40" w:after="0"/><w:jc w:val="center"/></w:pPr>'+inlineRuns(it.detail,{baseRPr:'<w:rPr><w:sz w:val="20"/></w:rPr>'})+'</w:p>':'')+'</w:tc>')
     })
     return '<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/><w:tblLook w:val="0000"/></w:tblPr><w:tblGrid>'+cells.map(()=>'<w:gridCol/>').join('')+'</w:tblGrid><w:tr><w:trPr><w:cantSplit/></w:trPr>'+cells.join('')+'</w:tr></w:tbl>'

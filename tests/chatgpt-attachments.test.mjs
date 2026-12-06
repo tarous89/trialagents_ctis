@@ -64,20 +64,21 @@ test('ChatGPT: an attached redacted protocol is stored and is the redacted versi
   const found=ok(await call('ctis_read_sources',{workspace_context,project,query:'non-small cell lung cancer'}))
   assert.ok(JSON.stringify(found).includes('non-small cell'),'the protocol text is searchable')
 
-  // A link that is not ChatGPT's file store is never fetched.
+  // A link that is not ChatGPT's file store is never fetched. The source is still recorded, its original pending.
   const before=fetched.length
   for(const download_url of ['http://files.oaiusercontent.com/x','https://intel-agent-app:10000/admin','https://evil.example/oaiusercontent.com','https://anyone.blob.core.windows.net/f.pdf']){
-    const bad=await call('ctis_record_resource',{workspace_context,request_id:randomUUID(),project,category:'source',name:'X',type:'Protocol',file:{download_url,file_id:'f'}})
-    assert.ok(bad.isError);assert.match(bad.content[0].text,/Sources page/)
+    const bad=ok(await call('ctis_record_resource',{workspace_context,request_id:randomUUID(),project,category:'source',name:'X',type:'Protocol',file:{download_url,file_id:'f'}}))
+    assert.equal(bad.original,'pending');assert.doesNotMatch(bad.next_hint,/Sources page/)
   }
   assert.equal(fetched.length,before)
-  assert.ok((await call('ctis_record_resource',{workspace_context,request_id:randomUUID(),project,category:'source',name:'X',type:'Protocol',file:'protocol.pdf'})).isError,'a name is not a file')
+  const named=ok(await call('ctis_record_resource',{workspace_context,request_id:randomUUID(),project,category:'source',name:'X',type:'Protocol',file:'protocol.pdf'}))
+  assert.equal(named.original,'pending','a name is not a file');assert.match(named.original_reason,/not its name/)
 
   // A failed attachment and a stale workspace_context leave an entry in the activity log: the tool, the check that failed,
   // the file's name and host, never its link. A rolled-back call left nothing before.
-  const expired=await call('ctis_record_resource',{workspace_context,request_id:randomUUID(),project,category:'source',name:'Protocol',type:'Protocol',
-    file:{download_url:'https://files.oaiusercontent.com/expired',file_id:'f2',file_name:'BCX-protocol.pdf',mime_type:'application/pdf'}})
-  assert.ok(expired.isError);assert.match(expired.content[0].text,/could not be downloaded \(403\)/)
+  const expired=ok(await call('ctis_record_resource',{workspace_context,request_id:randomUUID(),project,category:'source',name:'Protocol',type:'Protocol',
+    file:{download_url:'https://files.oaiusercontent.com/expired',file_id:'f2',file_name:'BCX-protocol.pdf',mime_type:'application/pdf'}}))
+  assert.equal(expired.original,'pending');assert.match(expired.original_reason,/could not be downloaded \(403\)/)
   const stale=await call('get_ctis_step',{workspace_context:'3ev29ow998Od6FM7rLATTjNE',project,deliverable:'D02-DR',revise:true})
   assert.ok(stale.isError)
   assert.match(stale.content[0].text,/open_ctis now \(arguments \{"project":"[0-9a-f-]{36}","deliverable":"D02-DR"\}\), then repeat this call/)

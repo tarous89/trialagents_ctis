@@ -37,7 +37,7 @@ export async function groundClaims(q,claims,{resources,sections}){
   const chunks=new Map()
   const chunk=async(resource,n)=>{
     const key=resource+':'+n
-    if(!chunks.has(key))chunks.set(key,(await q('SELECT chunk,locator,text FROM ctis.resource_text WHERE resource_id=$1 AND chunk=$2',[resource,n]))[0]??null)
+    if(!chunks.has(key))chunks.set(key,(await q('SELECT chunk,locator,text,origin FROM ctis.resource_text WHERE resource_id=$1 AND chunk=$2',[resource,n]))[0]??null)
     return chunks.get(key)
   }
   const out=[]
@@ -56,6 +56,8 @@ export async function groundClaims(q,claims,{resources,sections}){
       const p=s.passage!==undefined?await chunk(s.resource,s.passage):null
       if(p){
         const where=p.locator?.page!=null?'page '+p.locator.page:p.locator?.section??''
+        // A fact grounded in the assistant's extract, not the file itself: shown so a person checks it against the original.
+        if(p.origin&&p.origin!=='file')s.origin=p.origin
         s.locator=s.locator&&!/^passage\s*\d+$/i.test(s.locator.trim())?s.locator:where||s.locator
         if(s.quote&&norm(p.text).includes(norm(s.quote)))s.checked=true
         else{const best=bestSentence(p.text,claim.text);if(best){s.quote=best;s.checked=true;s.quoted_by='server'}else s.checked=false}
