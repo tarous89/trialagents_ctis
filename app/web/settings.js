@@ -7,7 +7,8 @@ const actions={'project.created':'Created project','project.updated':'Changed pr
   'plan.saved':'Saved the plan','version.saved':'Saved a version','version.restored':'Restored a version','comment.created':'Commented','thread.replied':'Replied','comment.edited':'Edited a comment','reply.edited':'Edited a reply',
   'thread.resolved':'Resolved a thread','thread.reopened':'Reopened a thread','continue.set':'Ignore and continue','continue.undone':'Undid continue',
   'final.approved':'Approved the final document','resource.recorded':'Recorded a source or template','resource.uploaded':'Uploaded a file','resource.updated':'Corrected source details',
-  'resources.changed':'Changed project sources','document.resources.changed':'Changed document sources','share.created':'Shared','share.updated':'Changed access','share.revoked':'Stopped sharing'}
+  'resources.changed':'Changed project sources','document.resources.changed':'Changed document sources','share.created':'Shared','share.updated':'Changed access','share.revoked':'Stopped sharing',
+  'request.failed':'Assistant request failed'}
 const sourceName=s=>s==='web'?'Browser':s
 let logState={project:'',q:'',entries:[],before:null}
 
@@ -44,7 +45,7 @@ const sections_={
     const rows=logState.entries.filter(e=>!q||[e.actor_name,e.action,actions[e.action],e.target,JSON.stringify(e.details)].join(' ').toLowerCase().includes(q))
     return panel('Activity','<form class="filters pad" id="logfilters"><label>Project<select name="project">'+options([['','All your projects'],...all.map(p=>[p.id,p.code+' · '+p.name])],logState.project)+'</select></label><label>Search<input type="search" name="q" value="'+E(logState.q)+'" placeholder="Person, document or action"></label></form>'
       +'<div class="scroll"><table class="logs"><thead><tr><th>When</th><th>Who</th><th>Via</th><th>What</th><th>Project</th><th>Item</th></tr></thead><tbody>'
-      +(rows.map(e=>'<tr><td>'+fmtTime(e.happened_at)+'</td><td>'+E(e.actor_name)+'</td><td>'+E(sourceName(e.source))+'</td><td>'+E(actions[e.action]??e.action)+(e.details?.n?' <small class="muted">v'+e.details.n+'</small>':'')+(e.details?.asked_in_chat?' <small class="muted">(asked in the chat)</small>':'')+'</td><td>'+E(names.get(e.project_id)??'')+'</td><td>'+E(e.target??'')+'</td></tr>').join('')||'<tr><td colspan="6" class="muted">No activity matches.</td></tr>')
+      +(rows.map(e=>'<tr><td>'+fmtTime(e.happened_at)+'</td><td>'+E(e.actor_name)+'</td><td>'+E(sourceName(e.source))+'</td><td>'+E(actions[e.action]??e.action)+(e.details?.n?' <small class="muted">v'+e.details.n+'</small>':'')+(e.details?.asked_in_chat?' <small class="muted">(asked in the chat)</small>':'')+(e.action==='request.failed'&&e.details?.error?' <small class="muted">'+E(e.details.error)+'</small>':'')+'</td><td>'+E(names.get(e.project_id)??'')+'</td><td>'+E(e.target??'')+'</td></tr>').join('')||'<tr><td colspan="6" class="muted">No activity matches.</td></tr>')
       +'</tbody></table></div>'+(logState.before?'<p class="pad"><button type="button" class="textbtn" data-logs-more>Show earlier activity</button></p>':''))
   },
   async Billing(state){

@@ -144,12 +144,12 @@ test(assistant+' shows the workspace, runs app-only requests and sends workflow 
   assert.match(await frame.locator('.reviewGuide').innerText(),/open comment.*Send for revision/s)
   assert.match(await revise.innerText(),/Send for revision/)
   await revise.click();await frame.locator('.readerBottom .tag:has-text("Sent for revision")').waitFor()
-  assert.match(messages.at(-1),/^Revise #4 .+ \(Source QC, D04-QC\) in TrialAgents CTIS project .* Call get_ctis_step with project [0-9a-f-]{36}, deliverable D04-QC and revise: true, workspace_context [\w-]{24}\./)
+  assert.match(messages.at(-1),/^Revise #4 .+ \(Source QC, D04-QC\) in TrialAgents CTIS project .* Call get_ctis_step with project [0-9a-f-]{36}, deliverable D04-QC and revise: true, workspace_context [\w-]{24}\..* If a call says to open the workspace first, call open_ctis with project [0-9a-f-]{36} and deliverable D04-QC and repeat the call yourself\.$/)
   // People's actions run through the app-only tool and are recorded as the workspace in Claude.
   await frame.locator('[data-continue]').click();await frame.locator('[data-undo-continue]').waitFor()
   await new Promise(r=>setTimeout(r,200))
   // Ignore and continue also asks the assistant for the next document.
-  assert.match(messages.at(-1),/^I moved on past the open comments on #4 .+ Continue the plan: call get_ctis_step with project [0-9a-f-]{36} and workspace_context [\w-]{24}, without a deliverable, and generate the next document it returns\.$/)
+  assert.match(messages.at(-1),/^I moved on past the open comments on #4 .+ Continue the plan: call get_ctis_step with project [0-9a-f-]{36} and workspace_context [\w-]{24}, without a deliverable, and generate the next document it returns\. If a call says to open the workspace first, call open_ctis with project [0-9a-f-]{36} and repeat the call yourself\.$/)
   const {entries}=await store(user,{op:'logs',project:ids.ex101,input:{limit:5}})
   assert.ok(entries.some(e=>e.action==='continue.set'&&e.source===assistant+' workspace'))
   assert.ok(calls.every(c=>c==='ctis_workspace_request'||typeof c==='string'))

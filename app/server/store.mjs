@@ -1013,6 +1013,17 @@ const ops={
     const rows=await c.q(`SELECT id,project_id,actor_name,source,action,target,details,happened_at FROM ctis.audit
       WHERE ${p?'project_id=$1':'owner_id=$1'} AND ($2::bigint IS NULL OR id<$2) ORDER BY id DESC LIMIT $3`,[p??c.user.id,c.input.before??null,c.input.limit])
     return {entries:rows,before:rows.length===c.input.limit?rows.at(-1).id:null}
+  }},
+  // A call from Claude or ChatGPT that did not run or failed. A failed request rolls back with everything it did, so
+  // without this the activity log showed nothing at all (a rejected attachment, a stale workspace_context).
+  // Recorded on the project when the person can open it, otherwise in their own log.
+  'failure.record':{async run(c){
+    check(assistantSource(c.source),'Only an assistant connection records its failed calls',403)
+    let project=null
+    if(c.request.project){try{parse(uuid,c.request.project);const a=await projectAccess(c.q,c.user,c.request.project,{open:false});project=a.project}catch{/* not this person's project: their own log */}}
+    const i=c.input
+    await audit(c,'request.failed',i.target??i.tool,{...i.details,tool:i.tool,stage:i.stage,status:i.status,error:i.error},project)
+    return {recorded:true}
   }}
 }
 

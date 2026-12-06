@@ -30,6 +30,7 @@ test('ChatGPT: an attached redacted protocol is stored and is the redacted versi
   const fetcher=async(url,init)=>{
     fetched.push(url);assert.equal(init.redirect,'manual')
     if(url==='https://files.oaiusercontent.com/redirect')return new Response(null,{status:302,headers:{location:'https://files.oaiusercontent.com/protocol'}})
+    if(url==='https://files.oaiusercontent.com/expired')return new Response('expired',{status:403})
     return new Response(pdf,{headers:{'content-type':'application/pdf'}})
   }
   const serve=ctisHttp({audience:chatgptResource,authorize:()=>user,run:store,fetcher})
@@ -71,6 +72,30 @@ test('ChatGPT: an attached redacted protocol is stored and is the redacted versi
   }
   assert.equal(fetched.length,before)
   assert.ok((await call('ctis_record_resource',{workspace_context,request_id:randomUUID(),project,category:'source',name:'X',type:'Protocol',file:'protocol.pdf'})).isError,'a name is not a file')
+
+  // A failed attachment and a stale workspace_context leave an entry in the activity log: the tool, the check that failed,
+  // the file's name and host, never its link. A rolled-back call left nothing before.
+  const expired=await call('ctis_record_resource',{workspace_context,request_id:randomUUID(),project,category:'source',name:'Protocol',type:'Protocol',
+    file:{download_url:'https://files.oaiusercontent.com/expired',file_id:'f2',file_name:'BCX-protocol.pdf',mime_type:'application/pdf'}})
+  assert.ok(expired.isError);assert.match(expired.content[0].text,/could not be downloaded \(403\)/)
+  const stale=await call('get_ctis_step',{workspace_context:'3ev29ow998Od6FM7rLATTjNE',project,deliverable:'D02-DR',revise:true})
+  assert.ok(stale.isError)
+  assert.match(stale.content[0].text,/open_ctis now \(arguments \{"project":"[0-9a-f-]{36}","deliverable":"D02-DR"\}\), then repeat this call/)
+  assert.match(stale.content[0].text,/another view of the workspace.*do not ask the user to click again\. This call has not run\./)
+  assert.deepEqual(stale.structuredContent.retry,{tool:'open_ctis',arguments:{project,deliverable:'D02-DR'}})
+  const logged=ok(await call('ctis_read_logs',{workspace_context,project})).entries.filter(e=>e.action==='request.failed')
+  const download=logged.find(e=>e.details.check==='download')
+  assert.ok(download,JSON.stringify(logged.map(e=>e.details)))
+  assert.equal(download.source,'ChatGPT');assert.equal(download.target,'ctis_record_resource')
+  assert.deepEqual({stage:download.details.stage,status:download.details.status,http:download.details.http,host:download.details.host,file_name:download.details.file_name},
+    {stage:'attachment',status:400,http:403,host:'files.oaiusercontent.com',file_name:'BCX-protocol.pdf'})
+  assert.ok(!JSON.stringify(logged).includes('/expired'),'the download link is never logged')
+  assert.ok(logged.some(e=>e.details.check==='host'&&e.details.host==='evil.example'),'a link off ChatGPT\'s file store is logged with its host')
+  assert.ok(logged.some(e=>e.details.check==='reference'),'a file name passed in place of the attachment')
+  const context=logged.find(e=>e.details.stage==='context')
+  assert.deepEqual([context.target,context.details.context,context.details.status],['get_ctis_step','other',409])
+  for(const source of ['web','ChatGPT workspace'])
+    await assert.rejects(store(user,{op:'failure.record',project,input:{tool:'x',stage:'request',status:400}},source),/Only an assistant/,'people and the view cannot write these entries')
 
   // It is the sponsor's redacted version and the only file: the plan shows no redaction left to make.
   const supplied=ok(await call('ctis_supply_document',{workspace_context,request_id:randomUUID(),project,document:'D01',redacted_resource:rec.resource,held_outside:true,sponsor_version:'2.0'}))

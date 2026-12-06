@@ -343,7 +343,11 @@ function reviseMessage(){
   return 'Revise '+docNo(doc.id)+' '+doc.name+' ('+data.step.name+', '+ctx.code+') in TrialAgents CTIS'+(plan?' project '+plan.name:'')+' from my comments and replies. '
     +'Call get_ctis_step with project '+ctx.project+', deliverable '+ctx.code+' and revise: true'+(wc?', workspace_context '+wc:'')
     +'. It returns version '+v.n+', the open comments with my replies and any changed sources. Then save version '+(v.n+1)+' with only the changed sections and a one-line answer to each comment.'
+    +reopenLine({deliverable:ctx.code})
 }
+// The workspace_context above is the one this view was opened with. If the conversation's is another, the call does not
+// run; the assistant reopens the workspace and repeats it, rather than asking the person to click again.
+const reopenLine=({deliverable}={})=>' If a call says to open the workspace first, call open_ctis with project '+ctx.project+(deliverable?' and deliverable '+deliverable:'')+' and repeat the call yourself.'
 // A fact: its card in the Sources panel, with the passage around it once loaded.
 async function openClaim(i){
   const c=ctx.data.version?.claims?.[i];if(!c)return
@@ -361,6 +365,7 @@ function continueMessage(){
   const {data}=ctx,doc=data.document,plan=nav.state?.plan?.project,wc=window.ctisHost?.workspaceContext
   return 'I moved on past the open comments on '+docNo(doc.id)+' '+doc.name+' ('+data.step.name+', '+ctx.code+') in TrialAgents CTIS'+(plan?' project '+plan.name:'')+'; they stay open. '
     +'Continue the plan: call get_ctis_step with project '+ctx.project+(wc?' and workspace_context '+wc:'')+', without a deliverable, and generate the next document it returns.'
+    +reopenLine()
 }
 document.addEventListener('click',async e=>{
   if(!ctx)return
