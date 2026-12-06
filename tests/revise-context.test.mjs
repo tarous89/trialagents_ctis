@@ -9,7 +9,7 @@ import {ctis} from '../app/server/store.mjs'
 import {publishCatalog} from '../app/server/catalog.mjs'
 import {loadCatalogDir} from '../app/server/catalog-files.mjs'
 
-test('revise: no planning checklist, the template checklist once, claims only in Source QC',async t=>{
+test('revise: no planning checklist, no template text, claims only in Source QC',async t=>{
   const pg=new PGlite();t.after(()=>pg.close())
   await pg.exec(await readFile(new URL('../app/server/schema.sql',import.meta.url),'utf8'))
   const db={transaction:fn=>pg.transaction(tx=>fn(async(sql,p)=>(await tx.query(sql,p)).rows))}
@@ -29,7 +29,8 @@ test('revise: no planning checklist, the template checklist once, claims only in
   assert.ok(first.planning_checklist.length,'a first run plans the document');assert.ok(first.content_template.checklist.length)
   const draft=await run(owner,{op:'step.context',project,input:{deliverable:'D01-DR',revise:true}},'Claude')
   assert.ok(!('planning_checklist' in draft),'not needed to revise')
-  assert.ok(!('checklist' in draft.content_template));assert.match(draft.content_template.text,/## Checklist\n- C01/,'the checklist is in the text')
+  assert.ok(!('checklist' in draft.content_template));assert.ok(!('text' in draft.content_template),'the template text is left out of a revision (scope 0.1.22 §3)')
+  assert.match(draft.content_template.text_left_out,/read_ctis what: catalog_item/)
   assert.equal(draft.threads.length,1);assert.equal(draft.revision.version,1)
   assert.doesNotMatch(draft.output,/claims/,'a Draft revision sends no claims, as the Draft guide says')
   assert.match(draft.instructions.find(i=>i.id==='revision').text,/in a Source QC step, with new claims/)

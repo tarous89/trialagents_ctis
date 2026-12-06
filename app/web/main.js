@@ -3,7 +3,7 @@ import {call,write,exportUrl,redactedUrl,deviationUrl} from './api.js'
 import {E,$,all,icon,railIcon,host,ctry,countryName,languageName,fmtDate,plural,statusLabel,statusClass,finalLabel,categories,tone,
   toast,modal,closeModal,drawer,closeDrawer,field,options,formData,memberStates,assistantOnly,initials,askAssistant,docNo} from './ui.js'
 import {marks,pencil,dupIcon} from './icons.js'
-import {openDeliverable} from './reader.js'
+import {openDeliverable,prefetchDeliverable,readerOpen,refreshReader} from './reader.js'
 import {registryPage,registryEvents,registrySubmit} from './registry.js'
 import {settingsPage,settingsEvents,settingsSubmit,mountAccountFrame} from './settings.js'
 import {nav} from './nav.js'
@@ -19,12 +19,17 @@ function readUrl(){
   state.view=state.project?'plan':['sources','templates','settings'].includes(q.get('tab'))?q.get('tab'):'projects'
   if(q.get('section'))state.section=q.get('section')
 }
-export function go(view,{project=null,deliverable=null,section,replace=false}={}){
+// fresh: redraw the plan even when it is already on screen (an assistant's save says where to go and what changed).
+export function go(view,{project=null,deliverable=null,section,replace=false,fresh=false}={}){
+  // Opening or closing a document of the plan on screen does not reload the plan behind it: one request, not two
+  // (inside an assistant every request travels through the host, so each one counts).
+  const samePlan=!fresh&&view==='plan'&&state.view==='plan'&&project&&state.project===project&&state.plan?.project?.id===project&&!!$('#planpage')
   state.view=view;state.project=project;state.deliverable=deliverable;if(section)state.section=section
   const q=new URLSearchParams()
   if(project)q.set('project',project);if(deliverable)q.set('deliverable',deliverable)
   if(!project&&view!=='projects')q.set('tab',view);if(view==='settings')q.set('section',state.section)
   if(host==='browser')history[replace?'replaceState':'pushState'](null,'','/'+(q.size?'?'+q:''))
+  if(samePlan){if(deliverable&&!readerOpen(project,deliverable))openReader();return Promise.resolve()}
   return render()
 }
 window.addEventListener('popstate',()=>{readUrl();render()})
@@ -88,7 +93,8 @@ export function refreshPlan(project=state.project){
 
 // ---------- Projects ----------
 async function projectsPage(){
-  const {projects,shared,archived=[]}=await call('project.list')
+  const {projects,shared,archived=[],stamp}=await call('project.list')
+  noteStamp('',stamp)
   const docs=projects.reduce((n,p)=>n+p.documents,0),approved=projects.reduce((n,p)=>n+p.approved,0),action=projects.reduce((n,p)=>n+p.need_action,0)
   const track=p=>'<span class="mini-track" aria-hidden="true">'+Array.from({length:10},(_,i)=>'<i class="'+(p.documents&&i<Math.round(10*p.approved/p.documents)?'past':'')+'"></i>').join('')+'</span>'
   const row=p=>'<tr><td><button type="button" class="link" data-project="'+p.id+'">'+E(p.name)+'</button><small class="sub">'+E([p.code,p.sponsor].filter(Boolean).join(' · '))+'</small></td>'
@@ -162,10 +168,11 @@ function duplicateDialog(p){
 // ---------- document plan ----------
 async function planPage(){
   const plan=state.plan=await call('project.read',{project:state.project}),p=plan.project,owner=plan.role==='owner'
+  noteStamp(p.id,plan.stamp)
   const f=state.filters[p.id]??={part:'',country:'',language:'',action:''}
   const head='<div class="pl planhead"><div class="title"><div class="titleblock"><span class="eyebrow">'+E(p.code)+'</span><h1>'+E(p.name)+'</h1><div class="facts">'
     +[p.sponsor&&'<span>'+E(p.sponsor)+'</span>',p.countries.length&&'<span class="ccodes">'+p.countries.map(ctry).join('')+'</span>',
-      plan.resources&&'<span><button type="button" class="link" data-tab="sources" data-filter-project="'+p.id+'">'+plural(plan.resources.filter(r=>r.category==='source').length,'source')+'</button><span class="sepdot">·</span><button type="button" class="link" data-tab="templates" data-filter-project="'+p.id+'">'+plural(plan.resources.filter(r=>r.category==='template').length,'template')+'</button></span>'].filter(Boolean).join('<b>·</b>')
+      plan.resources&&'<span class="resfacts"><button type="button" class="link" data-tab="sources" data-filter-project="'+p.id+'">'+plural(plan.resources.filter(r=>r.category==='source').length,'source')+'</button><b aria-hidden="true">·</b><button type="button" class="link" data-tab="templates" data-filter-project="'+p.id+'">'+plural(plan.resources.filter(r=>r.category==='template').length,'template')+'</button></span>'].filter(Boolean).join('<b>·</b>')
     +'</div></div><div class="planbuttons">'+(owner?'<button type="button" data-edit-project="'+p.id+'">Project details</button>':'<span class="tag">'+(plan.role==='editor'?'Can edit':'Shared with you')+'</span>')+'</div></div></div>'
   const docs=plan.documents.filter(d=>(!f.part||d.part===f.part)&&(!f.country||d.country===f.country)&&(!f.language||d.language===f.language)&&(!f.action||actionNeeded(d)))
   // No plan yet: the same table with the default steps and no rows; it fills in as the plan is agreed in the chat.
@@ -360,6 +367,62 @@ document.addEventListener('submit',async e=>{
   }catch(err){const out=form.querySelector('output');if(out)out.textContent=err.message;else toast(err.message)}
 })
 
+// Pointing at a cell for a moment starts reading its document (see prefetchDeliverable).
+let hoverTimer
+document.addEventListener('pointerover',e=>{
+  const cell=e.target.closest?.('[data-cell]');if(!cell||!state.project)return
+  clearTimeout(hoverTimer);const project=state.project,code=cell.dataset.cell
+  hoverTimer=setTimeout(()=>{if(state.project===project)prefetchDeliverable(project,code)},120)
+})
+document.addEventListener('pointerout',e=>{if(e.target.closest?.('[data-cell]'))clearTimeout(hoverTimer)})
+
+// ---------- live changes ----------
+// The assistant saves from the chat and colleagues work from elsewhere, and the open view is not told (scope 0.1.22 §2).
+// The view asks for the project's change stamp (one small read) and redraws only when someone else changed the plan or
+// a status: every 4 s while it expects the assistant (for 3 minutes after work is handed to it, a tool result, or a change
+// seen), otherwise once a minute; once when the page is shown again; never while it is hidden. The stamp covers the
+// project shown, or (on the other pages) every project.
+const watch={stamp:null,scope:null,timer:null,until:0,busy:false,last:0}
+const EXPECT=180_000,FAST=4000,SLOW=60_000
+const watchScope=()=>state.view==='plan'&&state.project?state.project:''
+// What is on screen was read at this stamp (project.read and project.list return it with their data).
+function noteStamp(scope,stamp){if(stamp==null)return;watch.scope=scope;watch.stamp=stamp}
+function nextWatch(){
+  clearTimeout(watch.timer)
+  watch.timer=setTimeout(checkChanges,Date.now()<watch.until?FAST:SLOW)
+}
+function expectChanges(){const was=Date.now()<watch.until;watch.until=Date.now()+EXPECT;if(!was)nextWatch()}
+export async function checkChanges(){
+  if(watch.busy)return
+  if(document.visibilityState==='hidden'||!state.account){nextWatch();return}
+  watch.busy=true;watch.last=Date.now()
+  try{
+    const scope=watchScope(),since=watch.scope===scope&&watch.stamp!=null?String(watch.stamp):undefined
+    const {stamp,others}=await call('workspace.stamp',{...(scope?{project:scope}:{}),input:since?{since}:{}})
+    if(scope!==watchScope())return
+    if(watch.scope!==scope){watch.scope=scope;watch.stamp=stamp;return}
+    if(stamp===watch.stamp)return
+    // Only this view's own changes, or none that move the plan or a status: nothing to redraw.
+    watch.stamp=stamp;if(!others)return
+    // A change came in: the assistant is probably running the plan, so keep looking often.
+    watch.until=Date.now()+EXPECT
+    if(state.view==='plan'&&state.project){
+      await refreshPlan(state.project)
+      if(state.deliverable)await refreshReader(state.project)
+    }else if(state.view!=='settings'&&!document.querySelector('#overlay[open],#drawer[open]')&&!document.activeElement?.closest?.('#page form'))await render()
+  }catch{/* the next check tries again */}
+  finally{watch.busy=false;nextWatch()}
+}
+// Work handed to the assistant (a message to the chat, a tool result) or a request it picks up later (Revise and
+// continue, Ignore and continue, approval) is followed by its saves.
+const handOffs=new Set(['revision.request','continue.set','approval.create','plan.save'])
+window.addEventListener('ctis:expect',expectChanges)
+window.addEventListener('ctis:write',e=>{if(handOffs.has(e.detail?.op))expectChanges()})
+// Coming back to the page: one check (focus fires on every click into the view inside an assistant, so not twice in 3 s).
+const lookNow=()=>{if(Date.now()-watch.last>3000)void checkChanges()}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')lookNow()})
+window.addEventListener('focus',lookNow)
+
 // The sidebar starts hidden inside Claude and ChatGPT, where the workspace shares the chat's width; the menu button
 // left of the logo shows and hides it (as in TrialAgents Pipeline). The browser app starts with it shown.
 function setSidebar(show){
@@ -374,4 +437,5 @@ function setSidebar(show){
   try{state.account=await call('account.read')}catch(e){if(e.status===401){if(host==='browser'){location.replace('/auth?mode=login&ctis=1');return}$('#page').innerHTML='<section class="panel empty-panel"><h2>Sign in to TrialAgents CTIS</h2><p><a class="primary btn" href="'+(host==='browser'?'':'https://ctis.trialagents.com')+'/auth?mode=login&ctis=1">Sign in</a></p></section>';return}}
   await render()
   window.ctisHost?.mounted?.()
+  nextWatch()
 })()

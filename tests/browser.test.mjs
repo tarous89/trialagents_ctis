@@ -81,15 +81,21 @@ test('Deliverable: threads, comment, resolve, ignore and continue; Revise and co
   const status=await text('.readertitle')
   await page.click('[data-review-filter="passed"]');assert.equal(await page.locator('.reviewitem').count(),4)
   // Replying to a passed item opens its thread, flagged: the step's status does not change.
+  // The reply box opens from the item's Reply icon (scope 0.1.22 §4).
   const passed=page.locator('.reviewitem.r-passed >> nth=0'),id=await passed.getAttribute('data-check-item')
+  assert.equal(await passed.locator('textarea').count(),0,'no reply box until the Reply icon is pressed')
+  await passed.locator('[data-reply]').click()
   await passed.locator('textarea').fill('Please keep this wording in the next version.');await passed.locator('textarea').press('Enter')
   await page.click('[data-review-filter="flagged"]');await page.waitForSelector('#review-sidebar .threadcard:has-text("keep this wording")')
   assert.match(await text('#review-sidebar .threadcard:has-text("keep this wording")'),new RegExp('Flagged.*'+id.replace('.','\\.'),'s'))
   assert.equal(await text('.readertitle'),status)
   await page.click('[data-close-reader]');await page.waitForFunction(()=>!location.search.includes('deliverable'))
   await page.click('[data-cell="D04-QC"]');await page.waitForSelector('#review-sidebar .threadcard')
+  // Ignore and continue closes the document and returns to the plan (scope 0.1.22 §10).
   await page.click('[data-continue]')
-  await page.waitForSelector('[data-undo-continue]')
+  await page.waitForFunction(()=>!location.search.includes('deliverable')&&!document.querySelector('#review-sidebar'))
+  await page.waitForSelector('#matrix')
+  await page.click('[data-cell="D04-QC"]');await page.waitForSelector('[data-undo-continue]')
   assert.match(await text('.readertitle'),/Continued/)
   await page.click('[data-undo-continue]');await page.waitForSelector('[data-continue]')
   await page.click('[data-close-reader]')

@@ -109,6 +109,9 @@ test(assistant+' shows the workspace, runs app-only requests and sends workflow 
   // Review: reply in place, comment on selected words, edit your own comment, resolve; each without reloading.
   await frame.locator('[data-cell="D04-QC"]').click();await frame.locator('.threadcard').first().waitFor()
   const before=calls.length
+  // The reply box opens from the Reply icon (scope 0.1.22 §4).
+  assert.equal(await frame.locator('[data-reply-form]').count(),0)
+  await frame.locator('.threadcard [data-reply]').first().click()
   const replyBox=frame.locator('[data-reply-form] textarea').first()
   await replyBox.fill('The manual caps it at €50; use that.');await replyBox.press('Enter')
   await frame.locator('.reply:has-text("caps it at €50")').waitFor()
@@ -140,7 +143,8 @@ test(assistant+' shows the workspace, runs app-only requests and sends workflow 
   assert.equal((await store(user,{op:'deliverable.read',project:ids.ex101,input:{deliverable:'D04-QC'}})).threads.find(t=>t.number===mine.number).status,'resolved')
   // Each change is one request; the document is never read again. The plan behind is refreshed only when a step's
   // status moves, and none did here (the step still has open findings).
-  const ops=calls.slice(before)
+  // The change check (workspace.stamp) sees only this view's own changes: it reads nothing again.
+  const ops=calls.slice(before).filter(op=>op!=='workspace.stamp')
   assert.deepEqual(ops,['thread.reply','comment.create','comment.edit','thread.resolve'])
   // What to do, above the comments; Revise is "Revise and continue" and says exactly what to call.
   if(assistant==='ChatGPT')assert.equal(await clickLink(frame.locator('[data-invite]')),'https://ctis.trialagents.com/?project='+ids.ex101+'&deliverable=D04-QC&action=invite')
@@ -150,6 +154,7 @@ test(assistant+' shows the workspace, runs app-only requests and sends workflow 
   assert.match(await revise.innerText(),/Revise and continue/)
   // A reply sent with Enter and Revise and continue clicked at once: the message waits until the reply is saved.
   hold=Promise.withResolvers()
+  await frame.locator('.threadcard [data-reply]').first().click()
   const lastBox=frame.locator('[data-reply-form] textarea').first()
   await lastBox.fill('Keep the visit schedule as it is.');await lastBox.press('Enter')
   await frame.locator('.reply.pending:has-text("visit schedule")').waitFor()
@@ -158,22 +163,23 @@ test(assistant+' shows the workspace, runs app-only requests and sends workflow 
   assert.equal(messages.length,sentBefore,'nothing is sent while a reply is still being saved')
   assert.ok(await revise.isDisabled(),'Revise and continue cannot be clicked twice meanwhile')
   hold.resolve();hold=null
-  await frame.locator('.readerBottom .tag:has-text("Revision requested")').waitFor()
+  // Revise and continue closes the document and returns to the plan (scope 0.1.22 §10).
+  await frame.locator('#matrix').waitFor();await frame.locator('#review-sidebar').waitFor({state:'detached'})
   // The request is on the server: any later turn sees it, and the view shows it after a reload.
   assert.equal((await store(user,{op:'deliverable.read',project:ids.ex101,input:{deliverable:'D04-QC'}})).revision.n,1)
   assert.equal(messages.length,sentBefore+1)
   assert.ok(savedAtSend.at(-1).includes('Keep the visit schedule as it is.'),'the reply was saved before the assistant was asked')
-  assert.match(messages.at(-1),/^Revise #4 .+ \(Source QC, D04-QC\) in TrialAgents CTIS project .* then continue the plan\. Call get_ctis_step with project [0-9a-f-]{36}, deliverable D04-QC and revise: true, workspace_context [\w-]{24}\..* If a call says to open the workspace first, call open_ctis with project [0-9a-f-]{36} and deliverable D04-QC and repeat the call yourself\.$/)
+  assert.match(messages.at(-1),/^Revise #4 .+ \(Source QC, D04-QC\) in TrialAgents CTIS project .* then continue the plan\. Call get_ctis_step with project [0-9a-f-]{36}, deliverable D04-QC and revise: true, workspace_context [\w-]{24}\..* If a call says to open the workspace first, call open_ctis with project [0-9a-f-]{36} and deliverable D04-QC and repeat the call yourself\. If a call fails with a connector, network or session error or times out, call it again yourself.*never ask me to click again\.$/)
   // People's actions run through the app-only tool and are recorded as the workspace in Claude.
-  await frame.locator('[data-continue]').click();await frame.locator('[data-undo-continue]').waitFor()
+  await frame.locator('[data-cell="D04-QC"]').click();await frame.locator('.readerBottom .tag:has-text("Revision requested")').waitFor()
+  await frame.locator('[data-continue]').click();await frame.locator('#review-sidebar').waitFor({state:'detached'})
   await new Promise(r=>setTimeout(r,200))
   // Ignore and continue also asks the assistant for the next document.
-  assert.match(messages.at(-1),/^I moved on past the open comments on #4 .+ Continue the plan: call get_ctis_step with project [0-9a-f-]{36} and workspace_context [\w-]{24}, without a deliverable, and generate the next document it returns\. If a call says to open the workspace first, call open_ctis with project [0-9a-f-]{36} and repeat the call yourself\.$/)
+  assert.match(messages.at(-1),/^I moved on past the open comments on #4 .+ Continue the plan: call get_ctis_step with project [0-9a-f-]{36} and workspace_context [\w-]{24}, without a deliverable, and generate the next document it returns\. If a call says to open the workspace first, call open_ctis with project [0-9a-f-]{36} and repeat the call yourself\. If a call fails with a connector, network or session error or times out, call it again yourself.*never ask me to click again\.$/)
   const {entries}=await store(user,{op:'logs',project:ids.ex101,input:{limit:5}})
   assert.ok(entries.some(e=>e.action==='continue.set'&&e.source===assistant+' workspace'))
   assert.ok(calls.every(c=>c==='ctis_workspace_request'||typeof c==='string'))
   // Links open through Claude; nothing is fetched from the app origin.
-  await frame.locator('[data-close-reader]').click()
   await frame.locator('a:has-text("Download all")').click();await new Promise(r=>setTimeout(r,200))
   assert.match(links.at(-1),/^https:\/\/ctis\.trialagents\.com\/api\/ctis\/export\?project=/)
   if(assistant==='ChatGPT'){

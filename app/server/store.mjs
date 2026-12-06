@@ -28,6 +28,11 @@ const person=u=>[u.firstName,u.lastName].filter(Boolean).join(' ')||u.email
 const one=async(q,sql,p)=>(await q(sql,p))[0]
 // Assistants act for a person, but some actions are for people only (docs/MCP.md §3).
 export const assistantSource=s=>s==='Claude'||s==='ChatGPT'
+// A thread a person resolved (in the browser or the assistant's workspace view), not the system or an assistant answering it.
+// Activity that changes neither the plan nor a status: the workspace does not redraw for it (workspace.stamp).
+const quietActions=['comment.edited','reply.edited','thread.replied','request.failed','reference.use','resource.recorded',
+  'resource.completed','resource.updated','resource.uploaded','resources.changed','document.resources.changed']
+export const resolvedByPerson=t=>t.status==='resolved'&&!['system','assistant','Claude','ChatGPT'].includes(t.resolved_source??'web')
 const empty=z.strictObject({})
 
 async function audit(c,action,target,details={},project=c.access?.project){
@@ -260,7 +265,8 @@ const ops={
     const sources=new Map((await c.q('SELECT project_id,count(*)::int AS n FROM ctis.project_resource WHERE project_id=ANY($1::uuid[]) GROUP BY 1',[own.map(p=>p.id)])).map(r=>[r.project_id,r.n]))
     // Archived projects are hidden from the list; the owner can show and restore them.
     const archived=await c.q('SELECT id,code,name,sponsor,countries,archived_at FROM ctis.project WHERE owner_id=$1 AND archived_at IS NOT NULL ORDER BY archived_at DESC',[c.user.id])
-    return {archived,projects:await Promise.all(own.map(p=>out(p,{resources:sources.get(p.id)||0}))),
+    const stamp=(await one(c.q,'SELECT max(id)::text AS id FROM ctis.audit WHERE owner_id=$1',[c.user.id]))?.id??'0'
+    return {archived,stamp,projects:await Promise.all(own.map(p=>out(p,{resources:sources.get(p.id)||0}))),
       shared:await Promise.all(shared.map(async p=>{
         const a=await projectAccess(c.q,c.user,p.id,{open:false})
         const names=new Map((await c.q('SELECT id,name FROM ctis.document WHERE project_id=$1',[p.id])).map(d=>[d.id,d.name]))
@@ -279,6 +285,8 @@ const ops={
     const view=await withSourceSuggestions(c,planView(c,board,await currentCatalog(c.q)),board)
     // Sources and templates of the project, for the plan header and Project details (owner and whole-project shares).
     view.resources=c.access.canSeeResources?await projectSources(c):null
+    // The change stamp as of this read (workspace.stamp): the open view compares it to see what changed since.
+    view.stamp=(await one(c.q,'SELECT max(id)::text AS id FROM ctis.audit WHERE project_id=$1',[c.access.project.id]))?.id??'0'
     return view
   }},
   'project.update':{project:true,write:true,async run(c){
@@ -414,6 +422,21 @@ const ops={
     const i=(await currentCatalog(c.q)).get(c.input.id);check(i,'Catalog item '+c.input.id+' not found',404)
     return {...i.header,category:i.category,text:i.body,checklist:i.parsed?.checklist}
   }},
+  // The change stamp the open workspace asks for every few seconds (app/web/main.js): the last activity of the project
+  // shown, or of every project the person owns. One indexed read; any write (a save, a comment, a resolve) moves it.
+  // The view's change check (scope 0.1.22 §2). With since (the stamp it shows), others says whether anyone but this
+  // view's own client (the same person through the same source) changed the plan or a status after it: its own writes
+  // are drawn already, and replies, edits, sources, sharing and billing do not move a status (quietActions).
+  'workspace.stamp':{input:z.strictObject({since:z.string().regex(/^\d{1,19}$/).optional()}),async run(c){
+    const pid=c.request.project,since=c.input.since
+    if(pid){parse(uuid,pid);await projectAccess(c.q,c.user,pid,{open:false})}
+    const where=pid?'project_id=$1':'owner_id=$1',key=pid??c.user.id
+    const [r]=await c.q('SELECT max(id)::text AS id FROM ctis.audit WHERE '+where,[key])
+    const stamp=r?.id??'0'
+    if(since===undefined||stamp===since)return {stamp,others:false}
+    const [o]=await c.q('SELECT EXISTS(SELECT 1 FROM ctis.audit WHERE '+where+' AND id>$2::bigint AND NOT (actor=$3 AND source=$4) AND NOT action=ANY($5::text[]) AND action NOT LIKE \'share.%\' AND action NOT LIKE \'billing.%\') AS others',[key,since,c.user.id,c.source,quietActions])
+    return {stamp,others:!!o.others}
+  }},
   'next.step':{project:true,input:empty,async run(c){
     check(c.access.owner||c.access.projectRole==='editor','Only the owner or a project editor can run the plan',403)
     return nextStep(await loadBoard(c.q,c.access.project))
@@ -465,6 +488,24 @@ const ops={
     check(!(docRow.supplied&&idx===0),doc+' is supplied by the sponsor. Record its file with save_ctis action supply_document (a file the user gave you, a stored source, or held_outside), or ask the user to upload it in the workspace.',409)
     if(prev){
       check(prev.version,'Run '+doc+'-'+prev.step+' first: this step works on its output.',409,{blocked_by:doc+'-'+prev.step})
+    }
+    // A requested revision that needs no change (every comment was resolved, so ignored, or answered without a change):
+    // empty changes close the request without a new version, so later steps are not marked as changed, and the run
+    // moves on. The answers in addressed are still posted.
+    const nothing=i.changes&&!i.content&&!i.changes.sections.length&&!i.changes.remove.length&&i.changes.title===undefined
+    if(nothing&&curN>0&&openRevision(board,doc,step)){
+      check(!i.findings.length,'Findings need a new version: send the changed sections.')
+      for(const a of i.addressed){
+        const t=await threadOf(c,doc,step,a.thread)
+        await q('INSERT INTO ctis.thread_reply(thread_id,text,actor,actor_name,source) VALUES($1,$2,$3,$4,$5)',[t.id,a.reply,c.user.id,person(c.user),c.source])
+        if(a.resolve)await q("UPDATE ctis.thread SET status='resolved',resolved_by=$2,resolved_source=$3,resolved_at=now() WHERE id=$1",[t.id,c.user.id,c.source])
+      }
+      await q("UPDATE ctis.revision_request SET status='done',done_version=$4,done_at=now() WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND status='requested'",[pid,doc,step,curN])
+      await touch(c)
+      await audit(c,'revision.unchanged',i.deliverable,{n:curN,addressed:i.addressed.map(a=>a.thread),note:i.note??''})
+      const after=await loadBoard(q,c.access.project)
+      return {deliverable:i.deliverable,n:curN,unchanged:true,status:documentStatuses(after,doc).find(x=>x.step===step),findings:[],past_issues:[],
+        flagged:{step:after.flagged.get(cell(doc,step))||0,document:flaggedCount(after,doc)},next:c.access.owner||c.access.projectRole==='editor'?nextStep(after):null}
     }
     // Earlier steps with unresolved issues: refused unless the user asked to move on; then they are continued and flagged.
     const pastIssues=applicable.slice(0,Math.max(idx,0)).filter(x=>x.version&&!x.continued&&issueCount(board,doc,x.step)>0)
@@ -540,13 +581,15 @@ const ops={
       [pid,doc,step,n,json(content),json(claims),i.fill?json(i.fill):null,fileId,json(basis),json(resourcesNow),json(used),i.note,json(flagged),c.user.id,person(c.user),c.source,refUsed?json(refUsed):null,supplied?json(supplied):null,json(checks)])
     // Findings: re-reported keys keep their thread and number; in a revision, findings on untouched sections carry over; others are superseded.
     const open=await q("SELECT id,number,key,anchor FROM ctis.thread WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND kind='finding' AND status='open'",[pid,doc,step])
-    const keep=new Set(),saved=[]
+    const keep=new Set(),saved=[],ignored=[]
     let number=await nextNumber(q,pid,doc,step)
     for(const f of findings){
       const anchor=json({section:f.section,quote:f.quote})
-      const known=f.key&&await one(q,'SELECT id,number FROM ctis.thread WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND key=$4',[pid,doc,step,f.key])
+      const known=f.key&&await one(q,'SELECT id,number,status,resolved_source FROM ctis.thread WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND key=$4',[pid,doc,step,f.key])
+      // Resolved by a person: ignored. It is not raised again; the document keeps the default wording or the blank.
+      if(known&&resolvedByPerson(known)){ignored.push({number:known.number,text:f.text});continue}
       if(known){
-        await q("UPDATE ctis.thread SET category=$2,text=$3,anchor=$4,version_n=$5,severity=$6,status='open',resolved_by=NULL,resolved_at=NULL WHERE id=$1",[known.id,f.category,f.text,anchor,n,f.severity??'input_required'])
+        await q("UPDATE ctis.thread SET category=$2,text=$3,anchor=$4,version_n=$5,severity=$6,status='open',resolved_by=NULL,resolved_source=NULL,resolved_at=NULL WHERE id=$1",[known.id,f.category,f.text,anchor,n,f.severity??'input_required'])
         keep.add(known.id);saved.push({number:known.number,category:f.category,severity:f.severity??'input_required',text:f.text})
       }else{
         await q(`INSERT INTO ctis.thread(id,project_id,document_id,step_id,number,kind,category,version_n,anchor,text,key,actor,actor_name,source,severity)
@@ -557,12 +600,12 @@ const ops={
     for(const t of open){
       if(keep.has(t.id))continue
       if(touched&&!touched.has(t.anchor?.section))await q('UPDATE ctis.thread SET version_n=$2 WHERE id=$1',[t.id,n])
-      else await q("UPDATE ctis.thread SET status='resolved',resolved_by='system',resolved_at=now() WHERE id=$1",[t.id])
+      else await q("UPDATE ctis.thread SET status='resolved',resolved_by='system',resolved_source='system',resolved_at=now() WHERE id=$1",[t.id])
     }
     for(const a of i.addressed){
       const t=await threadOf(c,doc,step,a.thread)
       await q('INSERT INTO ctis.thread_reply(thread_id,text,actor,actor_name,source) VALUES($1,$2,$3,$4,$5)',[t.id,a.reply,c.user.id,person(c.user),c.source])
-      if(a.resolve)await q("UPDATE ctis.thread SET status='resolved',resolved_by=$2,resolved_at=now() WHERE id=$1",[t.id,c.user.id])
+      if(a.resolve)await q("UPDATE ctis.thread SET status='resolved',resolved_by=$2,resolved_source=$3,resolved_at=now() WHERE id=$1",[t.id,c.user.id,c.source])
     }
     await snapshotFindings(q,pid,doc,step,n)
     await touch(c)
@@ -588,7 +631,7 @@ const ops={
           +(carried?' '+(carried===1?'One flagged item is':carried+' flagged items are')+' carried into the final document, to complete later.':''),link:mailLink(pid,i.deliverable)})}
     const notFound=claims.filter(x=>x.located===false).map(x=>({section:x.section,text:x.text}))
     const unchecked=claims.filter(x=>x.kind==='source'&&x.source?.checked===false).map(x=>({section:x.section,text:x.text,passage:x.source.passage}))
-    return {deliverable:i.deliverable,n,status:documentStatuses(after,doc).find(x=>x.step===step),findings:saved,past_issues:flagged,flagged:{step:after.flagged.get(cell(doc,step))||0,document:carried},
+    return {deliverable:i.deliverable,n,status:documentStatuses(after,doc).find(x=>x.step===step),findings:saved,...(ignored.length?{ignored}:{}),past_issues:flagged,flagged:{step:after.flagged.get(cell(doc,step))||0,document:carried},
       ...(notFound.length?{claims_not_in_text:notFound.slice(0,20)}:{}),...(unchecked.length?{claims_passage_missing:unchecked.slice(0,20)}:{}),file:fileId?(stepRow.type==='style'?docRow.filename+'_v'+n+'.docx':supplied?.name??null):null,
       next:c.access.owner||c.access.projectRole==='editor'?nextStep(after):null}
   }},
@@ -642,7 +685,7 @@ const ops={
         VALUES($1,$2,$3,$4,$5,'[]',$6,NULL,$7,'[]',$8,$9,$10,$11,$12)`,
         [pid,d.id,first.id,n,json(content),fileId,json(await effectiveResources(q,pid,d.id)),i.note||(i.held_outside?'Held outside TrialAgents CTIS':'Supplied: '+name),c.user.id,person(c.user),c.source,json(supplied)])
       // A new file supersedes the findings on the previous one.
-      await q("UPDATE ctis.thread SET status='resolved',resolved_by='system',resolved_at=now() WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND kind='finding' AND status='open'",[pid,d.id,first.id])
+      await q("UPDATE ctis.thread SET status='resolved',resolved_by='system',resolved_source='system',resolved_at=now() WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND kind='finding' AND status='open'",[pid,d.id,first.id])
       await audit(c,'document.supplied',d.id+'-'+first.id,{n,file:name||null,held_outside:i.held_outside,resource})
     }
     // The sponsor's own redacted version: recorded as this document's redacted version for the supplied file n.
@@ -776,8 +819,8 @@ const ops={
     check(v,'Version '+i.n+' not found',404)
     // The restored version's own findings come back on their original threads; the current ones are superseded.
     const {findings}=await one(q,'SELECT findings FROM ctis.version WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND n=$4',[pid,doc,step,i.n])
-    await q("UPDATE ctis.thread SET status='resolved',resolved_by='system',resolved_at=now() WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND kind='finding' AND status='open'",[pid,doc,step])
-    for(const f of findings)await q("UPDATE ctis.thread SET status='open',category=$5,text=$6,anchor=$7,version_n=$8,severity=$9,resolved_by=NULL,resolved_at=NULL WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND number=$4",
+    await q("UPDATE ctis.thread SET status='resolved',resolved_by='system',resolved_source='system',resolved_at=now() WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND kind='finding' AND status='open'",[pid,doc,step])
+    for(const f of findings)await q("UPDATE ctis.thread SET status='open',category=$5,text=$6,anchor=$7,version_n=$8,severity=$9,resolved_by=NULL,resolved_source=NULL,resolved_at=NULL WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND number=$4",
       [pid,doc,step,f.number,f.category,f.text,json(f.anchor),n,f.severity??'input_required'])
     await snapshotFindings(q,pid,doc,step,n)
     await touch(c)
@@ -1207,7 +1250,7 @@ async function setThread(c,status){
   requireComment(c.access,doc,step)
   const t=await threadOf(c,doc,step,i.number)
   check(t.status!==status,'Thread #'+i.number+' is already '+status,409)
-  await c.q('UPDATE ctis.thread SET status=$2,resolved_by=$3,resolved_at=$4 WHERE id=$1',[t.id,status,status==='resolved'?c.user.id:null,status==='resolved'?new Date():null])
+  await c.q('UPDATE ctis.thread SET status=$2,resolved_by=$3,resolved_at=$4,resolved_source=$5 WHERE id=$1',[t.id,status,status==='resolved'?c.user.id:null,status==='resolved'?new Date():null,status==='resolved'?c.source:null])
   await touch(c)
   await audit(c,'thread.'+(status==='resolved'?'resolved':'reopened'),i.deliverable,{number:i.number})
   return {deliverable:i.deliverable,number:i.number,...await reviewOf(c,doc,step,board,t.severity==='flagged'?0:status==='resolved'?-1:1),thread_status:status}
