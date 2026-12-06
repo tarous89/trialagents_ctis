@@ -1568,3 +1568,6 @@ main#app{min-height:0;margin-block:0;align-self:stretch;overflow-y:auto;overflow
 .ctis .reviewitem.r-required{--tone:#b3261e}
 .ctis .reviewitem .goto{font-size:.8rem;display:inline-flex;align-items:center;gap:4px}
 .ctis .reviewitem .threadnum{cursor:default}
+/* The reader opens before its document arrives: a quiet placeholder, no layout jump when it fills in. */
+.ctis .paper.loading{min-height:60vh}
+.ctis .paper.loading .loadingtitle{color:#66776c;font-weight:600}

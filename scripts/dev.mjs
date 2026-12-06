@@ -52,6 +52,6 @@ export async function startDev({port=4600,build=true,quiet=false}={}){
   })
   await new Promise(r=>server.listen(port,r))
   if(!quiet)console.log('TrialAgents CTIS dev server: '+origin+'  (signed in as Alex Morgan; ?as=sofia or ?as=maria to switch)')
-  return {url:origin,ids,close:async()=>{server.close();await pg.close()}}
+  return {url:origin,ids,run,people,close:async()=>{server.close();await pg.close()}}
 }
 if(process.argv[1]===fileURLToPath(import.meta.url))await startDev({port:Number(process.env.PORT)||4600})

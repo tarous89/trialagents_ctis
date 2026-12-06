@@ -240,6 +240,12 @@ function nextText(result){
 
 // Data for the view only, sent in the result's _meta (the model does not see it): see host-claude.js.
 const prefetchKey=Symbol('prefetch')
+// What the view asks first when a result opens it on a project (and a deliverable): the plan and the document, with the
+// same inputs the view sends, so a save shows its deliverable without another round trip through the assistant.
+async function viewPrefetch(run,{project,deliverable},plan=true){
+  const reads=[...(plan?[{op:'project.read',project,input:{}}]:[]),...(deliverable?[{op:'deliverable.read',project,input:{deliverable,resources:false}}]:[])]
+  return (await Promise.all(reads.map(r=>run(r).then(result=>({...r,result}),()=>null)))).filter(Boolean)
+}
 // One tool call -> one or two store requests. run(request) executes as the signed-in person.
 const handlers={
   async open_ctis(a,run){
@@ -248,7 +254,7 @@ const handlers={
     if(!a.project){const r=await run({op:'project.list',input:{}});return {view:'projects',url:link(),projects:r.projects.length,shared:r.shared.length,[prefetchKey]:[...account,{op:'project.list',input:{},result:r}]}}
     const r=await run({op:'project.read',project:a.project,input:{}})
     const prefetch=[...account,{op:'project.read',project:a.project,input:{},result:r}]
-    if(a.deliverable){try{prefetch.push({op:'deliverable.read',project:a.project,input:{deliverable:a.deliverable},result:await run({op:'deliverable.read',project:a.project,input:{deliverable:a.deliverable}})})}catch{/* the view asks again */}}
+    if(a.deliverable)prefetch.push(...await viewPrefetch(run,{project:a.project,deliverable:a.deliverable},false))
     return {view:'plan',project:a.project,deliverable:a.deliverable??null,url:link(a.project,{deliverable:a.deliverable}),name:r.project.name,summary:r.summary,[prefetchKey]:prefetch}
   },
   async read_ctis(a,run){
@@ -452,8 +458,10 @@ export async function invoke(name,args,run,context,assistant,fetcher=fetch){
       return {content:[{type:'text',text:JSON.stringify(result)}],structuredContent:{result}}
     }
     if(pending.file)a.attachment_pending=pending.file.reason
-    const result=await handlers[name](a,run),prefetch=result[prefetchKey]
+    const result=await handlers[name](a,run)
+    let prefetch=result[prefetchKey]
     delete result[prefetchKey]
+    if(!prefetch&&name==='save_ctis'&&result.open?.project)prefetch=await viewPrefetch(run,result.open)
     if(pending.file){Object.assign(result,{original:'pending',original_reason:pending.file.reason})
       if(a.action==='supply_document')result.next_hint='The attachment could not be read ('+pending.file.reason+'). '+(result.next_hint??'')}
     if(pending.redacted_file){Object.assign(result,{redacted_original:'pending',redacted_original_reason:pending.redacted_file.reason})

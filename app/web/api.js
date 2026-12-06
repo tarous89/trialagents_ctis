@@ -13,7 +13,8 @@ export async function call(op,{project,input={},revision,write=false}={}){
   if(!res.ok)throw new ApiError(body.error||'Something went wrong',res.status,body.details)
   return body
 }
-export const write=(op,opts={})=>call(op,{...opts,write:true})
+// Every change from the view tells the open views first (the reader drops what it cached for that project).
+export const write=(op,opts={})=>{window.dispatchEvent(new CustomEvent('ctis:write',{detail:{project:opts.project??null}}));return call(op,{...opts,write:true})}
 export const downloadUrl=(project,deliverable,n)=>'/api/ctis/download?project='+encodeURIComponent(project)+'&deliverable='+encodeURIComponent(deliverable)+(n?'&n='+n:'')
 export const redactedUrl=(project,document,n)=>'/api/ctis/download?project='+encodeURIComponent(project)+'&redaction='+encodeURIComponent(document)+(n?'&n='+n:'')
 export const deviationUrl=(project,document,n)=>'/api/ctis/download?project='+encodeURIComponent(project)+'&deviation='+encodeURIComponent(document)+(n?'&n='+n:'')

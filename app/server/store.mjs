@@ -419,6 +419,13 @@ const ops={
     return nextStep(await loadBoard(c.q,c.access.project))
   }},
 
+  // A document's sources and templates for the next run, loaded when the user opens them in the view.
+  'document.resources':{project:true,async run(c){
+    const board=await loadBoard(c.q,c.access.project),d=board.documents.find(x=>x.id===c.input.document)
+    check(d&&c.access.canSeeDocument(d.id),'Document '+c.input.document+' not found',404)
+    check(c.access.canSeeResources,'Sources are not shared with you',403)
+    return {document:d.id,resources:await effectiveResources(c.q,c.access.project.id,d.id)}
+  }},
   'deliverable.read':{project:true,async run(c){
     const board=await loadBoard(c.q,c.access.project),{doc,step,d,s,key}=deliverableOf(c,board,c.input.deliverable),pid=c.access.project.id
     const versions=await c.q('SELECT n,created_at,actor_name,source,restored_from,note FROM ctis.version WHERE project_id=$1 AND document_id=$2 AND step_id=$3 ORDER BY n',[pid,doc,step])
@@ -437,9 +444,11 @@ const ops={
     const flagged={step:board.flagged.get(key)||0,document:flaggedCount(board,doc)}
     // A revision asked for from the view: shown as "Revision requested" until the assistant saves the next version.
     const rq=openRevision(board,doc,step),revision=rq?{n:rq.n,by:rq.by,at:rq.at}:null
+    // resources: false (the view) leaves the document's sources out; it loads them when the user opens them.
+    const res=c.access.canSeeResources&&c.input.resources!==false?await effectiveResources(c.q,pid,doc):null
     return {deliverable:c.input.deliverable,document:d,step:s,status,flagged,revision,final:finalStatus(board,doc),versions,version,threads,
       first_step:applicableSteps(board,doc)[0]?.id===step,redaction:redactionStatus(board,doc),
-      role:c.access.role(doc,step),resources:c.access.canSeeResources?await effectiveResources(c.q,pid,doc):null}
+      role:c.access.role(doc,step),resources:res,can_see_resources:!!c.access.canSeeResources}
   }},
 
   'version.save':{project:true,write:true,async run(c){
@@ -1228,8 +1237,11 @@ export function ctis(db,services={}){
     if(def.write)parse(uuid,request.requestId)
     if(def.project)parse(uuid,request.project)
     return db.transaction(async q=>{
-      await q(`INSERT INTO ctis.account(user_id,email,display_name) VALUES($1,$2,$3)
-        ON CONFLICT(user_id) DO UPDATE SET email=EXCLUDED.email,display_name=EXCLUDED.display_name`,[user.id,user.email.toLowerCase(),person(user)])
+      // The account is written only when it is new or its email or name changed: a read then takes no row lock and
+      // waits for no write (opening a document while the assistant saves was slow).
+      const email=user.email.toLowerCase(),name=person(user),known=await one(q,'SELECT email,display_name FROM ctis.account WHERE user_id=$1',[user.id])
+      if(!known||known.email!==email||known.display_name!==name)await q(`INSERT INTO ctis.account(user_id,email,display_name) VALUES($1,$2,$3)
+        ON CONFLICT(user_id) DO UPDATE SET email=EXCLUDED.email,display_name=EXCLUDED.display_name`,[user.id,email,name])
       let d
       if(def.write){
         d=digest({op:request.op,project:request.project??null,input,revision:request.revision??null})

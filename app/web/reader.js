@@ -12,6 +12,8 @@ const stepOutput={draft:'Draft text',qc:'Annotated text',style:'Styled Word docu
 
 export async function openDeliverable(project,code,{n,onChange,onClose}={}){
   ctx={project,code,n,history:false,compose:null,drafts:{},onChange,onClose}
+  // The reader opens at once with what the plan already shows (name, step, status); the document fills in when it comes.
+  if(!cached(ctx))drawLoading()
   await load()
   if(host==='browser'&&ctx?.project===project&&ctx.code===code&&ctx.data?.role==='owner'){
     const url=new URL(location.href)
@@ -22,10 +24,31 @@ export async function openDeliverable(project,code,{n,onChange,onClose}={}){
     }
   }
 }
+// Documents already read, by project, deliverable and version, while the project is unchanged: the plan's updated_at
+// (from project.read) is the stamp, and any change made from this view drops the project's entries.
+const cache=new Map(),cacheKey=c=>c.project+'|'+c.code+'|'+(c.n??'')
+const planStamp=project=>nav.state?.plan?.project?.id===project?nav.state.plan.project.updated_at:null
+const cached=c=>{const hit=cache.get(cacheKey(c)),stamp=planStamp(c.project);return hit&&stamp&&hit.stamp===stamp?hit.data:null}
+window.addEventListener('ctis:write',e=>{for(const k of [...cache.keys()])if(!e.detail.project||k.startsWith(e.detail.project+'|'))cache.delete(k)})
 async function load(){
-  const c=ctx,data=await call('deliverable.read',{project:c.project,input:{deliverable:c.code,...(c.n?{n:c.n}:{})}})
+  const c=ctx,hit=cached(c)
+  // Sources load when the user opens them, not with every document.
+  const data=hit?structuredClone(hit):await call('deliverable.read',{project:c.project,input:{deliverable:c.code,...(c.n?{n:c.n}:{}),resources:false}})
+  if(!hit&&planStamp(c.project))cache.set(cacheKey(c),{data:structuredClone(data),stamp:planStamp(c.project)})
   if(ctx!==c)return // another document was opened meanwhile
   c.data=data;if(c.claim!=null&&!data.version?.claims?.[c.claim])c.claim=null;draw()
+}
+// The reader before its data: the document's name, step and status from the plan, and a quiet loading area.
+function drawLoading(){
+  const plan=nav.state?.plan;if(plan?.project?.id!==ctx.project)return
+  const [docId,stepId]=ctx.code.split('-'),doc=plan.documents.find(d=>d.id===docId),cell=doc?.cells.find(x=>x.step===stepId),step=plan.steps.find(s=>s.id===stepId)
+  if(!doc||!cell)return
+  const s=cell
+  modal('<div class="modalhead"><div><h2 id="overlaytitle">'+E(doc.name)+' <span class="titlecode">'+E(ctx.code)+'</span></h2></div><button type="button" class="iconbtn" data-close-reader aria-label="Close window">'+icon('close')+'</button></div>'
+    +'<div class="modalbody"><div class="readerToolbar"><div class="readertitle"><span class="state '+(s.continued&&s.status==='action_required'?'ignored':statusClass[s.status])+'">'+(s.continued&&s.status==='action_required'?'Continued':statusLabel[s.status])+'</span> <span>'+E(step?.name??'')+' · '+E(languageName(doc.language))+(s.version?' · v'+s.version:'')+'</span></div></div>'
+    +'<div class="reviewLayout"><div class="readingSurface"><article class="paper loading" aria-busy="true"><div class="paperKicker"><span class="frag">'+E(docNo(doc.id))+' · '+E(doc.code||doc.id)+'</span></div><h3 class="loadingtitle">'+E(doc.name)+'</h3><p class="muted">Loading the document…</p></article></div>'
+    +'<aside id="review-sidebar" class="reviewSidebar" aria-label="Review" aria-busy="true"><div class="railTop"><h3>Review</h3></div><p class="nothreads">Loading…</p></aside></div></div>',
+    {drawer:true,onClose:()=>{const done=ctx?.onClose;ctx=null;done?.()}})
 }
 
 function block(b){
@@ -143,7 +166,7 @@ function factCard(c){
 }
 // The passage around a fact: the one before and after, the quoted sentence highlighted.
 async function loadPassage(c){
-  const s=c.source;if(!s?.resource||s.passage==null||!ctx.data.resources)return
+  const s=c.source;if(!s?.resource||s.passage==null||!ctx.data.can_see_resources)return
   const key=s.resource+':'+s.passage;ctx.passages??={};if(ctx.passages[key])return
   const r=await call('source.read',{project:ctx.project,input:{resource:s.resource,from:Math.max(1,s.passage-1),count:3}})
   const parts=r.passages.map(p=>{
@@ -260,10 +283,10 @@ function bottom(){
 
 function draw(){
   const {data}=ctx,v=data.version,doc=data.document,s=data.status
-  const res=data.resources,label=res?plural(res.filter(r=>r.category==='source').length,'source')+' · '+plural(res.filter(r=>r.category==='template').length,'template'):''
+  const res=data.resources,label=res?plural(res.filter(r=>r.category==='source').length,'source')+' · '+plural(res.filter(r=>r.category==='template').length,'template'):'Sources and templates'
   modal('<div class="modalhead"><div><h2 id="overlaytitle">'+E(doc.name)+' <span class="titlecode" title="Deliverable code. Quote it to the assistant.">'+E(ctx.code)+'</span></h2></div><button type="button" class="iconbtn" data-close-reader aria-label="Close window">'+icon('close')+'</button></div>'
     +'<div class="modalbody"><div class="readerToolbar"><div class="readertitle"><span class="state '+(s.continued&&s.status==='action_required'?'ignored':statusClass[s.status])+'">'+(s.continued&&s.status==='action_required'?'Continued':statusLabel[s.status])+'</span> <span>'+E(data.step.name)+' · '+E(languageName(doc.language))+(v?' · v'+v.n:'')+'</span>'
-    +(res?'<span class="sepdot">·</span><button type="button" class="reflink" data-doc-sources title="Sources and templates for this document">'+label+'</button>':'')+'</div>'
+    +(data.can_see_resources?'<span class="sepdot">·</span><button type="button" class="reflink" data-doc-sources title="Sources and templates for this document">'+label+'</button>':'')+'</div>'
     +'<div class="actions">'+(v?.file_id?'<a class="btn sm" href="'+downloadUrl(ctx.project,ctx.code,v.n)+'" title="Download this version">'+icon('download')+' Download</a>':'')
     +(data.versions.length?'<button type="button" class="btn sm" data-versions title="All versions of this deliverable">'+icon('clock')+' Versions</button>':'')
     +(data.role==='owner'?'<button type="button" class="btn sm" data-invite title="Share this deliverable, its document or the project">'+icon('team')+' Invite</button>':'')+'</div></div>'
@@ -360,6 +383,7 @@ function versionsDrawer(){
 }
 async function sourcesDialog(){
   const {data}=ctx,v=data.version,owner=data.role==='owner'
+  data.resources??=(await call('document.resources',{project:ctx.project,input:{document:data.document.id}})).resources
   const row=(r,remove)=>'<li><span>'+E(r.name)+' <small class="muted">'+E([r.type,r.version&&'v'+r.version].filter(Boolean).join(' · '))+'</small></span>'+(remove&&owner?'<button type="button" class="textbtn" data-doc-res-remove="'+r.id+'">Remove for this document</button>':'')+'</li>'
   let add=''
   if(owner){
@@ -414,6 +438,8 @@ function continueMessage(){
 }
 document.addEventListener('click',async e=>{
   if(!ctx)return
+  // While the reader is still loading, only closing it does anything.
+  if(!ctx.data){if(e.target.closest?.('[data-close-reader]'))closeModal();return}
   const fact=e.target.closest?.('.fact'),item=e.target.closest?.('.checkitem[data-goto-section]')
   const b=fact??item??e.target.closest('button,a,.para');if(!b||!b.closest('#overlay,#drawer'))return
   const d=b.dataset
@@ -504,7 +530,7 @@ document.addEventListener('click',async e=>{
 document.addEventListener('mouseup',e=>{
   if(!ctx||e.target.closest?.('#selection-toolbar'))return
   setTimeout(()=>{
-    if(!ctx)return
+    if(!ctx?.data)return
     const sel=getSelection(),bar=$('#selection-toolbar');if(!bar)return
     const node=sel.rangeCount&&!sel.isCollapsed?sel.getRangeAt(0).commonAncestorContainer:null
     const el=node&&(node.nodeType===1?node:node.parentElement),paper=el?.closest('.paper')
