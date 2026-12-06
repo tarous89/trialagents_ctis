@@ -42,7 +42,6 @@ const read={readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorl
 // the other tools run only with it, so a conversation cannot skip showing the workspace.
 const context=s.optional().describe('Copy from the open_ctis or save_ctis result in this conversation. For the first answer, call open_ctis.')
 export const needsContext=new Set(['read_ctis','get_ctis_step','save_ctis'])
-const contextMissing='Open the workspace for this conversation with open_ctis now, then repeat this call with the workspace_context it returns. This call has not run.'
 
 const schemas={
   open_ctis:z.strictObject({project:project.optional(),deliverable:code.optional()}),
