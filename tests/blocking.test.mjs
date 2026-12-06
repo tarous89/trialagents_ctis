@@ -71,3 +71,15 @@ test('§5.5: an Input required finding or a person\'s comment stops the next ste
   assert.equal(plan.documents.find(d=>d.id==='D03').cells[0].status,'action_required')
   assert.notEqual(plan.next?.deliverable,'D03-CL')
 })
+
+test('ChatGPT: moving past open Input required findings is ctis_continue_past, not an argument of ctis_save_version',async t=>{
+  const {w,run,project}=await setup(t)
+  await w('version.save',{deliverable:'D02-DR',base:0,content:doc(section('S01','Clinic lists.')),findings:[{category:'decision',text:'Advertise too?'}]})
+  const call=(name,args)=>invoke(name,{request_id:randomUUID(),project,...args},q=>run(owner,q,'ChatGPT'),undefined,'ChatGPT')
+  const content=doc(section('S01','Checked.'))
+  const refused=await call('ctis_save_version',{deliverable:'D02-CL',base:0,content})
+  assert.ok(refused.isError);assert.match(refused.content[0].text,/ctis_continue_past/)
+  assert.ok((await call('ctis_save_version',{deliverable:'D02-CL',base:0,content,continue_past:true})).isError,'not an argument of the everyday save')
+  const moved=await call('ctis_continue_past',{deliverable:'D02-CL',base:0,content})
+  assert.ok(!moved.isError,moved.content?.[0]?.text);assert.equal(moved.structuredContent.result.n,1)
+})

@@ -14,6 +14,11 @@ export const legacyWidgetUris=['ui://trialagents-ctis/claude-workspace-v1.html',
 // ChatGPT's view: the same bundled workspace (dist/ctis-chatgpt.html) at its own address, with ChatGPT's metadata.
 export const chatgptWidgetUri='ui://trialagents-ctis/chatgpt-workspace-v1.html'
 export const workspaceRequestTool='ctis_workspace_request'
+// The view's reads go through their own read-only tool, so hosts that ask before changes do not ask for them. The server
+// runs only these ops through it; everything else goes through ctis_workspace_request.
+export const workspaceReadTool='ctis_workspace_read'
+export const viewReads=new Set(['account.read','preferences.read','project.list','project.read','deliverable.read','document.resources','resource.list','resource.file',
+  'source.list','source.read','source.search','share.list','logs','version.file','redaction.file','deviation.file','export.package','next.step'])
 export const link=(project,{deliverable}={})=>origin+'/'+(project?'?project='+project+(deliverable?'&deliverable='+encodeURIComponent(deliverable):''):'')
 
 export const instructions='TrialAgents CTIS keeps CTIS submission projects: a plan of documents (rows, named by regulatory code such as L1_SIS-ICF) and steps (columns), with versions, findings and comments. '
@@ -134,7 +139,10 @@ export const toolList=[...Object.keys(schemas).map(name=>({name,title:titles[nam
   // open_ctis and every save show the workspace view, opened where the result points (view, project, deliverable).
   _meta:{securitySchemes:oauth,...(showsWorkspace.has(name)?{ui:{resourceUri:claudeWidgetUri}}:{})},
   annotations:name==='save_ctis'?{readOnlyHint:false,destructiveHint:false,idempotentHint:true,openWorldHint:false}:read})),
-  {name:workspaceRequestTool,title:'Workspace request',description:'Run a request from the open TrialAgents CTIS workspace view.',
+  {name:workspaceReadTool,title:'Workspace read',description:'Read data for the open TrialAgents CTIS workspace view. Read-only.',
+   inputSchema:z.toJSONSchema(workspaceRequest,{target:'draft-7',io:'input'}),securitySchemes:oauth,_meta:{securitySchemes:oauth,ui:{visibility:['app']}},
+   annotations:{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:false}},
+  {name:workspaceRequestTool,title:'Workspace request',description:'Run a change from the open TrialAgents CTIS workspace view.',
    inputSchema:z.toJSONSchema(workspaceRequest,{target:'draft-7',io:'input'}),securitySchemes:oauth,_meta:{securitySchemes:oauth,ui:{visibility:['app']}},
    annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:true,openWorldHint:false}}]
 const fileSchema={type:'object',properties:{download_url:{type:'string'},file_id:{type:'string'},mime_type:{type:'string'},file_name:{type:'string'}},
@@ -142,7 +150,7 @@ const fileSchema={type:'object',properties:{download_url:{type:'string'},file_id
 // Each ChatGPT operation has a fixed selector and a subset of the shared handler inputs.
 export function toolListFor(assistant){
   if(assistant!=='ChatGPT')return toolList
-  const exposed=toolList.filter(t=>t.name==='open_ctis'||t.name===workspaceRequestTool)
+  const exposed=toolList.filter(t=>t.name==='open_ctis'||t.name===workspaceRequestTool||t.name===workspaceReadTool)
   for(const [name,op] of chatgptOperations){
     const base=toolList.find(t=>t.name===op.handler)
     const fields=['workspace_context',...op.required,...op.optional]
@@ -167,11 +175,13 @@ export function toolListFor(assistant){
 }
 // Not reachable from the view: creating projects and recording sources are the assistant's work.
 const notFromView=new Set(['project.create','resource.record'])
-export async function invokeWorkspaceRequest(args,run){
+// readOnly: the call came through ctis_workspace_read, which runs only the view's reads (never a change).
+export async function invokeWorkspaceRequest(args,run,{readOnly=false}={}){
   const parsed=workspaceRequest.safeParse(args??{})
   if(!parsed.success)return {isError:true,content:[{type:'text',text:'Invalid workspace request.'}],structuredContent:{status:400}}
   const {request}=parsed.data
   try{
+    if(readOnly&&(!viewReads.has(request.op)||request.requestId))throw Object.assign(new Error(request.op+' is not a read: use '+workspaceRequestTool+'.'),{status:403})
     if(notFromView.has(request.op))throw Object.assign(new Error('Ask in the chat to do this.'),{status:403})
     const result=await run(request)
     return {content:[{type:'text',text:'TrialAgents CTIS workspace data.'}],structuredContent:{result:result??{}}}
@@ -461,7 +471,8 @@ export async function invoke(name,args,run,context,assistant,fetcher=fetch){
     const result=await handlers[name](a,run)
     let prefetch=result[prefetchKey]
     delete result[prefetchKey]
-    if(!prefetch&&name==='save_ctis'&&result.open?.project)prefetch=await viewPrefetch(run,result.open)
+    // ChatGPT shows the workspace only for open_ctis (toolListFor), so its saves carry nothing for a view.
+    if(!prefetch&&name==='save_ctis'&&result.open?.project&&assistant!=='ChatGPT')prefetch=await viewPrefetch(run,result.open)
     if(pending.file){Object.assign(result,{original:'pending',original_reason:pending.file.reason})
       if(a.action==='supply_document')result.next_hint='The attachment could not be read ('+pending.file.reason+'). '+(result.next_hint??'')}
     if(pending.redacted_file){Object.assign(result,{redacted_original:'pending',redacted_original_reason:pending.redacted_file.reason})

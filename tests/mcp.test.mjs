@@ -57,7 +57,8 @@ test('Claude runs a submission over MCP: plan, loop, block, resume in a new conv
   await t.test('four tools, so at most four permission prompts; only save_ctis writes, and it never overwrites or deletes',async()=>{
     const {tools:listed}=await rpc('tools/list')
     const appOnly=listed.filter(x=>x._meta.ui?.visibility?.includes('app')),tools=listed.filter(x=>!appOnly.includes(x))
-    assert.deepEqual(appOnly.map(x=>x.name),['ctis_workspace_request'],'the workspace view’s own tool is hidden from the model')
+    assert.deepEqual(appOnly.map(x=>x.name),['ctis_workspace_read','ctis_workspace_request'],'the workspace view’s own tools are hidden from the model')
+    assert.equal(appOnly[0].annotations.readOnlyHint,true,'the view reads without a prompt')
     assert.deepEqual(tools.map(x=>x.name),['open_ctis','read_ctis','get_ctis_step','save_ctis'])
     assert.deepEqual(tools.filter(x=>x._meta.ui?.resourceUri).map(x=>x.name),['open_ctis','save_ctis'],'opening and every save show the workspace view')
     for(const x of tools){

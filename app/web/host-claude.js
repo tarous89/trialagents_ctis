@@ -46,7 +46,8 @@ window.ctisHost={
       if(hit&&Date.now()-hit.at<60_000)return hit.result
     }
     await ready
-    const r=await app.callServerTool({name:'ctis_workspace_request',arguments:{request}})
+    // Reads go through the read-only tool (no approval prompt in hosts that ask before changes); changes carry a request ID.
+    const r=await app.callServerTool({name:request.requestId?'ctis_workspace_request':'ctis_workspace_read',arguments:{request}})
     if(r.isError)throw Object.assign(new Error(r.content?.find(c=>c.type==='text')?.text||'TrialAgents CTIS request failed'),{status:r.structuredContent?.status,details:r.structuredContent?.details})
     return r.structuredContent?.result
   },

@@ -471,7 +471,7 @@ const ops={
     let flagged=[]
     if(pastIssues.length){
       const codes=pastIssues.map(x=>doc+'-'+x.step)
-      check(i.continue_past,codes.join(', ')+' needs action. Tell the user what is unresolved and ask whether to move on anyway; if they agree, save again with continue_past: true.',409,{blocked_by:codes})
+      check(i.continue_past,codes.join(', ')+' needs action. Tell the user what is unresolved and ask whether to move on anyway; if they agree, save again with continue_past: true (in ChatGPT: ctis_continue_past).',409,{blocked_by:codes})
       for(const x of pastIssues){
         await q('INSERT INTO ctis.continued(project_id,document_id,step_id,version_n,actor) VALUES($1,$2,$3,$4,$5) ON CONFLICT(project_id,document_id,step_id) DO UPDATE SET version_n=EXCLUDED.version_n,actor=EXCLUDED.actor,created_at=now()',[pid,doc,x.step,x.version,c.user.id])
         const open=await q("SELECT number,category,text FROM ctis.thread WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND status='open' AND severity='input_required' ORDER BY number",[pid,doc,x.step])
