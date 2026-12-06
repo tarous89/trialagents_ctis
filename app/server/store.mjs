@@ -119,8 +119,12 @@ async function threadsOf(c,doc,step){
     FROM ctis.thread t WHERE t.project_id=$1 AND t.document_id=$2 AND t.step_id=$3 ORDER BY t.number`,[c.access.project.id,doc,step,c.user.id])
 }
 // What a thread change returns: the deliverable's threads and status, so the workspace needs no second request.
-async function reviewOf(c,doc,step){
-  const board=await loadBoard(c.q,c.access.project)
+// board: the one the operation already loaded; opened: how the change moved this step's count of open threads
+// (+1 a new comment or a reopened thread, -1 a resolved one, 0 a reply or an edit). Only that count changes, so the
+// board is not loaded a second time.
+async function reviewOf(c,doc,step,board,opened=0){
+  const key=cell(doc,step)
+  if(opened)board={...board,issues:new Map(board.issues).set(key,Math.max(0,(board.issues.get(key)||0)+opened))}
   return {threads:await threadsOf(c,doc,step),status:documentStatuses(board,doc).find(x=>x.step===step)}
 }
 async function threadOf(c,doc,step,number){
@@ -727,7 +731,7 @@ const ops={
     await touch(c)
     await audit(c,'comment.created',i.deliverable,{number,mentions:i.mentions})
     await notifyComment(c,i.deliverable,number,i.text,i.mentions)
-    return {deliverable:i.deliverable,number,...await reviewOf(c,doc,step)}
+    return {deliverable:i.deliverable,number,...await reviewOf(c,doc,step,board,1)}
   }},
   'thread.reply':{project:true,write:true,async run(c){
     const i=c.input,board=await loadBoard(c.q,c.access.project),{doc,step}=deliverableOf(c,board,i.deliverable)
@@ -737,7 +741,7 @@ const ops={
     await touch(c)
     await audit(c,'thread.replied',i.deliverable,{number:i.number})
     await notifyComment(c,i.deliverable,i.number,i.text,i.mentions,true)
-    return {deliverable:i.deliverable,number:i.number,...await reviewOf(c,doc,step)}
+    return {deliverable:i.deliverable,number:i.number,...await reviewOf(c,doc,step,board)}
   }},
   'comment.edit':{project:true,write:true,async run(c){
     const i=c.input,board=await loadBoard(c.q,c.access.project),{doc,step}=deliverableOf(c,board,i.deliverable)
@@ -747,7 +751,7 @@ const ops={
     await c.q('UPDATE ctis.thread SET text=$2,edited_at=now() WHERE id=$1',[t.id,i.text])
     await touch(c)
     await audit(c,'comment.edited',i.deliverable,{number:i.number})
-    return {deliverable:i.deliverable,number:i.number,...await reviewOf(c,doc,step)}
+    return {deliverable:i.deliverable,number:i.number,...await reviewOf(c,doc,step,board)}
   }},
   'reply.edit':{project:true,write:true,async run(c){
     const i=c.input,board=await loadBoard(c.q,c.access.project),{doc,step}=deliverableOf(c,board,i.deliverable)
@@ -758,7 +762,7 @@ const ops={
     await c.q('UPDATE ctis.thread_reply SET text=$2,edited_at=now() WHERE id=$1',[r.id,i.text])
     await touch(c)
     await audit(c,'reply.edited',i.deliverable,{number:i.number,reply:r.id})
-    return {deliverable:i.deliverable,number:i.number,...await reviewOf(c,doc,step)}
+    return {deliverable:i.deliverable,number:i.number,...await reviewOf(c,doc,step,board)}
   }},
   'thread.resolve':{project:true,write:true,async run(c){return setThread(c,'resolved')}},
   'thread.reopen':{project:true,write:true,async run(c){return setThread(c,'open')}},
@@ -1050,7 +1054,7 @@ async function setThread(c,status){
   await c.q('UPDATE ctis.thread SET status=$2,resolved_by=$3,resolved_at=$4 WHERE id=$1',[t.id,status,status==='resolved'?c.user.id:null,status==='resolved'?new Date():null])
   await touch(c)
   await audit(c,'thread.'+(status==='resolved'?'resolved':'reopened'),i.deliverable,{number:i.number})
-  return {deliverable:i.deliverable,number:i.number,...await reviewOf(c,doc,step),thread_status:status}
+  return {deliverable:i.deliverable,number:i.number,...await reviewOf(c,doc,step,board,status==='resolved'?-1:1),thread_status:status}
 }
 async function changeShare(c,what){
   requireOwner(c.access)

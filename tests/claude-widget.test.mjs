@@ -138,10 +138,10 @@ test(assistant+' shows the workspace, runs app-only requests and sends workflow 
   await ownCard.locator('[data-resolve]').click();await ownCard.waitFor({state:'detached'})
   await new Promise(r=>setTimeout(r,300))
   assert.equal((await store(user,{op:'deliverable.read',project:ids.ex101,input:{deliverable:'D04-QC'}})).threads.find(t=>t.number===mine.number).status,'resolved')
-  // Each change is one request (and the plan refreshes behind); the document is never read again.
+  // Each change is one request; the document is never read again. The plan behind is refreshed only when a step's
+  // status moves, and none did here (the step still has open findings).
   const ops=calls.slice(before)
-  assert.ok(!ops.includes('deliverable.read'),JSON.stringify(ops))
-  assert.deepEqual(ops.filter(o=>o!=='project.read'),['thread.reply','comment.create','comment.edit','thread.resolve'])
+  assert.deepEqual(ops,['thread.reply','comment.create','comment.edit','thread.resolve'])
   // What to do, above the comments; Revise is "Send for revision" and says exactly what to call.
   if(assistant==='ChatGPT')assert.equal(await clickLink(frame.locator('[data-invite]')),'https://ctis.trialagents.com/?project='+ids.ex101+'&deliverable=D04-QC&action=invite')
   const revise=frame.locator('[data-revise]')

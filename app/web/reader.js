@@ -291,12 +291,15 @@ function findText(root,text){
 }
 const changed=async(msg)=>{if(msg)toast(msg);ctx.n=undefined;await load();ctx.onChange?.()}
 // A thread change answers with the deliverable's threads and status: no second request, and the plan refreshes behind.
+// The plan behind shows only each step's status: it is refreshed only when this change moved it (a new comment, the
+// last thread resolved), never for a reply or an edit.
 function reviewed(r,msg){
   if(!ctx)return
   if(r?.threads)ctx.data.threads=r.threads
+  const moved=r?.status&&JSON.stringify(r.status)!==JSON.stringify(ctx.data.status)
   if(r?.status)ctx.data.status=r.status
   if(msg)toast(msg)
-  redrawSidebar();ctx.onChange?.()
+  redrawSidebar();if(moved)ctx.onChange?.()
 }
 // Shown at once, saved behind: the change appears immediately and is replaced by the server's answer.
 // Every such save is tracked until it ends: Send for revision waits for them (see settled), so the assistant reads

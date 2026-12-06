@@ -81,9 +81,11 @@ export async function stepContext({q,project,board,catalog,deliverable,revise=fa
     step:{id:step.id,type:step.type,name:step.name,instruction:step.instruction},
     status:status.status,base,blocked_by:blocked,earlier_issues:earlier,
     instructions:workflow,
+    // A revision changes the sections the comments ask about: the planning checklist (how the plan names and files the
+    // document) is not needed, and the checklist is already at the end of the template's text.
     content_template:cat.content_template?{id:cat.content_template.id,name:cat.content_template.name,version:cat.content_template.version,text:cat.content_template.body,
-      checklist:cat.content_template.parsed.checklist}:null,
-    planning_checklist:cat.planning_checklist,
+      ...(revise?{}:{checklist:cat.content_template.parsed.checklist})}:null,
+    ...(revise?{}:{planning_checklist:cat.planning_checklist}),
     styling:cat.styling,
     input:input?{deliverable:docId+'-'+prev.step,...input}:null,
     current:current??null,
@@ -92,7 +94,8 @@ export async function stepContext({q,project,board,catalog,deliverable,revise=fa
       ...(st?.note?{text:st.text,note:st.note}:{})}}),
     threads,revision,
     output:supplyStep?'save_ctis action supply_document with document '+docId+' and one of: file_base64 and file_name (a file the user gave you, if you can read its bytes), resource (a stored source holding the file), or held_outside: true (the user confirms the final file is ready outside TrialAgents CTIS). Add sponsor_version when you know it.'
-      :revise?'save_ctis action save_version with base '+base+' and changes (only the changed sections), claims for those sections, and addressed (each comment you answered, with a one-line reply).'
+      // Claims belong to Source QC; a Draft or Checklist revision sends none (as their guides say).
+      :revise?'save_ctis action save_version with base '+base+' and changes (only the changed sections)'+(step.type==='qc'?', claims for those sections':'')+', and addressed (each comment you answered, with a one-line reply).'
       :doc.supplied?outputs[step.type]+' This document is supplied by the sponsor: do not rewrite it. Save without content or changes to keep the supplied file as it is, with findings for anything the user must fix in their file (they then supply a new version).'
       :outputs[step.type],
     next:!canRun?'You can work on this deliverable, but only the owner or a project editor can run the rest of the plan.'
