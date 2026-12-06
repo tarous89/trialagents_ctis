@@ -19,7 +19,8 @@ for(const patch of ['host.patch','chatgpt.patch']){
 }
 await cp(path.join(src,'app'),path.join(host,'app'),{recursive:true})
 await rm(lib,{recursive:true,force:true})
-for(const dir of ['app/server','mcp','catalog'])await cp(path.join(root,dir),path.join(lib,dir),{recursive:true})
+// app/shared holds values the server and the view share (the document style).
+for(const dir of ['app/server','app/shared','mcp','catalog'])await cp(path.join(root,dir),path.join(lib,dir),{recursive:true})
 await cp(path.join(src,'types'),lib,{recursive:true})
 await cp(path.join(src,'lib/adapter.ts'),path.join(lib,'adapter.ts'))
 await cp(path.join(src,'worker.mjs'),path.join(host,'scripts/ctis-worker.mjs'))

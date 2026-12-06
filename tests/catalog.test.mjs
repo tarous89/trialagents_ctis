@@ -124,7 +124,7 @@ test('validation explains what to fix',async()=>{
 test('matching by regulatory code, variant and country; styling instructions in two layers',async()=>{
   const built=await buildCatalog([...await readCoreCatalogDir(catalogDir),...fixtures])
   assert.deepEqual(built.errors,[])
-  const cat=catalogView({id:1,items:built.items},{today:'2026-11-26'})
+  const cat=catalogView({id:1,items:built.items},{today:'2026-12-06'})
   const plan=cat.planning({countries:['DE','ES'],submission_type:'Initial application'})
   assert.deepEqual(plan.checklists.map(i=>i.id),['Part-I','DE']);assert.deepEqual(plan.missing,['ES'])
   assert.deepEqual(plan.checklists[0].documents.map(d=>d.code),['D1_protocol-synopsis','B1_cover-letter'])
@@ -170,7 +170,7 @@ test('publishing is idempotent and a store document resolves its catalog items',
       documents:[{id:'D04',name:'SIS and ICF – adults',part:'II',country:'DE',language:'de',code:'L1_SIS-ICF',variant:'adults',filename:'EX101_L1_SIS-ICF_adults_DE_de'}],
       steps:[{type:'draft'},{type:'qc'},{type:'style'}]}})
     const doc=plan.documents[0]
-    const cat=await db.transaction(q=>currentCatalog(q,{today:'2026-11-26'}))
+    const cat=await db.transaction(q=>currentCatalog(q,{today:'2026-12-06'}))
     const style=cat.forDeliverable(doc,'style',{submission_type:project.submission_type})
     assert.equal(style.content_template.id,'L1_SIS-ICF_adults_DE')
     assert.equal(style.styling.id,'L1_SIS-ICF_DE');assert.equal(style.styling.file,'default')

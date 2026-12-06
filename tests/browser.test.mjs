@@ -165,4 +165,24 @@ test('Settings: Personal embeds the TrialAgents account page; Billing offers the
   assert.equal(await page.locator('#prefsform input[name=finding]').isChecked(),false)
 })
 
+test('Style step: a document made with the default layout shows the Word file\'s font and colours; other steps keep the workspace look',async()=>{
+  const {randomUUID}=await import('node:crypto')
+  const {documentStyle}=await import('../app/shared/document-style.mjs')
+  const save=(deliverable,input)=>dev.run(dev.people.alex,{op:'version.save',project:dev.ids.ex101,requestId:randomUUID(),input:{deliverable,base:0,...input}},'Claude')
+  const content=(await dev.run(dev.people.alex,{op:'deliverable.read',project:dev.ids.ex101,input:{deliverable:'D07-DR'}})).version.content
+  // Run every step before Style that has not run (an earlier test adds a step column).
+  const cells=(await dev.run(dev.people.alex,{op:'project.read',project:dev.ids.ex101,input:{}})).documents.find(d=>d.id==='D07').cells
+  for(const c of cells.slice(0,cells.findIndex(c=>c.step==='ST')))if(c.status!=='not_applicable'&&!c.version)await save('D07-'+c.step,{content})
+  await save('D07-ST',{content,fill:{title:content.title,subtitle:'Todos los participantes',footer:'Hoja - v1.0'}})
+  const rgb=hex=>'rgb('+[0,2,4].map(i=>parseInt(hex.slice(i,i+2),16)).join(', ')+')'
+  const look=()=>page.evaluate(()=>{const h=document.querySelector('#overlay .paper>h2'),band=document.querySelector('#overlay .paper .para h3'),cs=x=>x&&getComputedStyle(x)
+    return {doc:document.querySelector('#overlay .paper').classList.contains('docStyle'),font:cs(h).fontFamily,title:cs(h).color,titleBg:cs(h).backgroundColor,band:band&&cs(band).backgroundColor,sub:document.querySelector('#overlay .docSubtitle')?.textContent}})
+  await open('/?project='+dev.ids.ex101+'&deliverable=D07-ST');await page.waitForSelector('#overlay .paper.docStyle')
+  const st=await look()
+  assert.match(st.font,/^Arial/);assert.equal(st.title,rgb(documentStyle.title.color));assert.equal(st.titleBg,rgb(documentStyle.title.fill))
+  assert.equal(st.band,rgb(documentStyle.band.fill));assert.equal(st.sub,'Todos los participantes')
+  await open('/?project='+dev.ids.ex101+'&deliverable=D07-QC');await page.waitForSelector('#overlay .paper h2')
+  assert.equal((await look()).doc,false,'the Source QC step keeps the workspace look')
+})
+
 test('no page errors',()=>assert.deepEqual(errors,[]))

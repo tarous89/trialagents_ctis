@@ -4,9 +4,9 @@ name: Default styling
 code: all
 kind: layout
 file: default-layout.docx
-version: 1.1
-effective: 2026-11-26
-use_when: 'Any document that is not an authority form and has no styling of its own. The layout follows the patient information design (blue title box, shaded section bands, bordered information tables, cyan highlight for missing information).'
+version: 1.2
+effective: 2026-12-06
+use_when: 'Any document that is not an authority form and has no styling of its own. The layout follows the patient information design (Arial; green title box, soft green section bands, grey table headers, bordered information tables, cyan highlight for missing information).'
 slots:
   - id: title
     accepts: text

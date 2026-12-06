@@ -2,6 +2,7 @@
 import {call,write,downloadUrl} from './api.js'
 import {E,$,icon,host,statusLabel,statusClass,categories,tone,languageName,fmtTime,initials,inline,plural,toast,modal,closeModal,drawer,closeDrawer,field,options,formData,askAssistant,docNo,deliverableLabel} from './ui.js'
 import {nav} from './nav.js'
+import {documentStyleVars} from '../shared/document-style.mjs'
 
 // {project, code, data, n, history, compose, section, focus, picked, drafts, editing, onChange}
 // picked: the text selected in the document (quote and section), kept when the Comment button takes the click.
@@ -83,9 +84,11 @@ function paper(){
   const open=data.threads.filter(t=>t.status==='open')
   const markers=id=>open.filter(t=>t.anchor?.section===id).map(t=>'<button type="button" class="marker" style="'+tone(t.category)+'" data-focus-thread="'+t.number+'" aria-label="Open thread '+t.number+'">#'+t.number+'</button>').join('')
   const sup=v.supplied
-  return '<article class="paper" aria-label="Full document"><div class="paperKicker"><span class="frag">'+E(docNo(doc.id))+' · '+E(doc.code||doc.id)+'</span> <span>'+E(languageName(doc.language))+' · v'+v.n+(ctx.n&&ctx.n!==data.versions.at(-1)?.n?' (earlier version)':'')+'</span></div>'
+  // A Style step made with the default layout shows the Word file's look (shared values); other steps keep the workspace look.
+  const docStyle=data.step.type==='style'&&(v.catalog??[]).some(x=>x.id==='default'),sub=docStyle&&typeof v.fill?.subtitle==='string'&&v.fill.subtitle
+  return '<article class="paper'+(docStyle?' docStyle" style="'+documentStyleVars():'')+'" aria-label="Full document"><div class="paperKicker"><span class="frag">'+E(docNo(doc.id))+' · '+E(doc.code||doc.id)+'</span> <span>'+E(languageName(doc.language))+' · v'+v.n+(ctx.n&&ctx.n!==data.versions.at(-1)?.n?' (earlier version)':'')+'</span></div>'
     +(sup?'<div class="noteBox info">'+(sup.held_outside?'Held outside TrialAgents CTIS':'Supplied file: '+E(sup.name))+(sup.sponsor_version?' · version '+E(sup.sponsor_version):'')+(sup.held_outside?'':'. The text below is read from the file, for checking.')+'</div>':'')
-    +'<h2>'+inline(v.content.title||doc.name)+'</h2>'
+    +'<h2>'+inline(v.content.title||doc.name)+'</h2>'+(sub?'<p class="docSubtitle">'+inline(sub)+'</p>':'')
     +v.content.sections.map(s=>'<section class="para'+(ctx.section===s.id?' activePara':'')+'" data-section="'+E(s.id)+'" tabindex="0">'+(s.heading?'<h3>'+inline(s.heading)+'</h3>':'')
       +'<div class="paraline"><div class="prose">'+s.blocks.map(block).join('')+'</div>'+(markers(s.id)?'<span class="inlinetools">'+markers(s.id)+'</span>':'')+'</div></section>').join('')
     +'</article>'
