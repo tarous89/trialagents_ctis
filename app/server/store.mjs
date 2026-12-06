@@ -792,12 +792,12 @@ const ops={
   'thread.reply':{project:true,write:true,async run(c){
     const i=c.input,board=await loadBoard(c.q,c.access.project),{doc,step}=deliverableOf(c,board,i.deliverable)
     requireComment(c.access,doc,step);await mentionable(c,i.mentions)
-    const t=await threadOf(c,doc,step,i.number)
+    const t=i.check?await checkThread(c,board,doc,step,i.check):await threadOf(c,doc,step,i.number),number=t.number
     await c.q('INSERT INTO ctis.thread_reply(thread_id,text,mentions,actor,actor_name,source) VALUES($1,$2,$3,$4,$5,$6)',[t.id,i.text,i.mentions,c.user.id,person(c.user),c.source])
     await touch(c)
-    await audit(c,'thread.replied',i.deliverable,{number:i.number})
-    await notifyComment(c,i.deliverable,i.number,i.text,i.mentions,true)
-    return {deliverable:i.deliverable,number:i.number,...await reviewOf(c,doc,step,board)}
+    await audit(c,'thread.replied',i.deliverable,{number,...(i.check?{check:i.check}:{})})
+    await notifyComment(c,i.deliverable,number,i.text,i.mentions,true)
+    return {deliverable:i.deliverable,number,...await reviewOf(c,doc,step,board)}
   }},
   'comment.edit':{project:true,write:true,async run(c){
     const i=c.input,board=await loadBoard(c.q,c.access.project),{doc,step}=deliverableOf(c,board,i.deliverable)
@@ -1167,6 +1167,31 @@ async function notifyComment(c,code,number,text,mentions,reply=false){
   for(const r of to)await enqueue(c.q,{owner:p.owner_id,project:p.id,recipient:r,category:'comment',dedupe:'comment:'+p.id+':'+code+':'+number+':'+Date.now()+':'+r,
     subject:(mentions.map(m=>m.toLowerCase()).includes(r)?person(c.user)+' mentioned you on ':person(c.user)+(reply?' replied on ':' commented on '))+what,
     message:person(c.user)+(reply?' replied to comment ':' wrote comment ')+'#'+number+' on '+docNumber(docId)+' '+what+' in '+p.name+':\n\n'+text,link:mailLink(p.id,code)})
+}
+// The thread of a checklist item or a Source QC fact (key check-<id>): the one the assistant raised with it, or a new one
+// on the first reply. A new one is flagged, so replying to a passed item never stops the document.
+async function checkThread(c,board,doc,step,id){
+  const pid=c.access.project.id,key='check-'+id
+  const [known]=await c.q('SELECT * FROM ctis.thread WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND key=$4 ORDER BY number DESC LIMIT 1',[pid,doc,step,key])
+  if(known)return known
+  const n=board.current.get(cell(doc,step))?.n
+  check(n,'This step has no version yet',404)
+  const v=await one(c.q,'SELECT checks,claims FROM ctis.version WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND n=$4',[pid,doc,step,n])
+  let text,anchor={}
+  if(id.startsWith('F')){
+    const claim=(v.claims??[])[+id.slice(1)]
+    check(claim,'Fact '+id+' not found',404)
+    text='Fact: '+claim.text;anchor={...(claim.section?{section:claim.section}:{}),quote:claim.text}
+  }else{
+    const cat=await currentCatalog(c.q),items=checklistView(cat.contentTemplate(board.documents.find(x=>x.id===doc)),v.checks,cat.workflow('checklist'))
+    const item=items.find(x=>x.id===id)
+    check(item&&(v.checks??[]).length,'Checklist item '+id+' not found',404)
+    text=id+' '+item.text;if(item.section)anchor={section:item.section}
+  }
+  const number=await nextNumber(c.q,pid,doc,step),tid=randomUUID()
+  await c.q(`INSERT INTO ctis.thread(id,project_id,document_id,step_id,number,kind,category,version_n,anchor,text,key,severity,actor,actor_name,source)
+    VALUES($1,$2,$3,$4,$5,'comment','comment',$6,$7,$8,$9,'flagged',$10,$11,$12)`,[tid,pid,doc,step,number,n,json(anchor),text.slice(0,4000),key,c.user.id,person(c.user),c.source])
+  return {id:tid,number}
 }
 async function setThread(c,status){
   const i=c.input,board=await loadBoard(c.q,c.access.project),{doc,step}=deliverableOf(c,board,i.deliverable)

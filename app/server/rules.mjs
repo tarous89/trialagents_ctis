@@ -137,7 +137,10 @@ export const inputs={
   'comment.create':z.strictObject({deliverable,text:text(4000).min(1),version:z.int().positive(),
     anchor:z.strictObject({section:sectionId.optional(),quote:text(2000).optional(),parts:z.array(z.unknown()).max(20).optional(),region:z.unknown().optional()}).default({}),
     mentions:z.array(z.email()).max(20).default([])}),
-  'thread.reply':z.strictObject({deliverable,number:z.int().positive(),text:text(4000).min(1),mentions:z.array(z.email()).max(20).default([])}),
+  // A reply to a thread (number), or to a checklist item or a Source QC fact (check: C01, P02, S03, F<fact index>), which
+  // gets its thread on the first reply.
+  'thread.reply':z.strictObject({deliverable,number:z.int().positive().optional(),check:z.string().regex(/^([CPS][0-9][0-9.]{0,9}|F[0-9]{1,4})$/).optional(),
+    text:text(4000).min(1),mentions:z.array(z.email()).max(20).default([])}).refine(x=>!!x.number!==!!x.check,'give either number or check'),
   // People edit their own comments and replies (not the assistant's findings).
   'comment.edit':z.strictObject({deliverable,number:z.int().positive(),text:text(4000).min(1)}),
   'reply.edit':z.strictObject({deliverable,number:z.int().positive(),reply:z.int().positive(),text:text(4000).min(1)}),

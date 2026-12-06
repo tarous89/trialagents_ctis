@@ -68,30 +68,59 @@ function paper(){
     +'</article>'
 }
 
-// ---------- the step's own view, next to the comments ----------
-// Each step shows what the user reviews in it: Draft the text (missing information highlighted), Checklist the
-// checklist, Source QC the evidence for every fact, Style the Word package. Comments are in every step.
+// ---------- the Review list ----------
+// One list in every step: checklist results, Source QC facts that need a look, findings and comments. One item is one
+// thread: a checklist item and the finding raised with it share the key check-<id>, and replying to a checklist item or
+// a fact opens its thread (flagged, so a reply never stops the document). Labels: Passed, Flagged, Input required,
+// Comment; Not applicable and Checked in Source QC are outcomes under a quiet Other, never shown as Passed.
 const kindLabel={source:'From a source',standard:'Standard wording',user:'Supplied by you',site:'Completed by the site',blank:'Left blank'}
 const resultLabel={finding:'Needs your input',not_checked:'Not checked',fixed:'Fixed',passed:'Passed',source_qc:'Checked in Source QC',not_applicable:'Not applicable'}
-function stepView(){
-  const {data}=ctx,v=data.version,type=data.step.type
-  if(!v)return null
-  if(type==='checklist'&&v.checklist?.length)return {label:'Checklist',count:v.checklist.filter(x=>['finding','not_checked'].includes(x.result)).length,html:checklistPanel}
-  if(type==='qc'&&v.claims?.length)return {label:'Sources',count:v.claims.length,html:sourcesPanel}
-  if(type==='style')return {label:'Package',count:null,html:packagePanel}
-  return null
+const reviewLabel={required:'Input required',comment:'Comment',flagged:'Flagged',passed:'Passed',other:'Other'}
+const reviewOrder=['required','comment','flagged','passed','other']
+const checkKey=t=>t.key?.startsWith('check-')?t.key.slice(6):null
+// A person's own comment is a Comment; an AI finding, or a thread on a checklist item or fact, goes by its severity.
+const threadLabel=t=>t.kind==='comment'&&!checkKey(t)?'comment':t.severity==='flagged'?'flagged':'required'
+function reviewItems(){
+  const {data}=ctx,v=data.version,threads=ctx.history?data.threads:data.threads.filter(t=>t.status==='open')
+  const items=threads.map(t=>({label:threadLabel(t),thread:t,check:checkKey(t)}))
+  const held=new Set(items.map(x=>x.check).filter(Boolean))
+  for(const x of v?.checklist??[]){
+    if(held.has(x.id))continue
+    items.push({label:['passed','fixed'].includes(x.result)?'passed':x.result==='finding'?'required':x.result==='not_checked'?'flagged':'other',check:x.id,item:x})
+  }
+  if(data.step.type==='qc')(v?.claims??[]).forEach((c,i)=>{
+    if(!held.has('F'+i)&&(c.located===false||c.source?.checked===false))items.push({label:'flagged',check:'F'+i,fact:c,index:i})
+  })
+  return items
 }
-function checklistPanel(){
-  const items=ctx.data.version.checklist,by=r=>items.filter(x=>x.result===r)
-  const order=['finding','not_checked','fixed','passed','source_qc','not_applicable']
-  const attention=by('finding').length+by('not_checked').length
-  const filter=ctx.checkFilter??(attention?'attention':'all')
-  const shown=filter==='attention'?items.filter(x=>['finding','not_checked'].includes(x.result)):items
-  const row=x=>'<li class="checkitem r-'+x.result+'"'+(x.section?' data-goto-section="'+E(x.section)+'" tabindex="0"':'')+'><span class="checkstate">'+E(resultLabel[x.result]??x.result)+'</span>'
-    +'<div><b>'+E(x.id)+'</b> '+inline(x.text||'')+(x.note?'<small>'+E(x.note)+'</small>':'')+(x.section?'<small class="goto">'+icon('arrow')+' '+E(x.section)+'</small>':'')+'</div></li>'
-  return '<div class="stepsummary">'+order.filter(r=>by(r).length).map(r=>'<span class="sumchip r-'+r+'">'+by(r).length+' '+E(resultLabel[r].toLowerCase())+'</span>').join('')+'</div>'
-    +'<div class="segmented" role="group" aria-label="Show"><button type="button" data-check-filter="attention" class="'+(filter==='attention'?'on':'')+'">Needs attention ('+attention+')</button><button type="button" data-check-filter="all" class="'+(filter==='all'?'on':'')+'">All ('+items.length+')</button></div>'
-    +(shown.length?'<ul class="checklist">'+[...shown].sort((a,b)=>order.indexOf(a.result)-order.indexOf(b.result)).map(row).join('')+'</ul>':'<p class="nothreads">Nothing needs your attention: every item passed, was fixed, or is checked in Source QC.</p>')
+// Verified facts are a count with a filter, not one item each.
+const verifiedFacts=v=>(v?.claims??[]).filter(c=>c.located!==false&&c.source?.checked!==false).length
+function reviewList(card){
+  const {data}=ctx,v=data.version,items=reviewItems(),count=l=>items.filter(x=>x.label===l).length
+  const facts=data.step.type==='qc'?verifiedFacts(v):0
+  const filter=ctx.reviewFilter??'all'
+  const chip=(f,label,n,quiet)=>'<button type="button" data-review-filter="'+f+'" class="'+(filter===f?'on':'')+(quiet?' quiet':'')+'" aria-pressed="'+(filter===f)+'">'+label+(n!=null?' <span>'+n+'</span>':'')+'</button>'
+  const chips='<div class="reviewfilters" role="group" aria-label="Show">'+chip('all','All',items.length)
+    +[['required','Input required'],['flagged','Flagged'],['passed','Passed'],['comment','Comments']].filter(([l])=>count(l)).map(([l,t])=>chip(l,t,count(l))).join('')
+    +(facts?chip('facts','Facts verified',facts):'')+(count('other')?chip('other','Other',count('other'),true):'')+'</div>'
+  if(filter==='facts')return chips+sourcesPanel()
+  const shown=items.filter(x=>filter==='all'||x.label===filter).sort((a,b)=>reviewOrder.indexOf(a.label)-reviewOrder.indexOf(b.label)||(a.thread?.number??1e6)-(b.thread?.number??1e6))
+  return chips+(shown.length?shown.map(x=>x.thread?card(x.thread,x.label):checkCard(x)).join('')
+    :'<p class="nothreads">'+(v?filter==='all'?'Nothing to review yet. Select any words in the document to comment on them.':'Nothing here.':'Comments open once the step has run.')+'</p>')
+}
+// A checklist item or a fact without a thread yet: its result, and a reply box that opens its thread.
+function checkCard(x){
+  const canComment=!!ctx.data.role&&ctx.data.version?.n===ctx.data.versions.at(-1)?.n
+  const sub=x.item?(x.item.result==='fixed'?'Passed · corrected':x.label==='other'||x.item.result==='not_checked'?resultLabel[x.item.result]:reviewLabel[x.label])
+    :x.fact.located===false?'Flagged · not found in the text':'Flagged · passage not found in the source'
+  const section=x.item?.section??x.fact?.section
+  const key='c:'+x.check
+  return '<article class="threadcard reviewitem r-'+x.label+'" data-check-item="'+E(x.check)+'"><div class="threadHead"><span class="personTile auto">'+icon('spark')+'</span><div><b>TrialAgents AI</b><div class="threadKind">'+icon(x.label==='passed'?'check':'flag')+E(sub)+'</div></div><span class="threadnum">'+E(x.item?x.check:'Fact')+'</span></div>'
+    +(x.item?'<p>'+inline(x.item.text||'')+'</p>'+(x.item.note?'<p class="muted">'+inline(x.item.note)+'</p>':'')
+      :'<p><button type="button" class="link" data-claim="'+x.index+'">'+E(x.fact.text)+'</button></p>')
+    +(section?'<button type="button" class="textbtn goto" data-goto-section="'+E(section)+'">'+icon('arrow')+' '+E(section)+'</button>':'')
+    +(canComment?'<form class="replyform" data-check-reply="'+E(x.check)+'"><textarea name="text" rows="1" maxlength="4000" placeholder="Reply…" aria-label="Reply to '+E(x.check)+'">'+E(ctx.drafts[key]??'')+'</textarea><button class="sendbtn" aria-label="Send reply" title="Send reply (Enter)">'+icon('send')+'</button></form>':'')
+    +'</article>'
 }
 function sourcesPanel(){
   const claims=ctx.data.version.claims,count=k=>claims.filter(c=>c.kind===k).length
@@ -100,7 +129,7 @@ function sourcesPanel(){
   const sel=ctx.claim!=null?claims[ctx.claim]:null
   return '<div class="stepsummary"><span class="sumchip">'+plural(claims.length,'fact')+'</span>'+[...sources].map(([n,k])=>'<span class="sumchip k-source">'+k+' from '+E(n)+'</span>').join('')
     +(count('standard')?'<span class="sumchip k-standard">'+count('standard')+' standard wording</span>':'')+(count('user')?'<span class="sumchip k-user">'+count('user')+' supplied by you</span>':'')+'</div>'
-    +(sel?factCard(sel):'<p class="panelhint">Facts are underlined in the text. Point at one to see its source; click it to read the passage it comes from.</p>')
+    +(sel?'':'<p class="panelhint">Facts are underlined in the text. Point at one to see its source; click it to read the passage it comes from.</p>')
     +(lost.length?'<div class="notice">'+plural(lost.length,'fact')+' could not be found in the text:<ul class="lostfacts">'+lost.map(([c,i])=>'<li><button type="button" class="link" data-claim="'+i+'">'+E(c.text)+'</button></li>').join('')+'</ul></div>':'')
 }
 function factCard(c){
@@ -163,16 +192,18 @@ function showFactTip(el){
 }
 
 function sidebar(){
-  const {data}=ctx,canComment=!!data.role,v=data.version,open=data.threads.filter(t=>t.status==='open'),threads=ctx.history?data.threads:open
+  const {data}=ctx,canComment=!!data.role,v=data.version,open=data.threads.filter(t=>t.status==='open')
   const canEdit=data.role==='owner'||data.role==='editor',latest=v&&v.n===data.versions.at(-1)?.n
   const who=window.ctisHost?.name??'Claude or ChatGPT'
   const editor=(kind,id,text)=>'<form class="editform" data-edit-form="'+kind+'" data-id="'+E(id)+'"><textarea name="text" required maxlength="4000" rows="3">'+E(text)+'</textarea><div class="rowbtns"><button class="btn primary sm">Save</button><button type="button" class="btn sm" data-cancel-edit>Cancel</button></div></form>'
   const editing=(kind,id)=>ctx.editing?.kind===kind&&String(ctx.editing.id)===String(id)
   const editBtn=(kind,id)=>'<button type="button" class="textbtn editlink" data-edit="'+kind+'" data-id="'+E(id)+'" aria-label="Edit">'+icon('pencil')+'Edit</button>'
-  const card=t=>{
+  const card=(t,label=threadLabel(t))=>{
     const cat=t.category,meta=categories[cat],ai=t.kind==='finding',who=ai?'TrialAgents AI'+(t.source&&t.source!=='web'?' · '+t.source:''):t.actor_name
-    const isOpen=t.status==='open'
-    return '<article class="threadcard '+(ai?'finding':'usercomment')+(ctx.focus===t.number?' selected':'')+(t.pending?' pending':'')+'" style="'+tone(cat)+'" data-thread="'+t.number+'"><div class="threadHead"><span class="personTile'+(ai?' auto':'')+'">'+(ai?icon('spark'):E(initials(t.actor_name)))+'</span><div><b>'+E(who)+'</b><div class="threadKind">'+icon(meta.icon)+(t.status==='resolved'?'Resolved':meta.label)+(ai&&isOpen?' · <span class="sev '+(t.severity==='flagged'?'flagged':'required')+'" title="'+(t.severity==='flagged'?'Can be completed later: it does not stop the document':'Needs your answer before the document moves on')+'">'+(t.severity==='flagged'?'Flagged':'Input required')+'</span>':'')+'</div></div><button type="button" class="threadnum" data-focus-thread="'+t.number+'" title="Go to the text">#'+t.number+'</button></div>'
+    const isOpen=t.status==='open',check=checkKey(t)
+    const tip=label==='flagged'?'Can be completed later: it does not stop the document':label==='required'?'Needs an answer before the document moves on':'A person\'s comment: it needs an answer before the document moves on'
+    return '<article class="threadcard r-'+label+' '+(ai?'finding':'usercomment')+(ctx.focus===t.number?' selected':'')+(t.pending?' pending':'')+'" style="'+tone(cat)+'" data-thread="'+t.number+'"><div class="threadHead"><span class="personTile'+(ai?' auto':'')+'">'+(ai?icon('spark'):E(initials(t.actor_name)))+'</span><div><b>'+E(who)+'</b><div class="threadKind">'+icon(meta.icon)
+      +(t.status==='resolved'?'Resolved · ':'')+'<span class="sev '+label+'" title="'+tip+'">'+reviewLabel[label]+'</span>'+(ai&&cat!=='comment'?' · '+E(meta.label):'')+(check?' · '+E(check.startsWith('F')?'Fact':check):'')+'</div></div><button type="button" class="threadnum" data-focus-thread="'+t.number+'" title="Go to the text">#'+t.number+'</button></div>'
       +(t.anchor?.quote?'<button class="anchorQuote" data-focus-thread="'+t.number+'">'+E(t.anchor.quote)+'</button>':'')
       +(editing('comment',t.number)?editor('comment',t.number,t.text):'<p>'+inline(t.text)+(t.edited_at?' <small class="edited">(edited)</small>':'')+'</p>'+(t.mine&&isOpen&&!t.pending?editBtn('comment',t.number):''))
       +t.replies.map(r=>'<div class="reply'+(r.pending?' pending':'')+'"><b>'+E(r.by)+(r.source&&r.source!=='web'&&!/workspace$/.test(r.source)?' · '+E(r.source):'')+'</b>'
@@ -188,19 +219,18 @@ function sidebar(){
   const guide=!v||!open.length||!latest?'':'<div class="reviewGuide"><strong>'+plural(open.length,'open comment')+(replied?' · '+replied+' answered':'')+'</strong><span>'
     +(canEdit?(host==='browser'?'Reply to each comment or resolve it, then click <b>Revise and continue</b> and ask Claude or ChatGPT to continue the plan.':'Reply to each comment or resolve it, then click <b>Revise and continue</b>: '+E(who)+' writes version '+(v.n+1)+' and continues the plan.')
       :'Reply to each comment. An editor asks for the next version.')+'</span></div>'
-  // Open comments come first (they hold the document); otherwise the step's own view.
-  const view=stepView(),tab=view&&(ctx.tab??(open.length?'comments':'step'))==='step'?'step':'comments'
-  const tabs=view?'<div class="paneltabs" role="tablist"><button type="button" role="tab" data-panel="step" aria-selected="'+(tab==='step')+'">'+E(view.label)+(view.count?' <span>'+view.count+'</span>':'')+'</button>'
-    +'<button type="button" role="tab" data-panel="comments" aria-selected="'+(tab==='comments')+'">Comments'+(open.length?' <span>'+open.length+'</span>':'')+'</button></div>':'<h3>Comments</h3>'
-  const head='<div class="railTop">'+tabs+(canComment&&v&&tab==='comments'?'<button type="button" class="btn sm" data-new-thread title="Comment on the whole document">'+icon('message')+' Comment</button>':'')+'</div>'
-  if(tab==='step')return head+view.html()
+  // One Review list in every step; Style adds its Word package above it, Source QC the fact being looked at.
+  const head='<div class="railTop"><h3>Review</h3>'+(canComment&&v?'<button type="button" class="btn sm" data-new-thread title="Comment on the whole document">'+icon('message')+' Comment</button>':'')+'</div>'
+  const sel=v?.claims&&ctx.claim!=null?v.claims[ctx.claim]:null
   return head
+    +(v&&data.step.type==='style'?packagePanel():'')
+    +(sel?factCard(sel):'')
     +(data.status.sourceChanged?'<div class="notice">'+icon('redo')+' The input of this step changed after it ran. Ask '+E(window.ctisHost?.name??'the assistant')+' to run it again.</div>':'')
     +past.map(p=>'<div class="notice">Moved on past '+E(deliverableLabel(p.deliverable))+(p.open.length?': '+p.open.map(o=>'#'+o.number+' '+E(categories[o.category].label.toLowerCase())).join(', '):'')+' (asked in the chat).</div>').join('')
     +guide
     +(ctx.compose?composer():'')
-    +(threads.map(card).join('')||'<p class="nothreads">'+(v?'Select any words in the document to comment on them.':'Comments open once the step has run.')+'</p>')
-    +(data.threads.some(t=>t.status==='resolved')?'<button type="button" class="textbtn mt" data-history>'+(ctx.history?'Show open comments':'Show resolved comments')+'</button>':'')
+    +reviewList(card)
+    +(data.threads.some(t=>t.status==='resolved')?'<button type="button" class="textbtn mt" data-history>'+(ctx.history?'Show open items':'Show resolved items')+'</button>':'')
 }
 const composer=()=>'<form class="railform" id="threadform"><label class="field" for="thread-text">'+(ctx.compose?.quote?'Comment on the selected text':'Comment on the whole document')+'</label>'+(ctx.compose?.quote?'<q class="selectedquote">'+E(ctx.compose.quote)+'</q>':'')
   +'<textarea id="thread-text" name="text" required maxlength="4000" rows="3" placeholder="What should change?"></textarea><div class="rowbtns"><button class="btn primary sm">'+icon('send')+' Comment</button><button type="button" class="btn sm" data-cancel-compose>Cancel</button></div><output></output></form>'
@@ -366,7 +396,7 @@ const reopenLine=({deliverable}={})=>' If a call says to open the workspace firs
 // A fact: its card in the Sources panel, with the passage around it once loaded.
 async function openClaim(i){
   const c=ctx.data.version?.claims?.[i];if(!c)return
-  ctx.claim=i;ctx.tab='step'
+  ctx.claim=i
   document.querySelectorAll('#overlay .fact.on').forEach(x=>x.classList.remove('on'))
   document.querySelectorAll('#overlay .fact[data-claim="'+i+'"]').forEach(x=>x.classList.add('on'))
   document.querySelector('#overlay .fact[data-claim="'+i+'"]')?.scrollIntoView({block:'nearest'})
@@ -393,8 +423,7 @@ document.addEventListener('click',async e=>{
       return await openClaim(+d.claim)
     }
     if(d.claimClose!==undefined){ctx.claim=null;document.querySelectorAll('#overlay .fact.on').forEach(x=>x.classList.remove('on'));return redrawSidebar()}
-    if(d.panel){ctx.tab=d.panel;return redrawSidebar()}
-    if(d.checkFilter){ctx.checkFilter=d.checkFilter;return redrawSidebar()}
+    if(d.reviewFilter){ctx.reviewFilter=d.reviewFilter;return redrawSidebar()}
     if(d.gotoSection){const sec=$('.para[data-section="'+CSS.escape(d.gotoSection)+'"]')
       document.querySelectorAll('#overlay .para.activePara').forEach(x=>x.classList.remove('activePara'));sec?.classList.add('activePara');sec?.scrollIntoView({block:'center',behavior:'smooth'});return}
     if(b.classList.contains('para')){
@@ -408,11 +437,11 @@ document.addEventListener('click',async e=>{
     if(d.closeReader!==undefined)return closeModal()
     if(d.backReader!==undefined)return draw()
     if(d.goto){ctx.code=d.goto;ctx.n=undefined;history.replaceState(null,'','/?project='+ctx.project+'&deliverable='+d.goto);return load()}
-    if(d.focusThread){const t=ctx.data.threads.find(x=>x.number===+d.focusThread);ctx.focus=t.number;ctx.tab='comments';ctx.section=t.anchor?.section??ctx.section;redrawSidebar()
+    if(d.focusThread){const t=ctx.data.threads.find(x=>x.number===+d.focusThread);ctx.focus=t.number;if(!['all',threadLabel(t)].includes(ctx.reviewFilter??'all'))ctx.reviewFilter='all';ctx.section=t.anchor?.section??ctx.section;redrawSidebar()
       document.querySelectorAll('#overlay .para.activePara').forEach(x=>x.classList.remove('activePara'))
       const sec=$('.para[data-section="'+CSS.escape(ctx.section??'')+'"]');sec?.classList.add('activePara');sec?.scrollIntoView({block:'nearest'})
       $('[data-thread="'+t.number+'"]')?.scrollIntoView({block:'nearest'});return}
-    if(d.newThread!==undefined){ctx.compose={};ctx.tab='comments';return redrawSidebar()}
+    if(d.newThread!==undefined){ctx.compose={};return redrawSidebar()}
     if(d.cancelCompose!==undefined){ctx.compose=null;return redrawSidebar()}
     if(d.history!==undefined){ctx.history=!ctx.history;return redrawSidebar()}
     if(d.edit){ctx.editing={kind:d.edit,id:d.id};redrawSidebar();$('[data-edit-form] textarea')?.focus();return}
@@ -451,9 +480,9 @@ document.addEventListener('click',async e=>{
         if(saving.size){toast('Saving your replies…');await settled()}
         if(ctx!==c)return
         // One at a time: the server takes the project's lock for each, and the last answer then holds every reply.
-        for(const [number,text] of Object.entries(c.drafts).filter(([,t])=>t.trim())){
-          const r=await write('thread.reply',{project:c.project,input:{deliverable:c.code,number:+number,text:text.trim()}})
-          delete c.drafts[number];if(ctx===c)reviewed(r)
+        for(const [k,text] of Object.entries(c.drafts).filter(([,t])=>t.trim())){
+          const r=await write('thread.reply',{project:c.project,input:{deliverable:c.code,...(k.startsWith('c:')?{check:k.slice(2)}:{number:+k}),text:text.trim()}})
+          delete c.drafts[k];if(ctx===c)reviewed(r)
         }
         if(ctx!==c)return
         await write('revision.request',{project:c.project,input:{deliverable:c.code,n}})
@@ -467,7 +496,7 @@ document.addEventListener('click',async e=>{
     if(b.id==='selection-toolbar'){
       const picked=ctx.picked;ctx.picked=null;b.hidden=true
       if(!picked?.quote)return
-      ctx.compose={quote:picked.quote,section:picked.section};ctx.tab='comments';getSelection()?.removeAllRanges();return redrawSidebar()
+      ctx.compose={quote:picked.quote,section:picked.section};getSelection()?.removeAllRanges();return redrawSidebar()
     }
   }catch(err){toast(err.message)}
 })
@@ -493,13 +522,13 @@ document.addEventListener('mouseout',e=>{const f=ctx&&e.target.closest?.('#overl
 // The Comment button must not take the selection away when pressed.
 document.addEventListener('mousedown',e=>{if(ctx&&e.target.closest?.('#selection-toolbar'))e.preventDefault()},true)
 document.addEventListener('input',e=>{
-  const f=e.target.closest?.('[data-reply-form]');if(!ctx||!f)return
-  ctx.drafts[f.dataset.replyForm]=e.target.value
+  const f=e.target.closest?.('[data-reply-form],[data-check-reply]');if(!ctx||!f)return
+  ctx.drafts[f.dataset.replyForm??'c:'+f.dataset.checkReply]=e.target.value
   e.target.style.height='auto';e.target.style.height=Math.min(e.target.scrollHeight,160)+'px'
 })
 // Enter sends a reply; Shift+Enter starts a new line.
 document.addEventListener('keydown',e=>{
-  const f=e.target.closest?.('[data-reply-form]');if(!ctx||!f||e.key!=='Enter'||e.shiftKey||e.isComposing)return
+  const f=e.target.closest?.('[data-reply-form],[data-check-reply]');if(!ctx||!f||e.key!=='Enter'||e.shiftKey||e.isComposing)return
   e.preventDefault();f.requestSubmit()
 })
 document.addEventListener('submit',async e=>{
@@ -512,6 +541,17 @@ document.addEventListener('submit',async e=>{
     try{await optimistic(ts=>ts.find(x=>x.number===number).replies.push({text,by:me(),pending:true}),
       ()=>write('thread.reply',{project:ctx.project,input:{deliverable:ctx.code,number,text}}),'Reply added')}
     catch(err){ctx.drafts[number]=text;redrawSidebar();toast(err.message)}
+    return
+  }
+  // A reply to a checklist item or a fact: the server opens its thread (flagged) and answers with the threads.
+  if(form.dataset.checkReply){
+    e.preventDefault()
+    const check=form.dataset.checkReply,key='c:'+check,text=form.text.value.trim(),c=ctx;if(!text)return
+    delete c.drafts[key];form.querySelector('textarea').disabled=true
+    const job=write('thread.reply',{project:c.project,input:{deliverable:c.code,check,text}})
+    saving.add(job);job.finally(()=>saving.delete(job)).catch(()=>{})
+    try{const r=await job;if(ctx===c)reviewed(r,'Reply added')}
+    catch(err){if(ctx===c){c.drafts[key]=text;redrawSidebar()};toast(err.message)}
     return
   }
   if(form.dataset.editForm){
