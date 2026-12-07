@@ -3,9 +3,9 @@ id: B1_cover-letter
 name: B1 Cover letter (Part I)
 code: B1_cover-letter
 part: I
-version: '1.0'
-effective: '2026-11-29'
-use_when: The cover letter of an initial application or a substantial modification, in English or (variant = member state) in a national language. Drafted from the protocol, the application details and the other Part I documents unless the sponsor supplies it.
+version: '1.1'
+effective: '2026-12-07'
+use_when: The cover letter of an initial application or a substantial modification, in English or (variant = member state) in a national language. Always drafted (source rule generate) from the protocol, the application details and the other Part I documents.
 ---
 A letter from the sponsor to the member states concerned (CTR Annex I, section B). It does not repeat the application form: it gives the identifiers, draws attention to the trial's specific features and says where the key information is in the dossier. One to two pages. A national-language version (variant = member state code) is a faithful translation of the approved English letter (based_on), with the same content.
 
@@ -41,6 +41,13 @@ Must say: where the reference safety information is (document and section, for e
 Sources: IB or SmPC, protocol.
 Check: the reference safety information location matches the IB or SmPC version submitted.
 
+## S08 · Documents not submitted
+Fill: study
+Optional: yes
+Must say: each document the plan marks Not required (not_required in the step context), one line each with its name, its CTIS section or code and the plan's reason, for example "D3 Data safety monitoring committee charter: not submitted, because the trial has no data safety monitoring committee (protocol section 9.4)." Keep the plan's reason; do not add documents the plan does not mark. Leave the section out when the plan marks none.
+Sources: the plan (not_required in the step context), protocol.
+Check: every document the plan marks Not required is named with its reason, and no other.
+
 ## S07 · Contact and signature
 Fill: user
 Must say: the sponsor's contact person for this application (name, function, email, phone) and the signature.
@@ -53,3 +60,4 @@ Leave as placeholder: [Signature]
 - C04 The location of the reference safety information is given.
 - C05 It does not repeat the application form beyond the items above, and fits on one or two pages.
 - C06 A national-language version says the same as the approved English letter.
+- C07 Every document the plan marks Not required is named under Documents not submitted (S08) with the plan's reason.

@@ -128,6 +128,8 @@ export async function stepContext({q,project,board,catalog,deliverable,revise=fa
       // P1-1, P1-3: a generate_if_missing document is drafted only while the sponsor gives none; their file replaces it.
       ...(doc.source_rule?{source_rule:doc.source_rule}:{}),
       ...(doc.source_rule==='generate_if_missing'?{if_supplied:'If the user gives the sponsor\'s own file for this document, record it with supply_document instead of drafting: the drafted versions move to History.'}:{})},
+    // P1-4: the cover letter writes the reason of every document the plan marks Not required.
+    ...(doc.code==='B1_cover-letter'?{not_required:notRequiredOf(board,doc.id)}:{}),
     planning:{part1_scope:project.planning?.part1_scope??null,reference_package:project.planning?.reference_package??null,format_choice:project.planning?.format_choice??null},
     reference,
     step:{id:step.id,type:step.type,name:step.name,instruction:step.instruction,index:idx+1,of:info.steps.length},
@@ -163,4 +165,10 @@ export async function stepContext({q,project,board,catalog,deliverable,revise=fa
       :revise?'Save with base '+base+'. The result names the next step of this revision: follow it without waiting for the user.'
       :'Do the work, then save with save_ctis (action save_version, deliverable '+code+', base '+base+'). Nothing a person must answer stops the run: assume the standard default or leave a [[...]] placeholder, raise it as a finding, and go on. The result says what to run next: follow it without waiting for the user.'
   }
+}
+
+// P1-4: the plan's documents decided as Not required, with the reason, for the cover letter (Part I first, in plan order).
+export function notRequiredOf(board,exceptId){
+  return board.documents.filter(d=>d.not_required&&d.id!==exceptId).sort((a,b)=>(a.part==='I'?0:1)-(b.part==='I'?0:1)||a.position-b.position)
+    .map(d=>({document:d.id,code:d.code,variant:d.variant,name:d.name,part:d.part,country:d.country,reason:d.not_required}))
 }

@@ -1,7 +1,7 @@
 ---
 id: draft
 name: Draft
-version: 1.5
+version: 1.6
 effective: 2026-12-07
 use_when: Running a Draft step.
 applies_to: [draft]
@@ -12,6 +12,8 @@ Write the document from the content template, the sources and the fill levels. T
 - **Other adapted documents**: start from the reference document's content, translate it, and apply this country's content template, national notes and checklist. With `format_choice: sponsor_format`, keep the reference's structure as far as the country allows.
 - **National templates** (the content template has `national_template`): keep its structure and fixed text. Change fixed text only where the study requires it; these changes are documented later in the deviation statement.
 - **Country checklist only** (the content template has no sections): write the sections from the country's planning notes and the sources, then check against its checklist.
+- **Cover letter** (B1): the step context's `not_required` lists every document the plan marks Not required, with the plan's reason. Name each one with its reason under Documents not submitted (S08); leave the section out when the list is empty. A document left out is a comment on the version.
+- **Generated only if missing** (`document.source_rule: generate_if_missing`): draft it from the protocol while the sponsor gives none. If the user gives the sponsor's own file, record it with `supply_document` instead: the drafted versions move to History.
 - **Population:** write for the document's population (`document.population`): its procedures, risks, burden and consent route only.
 - Follow the content template's sections, in order, with the same section ids (S01, S02, …). Without a content template, choose clear sections and ids yourself.
 - `study`: write from the sources only. Use the protocol's facts exactly (numbers, visits, durations, doses). Do not invent.

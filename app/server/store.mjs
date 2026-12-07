@@ -9,7 +9,7 @@ import {applyChanges} from './content.mjs'
 import {attachUpload,attachText,searchPassages,snippet,storeFile,readFile as readStoredFile,extractText,textState,readableNote,sourceStates,receipt,sha256,kindOf,MAX_FILE_BYTES} from './sources.mjs'
 import {currentCatalog,catalogFile,submissionNote} from './catalog.mjs'
 import {fillTemplate} from './word.mjs'
-import {stepContext} from './step-context.mjs'
+import {stepContext,notRequiredOf} from './step-context.mjs'
 const DOCX='application/vnd.openxmlformats-officedocument.wordprocessingml.document'
 const extOf=mime=>mime==='application/pdf'?'.pdf':mime===DOCX?'.docx':'.txt'
 const mimeOfKind={pdf:'application/pdf',docx:DOCX,text:'text/plain'}
@@ -826,6 +826,14 @@ const ops={
     // to go ahead with it (set_reference_use).
     if(refUsed&&!refUsed.approved&&!referenceDecided(board,doc,ref)&&!i.findings.some(f=>f.key==='reference-unapproved'))
       wordFindings.push({category:'decision',severity:'flagged',key:'reference-unapproved',text:'Adapted from '+ref.document+' ('+ref.name+') v'+(runOfVersion(board,ref.document,refUsed.step,refUsed.n)??refUsed.n)+', which is not approved yet. If '+ref.document+' changes before approval, this document shows Reference changed.'})
+    // P1-4: the cover letter's Draft names every document the plan marks Not required, with the reason: one that is not
+    // in its text is a comment that does not block.
+    if(docRow.code==='B1_cover-letter'&&stepRow.type==='draft'&&!docRow.supplied){
+      const said=contentText(content).toLowerCase()
+      for(const x of notRequiredOf(board,doc))if(!said.includes(x.name.toLowerCase())&&!(x.code&&said.includes(x.code.toLowerCase())))
+        wordFindings.push({category:'missing',severity:'flagged',key:'not-required-'+x.document,...(content.sections.some(y=>y.id==='S08')?{section:'S08'}:{}),
+          text:'The plan marks '+x.document+' '+x.name+(x.code?' ('+x.code+(x.variant?' '+x.variant:'')+')':'')+' as not required: '+x.reason+' Say so, with this reason, under Documents not submitted.'})
+    }
     const findings=[...i.findings,...wordFindings.filter(w=>!i.findings.some(f=>f.key===w.key))]
     await q(`INSERT INTO ctis.version(project_id,document_id,step_id,n,content,claims,fill,file_id,basis,resources,catalog,note,actor,actor_name,source,reference,supplied,checks,run,facts,compared)
       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`,

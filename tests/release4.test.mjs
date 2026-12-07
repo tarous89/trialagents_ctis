@@ -207,3 +207,35 @@ test('P1-3: supplying a file for a generated generate_if_missing document moves 
   await assert.rejects(w('document.supply',{document:'D03',file:{name:'letter.txt',mime:'text/plain',content_base64:Buffer.from('x').toString('base64')}},'web'),
     e=>e.status===409&&/D03 is always drafted \(source rule generate\)/.test(e.message))
 })
+
+test('P1-4: the cover letter Draft is given every Not required reason and names each one',async t=>{
+  const {savePlan,r,w}=await setup(t,{code:'R4-4',countries:['IE']})
+  await savePlan([
+    {id:'D01',name:'Cover letter',part:'I',country:'EU',language:'en',code:'B1_cover-letter'},
+    {id:'D02',name:'Data safety monitoring committee charter',part:'I',country:'EU',language:'en',code:'D3_DSMB-charter',supplied:true,not_required:'The trial has no data safety monitoring committee (protocol section 9.4).'},
+    {id:'D03',name:'QP declaration on GMP',part:'I',country:'EU',language:'en',code:'F2_QP-GMP-declaration',supplied:true,not_required:'The product is manufactured in the Union.'},
+    {id:'D04',name:'Recruitment arrangements',part:'II',country:'IE',language:'en',code:'K1_recruitment-arrangements',not_required:'Participants are recruited from the sites’ own clinics only.'}])
+  const ctx=await r('step.context',{deliverable:'D01-DR'},'Claude')
+  assert.deepEqual(ctx.not_required.map(x=>[x.document,x.code,x.reason]),[
+    ['D02','D3_DSMB-charter','The trial has no data safety monitoring committee (protocol section 9.4).'],
+    ['D03','F2_QP-GMP-declaration','The product is manufactured in the Union.'],
+    ['D04','K1_recruitment-arrangements','Participants are recruited from the sites’ own clinics only.']])
+  // The content template asks for it; the Draft guide says how.
+  const tpl=ctx.content_template
+  assert.match(tpl.text,/## S08 · Documents not submitted/)
+  assert.ok(tpl.checklist.some(c=>c.id==='C07'))
+  assert.ok(ctx.instructions.some(i=>/not_required/.test(i.text)))
+
+  // A Draft that leaves one out gets a comment that does not block; the run goes on.
+  const para=text=>[{type:'paragraph',text}]
+  const v1=await w('version.save',{deliverable:'D01-DR',base:0,content:{title:'Cover letter',sections:[
+    {id:'S02',heading:'Subject',blocks:para('Initial application for trial ABC-1.')},
+    {id:'S08',heading:'Documents not submitted',blocks:[{type:'list',items:[
+      'D3 Data safety monitoring committee charter: not submitted, because the trial has no data safety monitoring committee (protocol section 9.4).',
+      'F2 QP declaration on GMP: not submitted, because the product is manufactured in the Union.']}]}]}})
+  assert.equal(v1.next.deliverable,'D01-CL')
+  const dr=await r('deliverable.read',{deliverable:'D01-DR'})
+  const missing=dr.threads.filter(x=>x.key?.startsWith('not-required-'))
+  assert.deepEqual(missing.map(x=>[x.key,x.severity,x.anchor?.section??x.section]),[['not-required-D04','flagged','S08']])
+  assert.match(missing[0].text,/D04 Recruitment arrangements \(K1_recruitment-arrangements\) as not required: Participants are recruited/)
+})
