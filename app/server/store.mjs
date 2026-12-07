@@ -179,6 +179,13 @@ async function mentionable(c,emails){
 }
 // The review threads of one deliverable as the workspace shows them; mine: the person may edit it.
 // REV-1: the [[...]] placeholders still in a version (written as text or as placeholder blocks).
+// VIEW-8: a download of a version that is not approved, or that still holds [[...]] placeholders, says DRAFT in its name
+// (Consent-form_v2_DRAFT.docx). An approval stays on its version after a later one is made (REV-12).
+const draftName=(name,draft)=>draft?String(name).replace(/(\.[A-Za-z0-9]{1,5})?$/,ext=>'_DRAFT'+ext):name
+function approvedVersion(board,doc,step,n){
+  const f=finalStatus(board,doc)
+  return (f.status===APPROVED&&f.step===step&&f.version===n)||(board.approvals.get(doc)||[]).some(a=>a.step===step&&a.n===n)
+}
 export function placeholderCount(content){
   let n=0
   const scan=t=>{n+=(String(t??'').match(/\[\[[^\]]+\]\]/g)??[]).length}
@@ -1303,10 +1310,10 @@ const ops={
   'version.file':{project:true,async run(c){
     const i=c.input,board=await loadBoard(c.q,c.access.project),{doc,step,key}=deliverableOf(c,board,i.deliverable)
     const n=i.n??board.current.get(key)?.n
-    const v=n&&await one(c.q,'SELECT file_id FROM ctis.version WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND n=$4',[c.access.project.id,doc,step,n])
+    const v=n&&await one(c.q,'SELECT file_id,content FROM ctis.version WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND n=$4',[c.access.project.id,doc,step,n])
     check(v?.file_id,'This version has no Word file',404)
     const f=await readStoredFile(c.q,v.file_id)
-    return {name:f.name,mime:f.mime,size:f.size,content_base64:f.buffer.toString('base64')}
+    return {name:draftName(f.name,!approvedVersion(board,doc,step,n)||placeholderCount(v.content)>0),mime:f.mime,size:f.size,content_base64:f.buffer.toString('base64')}
   }},
   'resources.set':{project:true,write:true,async run(c){
     requireOwner(c.access)
@@ -1429,7 +1436,7 @@ const ops={
       if(f.status!=='approved'&&!f.approved){manifest.push({document:d.id,name:d.name,status:f.status});continue}
       const v=await one(c.q,'SELECT file_id,content FROM ctis.version WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND n=$4',[c.access.project.id,d.id,f.step,f.version])
       const stored=v.file_id&&await readStoredFile(c.q,v.file_id)
-      const name=d.filename+'_v'+f.version+(stored?extOf(stored.mime):'.txt')
+      const name=draftName(d.filename+'_v'+f.version+(stored?extOf(stored.mime):'.txt'),placeholderCount(v.content)>0)
       const buffer=stored?stored.buffer:Buffer.from(contentText(v.content))
       files.push({name,buffer});manifest.push({document:d.id,name:d.name,file:name,deliverable:d.id+'-'+f.step,version:f.version,status:'approved'})
       // The redacted version for publication, when it was made from this approved version.

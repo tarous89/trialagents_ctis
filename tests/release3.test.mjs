@@ -152,3 +152,23 @@ test('Release 3: approve whatever is open, revise from Draft with changes only, 
   await w('revision.request',{deliverable:'D01-ST',n:3},'web')
   assert.equal((await w('version.save',{deliverable:'D01-DR',base:4,changes:{sections:[{id:'S01',heading:'Study',blocks:para('Short.')}]}})).version,'v5')
 })
+
+test('VIEW-8: a download that is not approved, or that holds placeholders, says DRAFT in its file name',async t=>{
+  const {w,r,finish}=await setup(t)
+  await w('version.save',{deliverable:'D01-DR',base:0,content})
+  await finish()
+  const file=()=>r('version.file',{deliverable:'D01-ST'}).then(f=>f.name)
+  assert.equal(await file(),'K1_cover-letter_IE_en_v1_DRAFT.docx','not approved, and a placeholder left')
+  await w('approval.create',{deliverable:'D01-ST',n:1},'web')
+  assert.equal(await file(),'K1_cover-letter_IE_en_v1_DRAFT.docx','approved, but [[Site contact]] is still open')
+  // v2 fills the placeholder: not approved yet, then approved.
+  await w('comment.create',{deliverable:'D01-ST',version:1,text:'Name the contact.'},'web')
+  await w('revision.request',{deliverable:'D01-ST',n:1},'web')
+  await w('version.save',{deliverable:'D01-DR',base:1,changes:{sections:[{id:'S02',heading:'Contact',blocks:para('Contact Dr Byrne at the coordinating site.')}]}})
+  await finish(1)
+  assert.equal(await file(),'K1_cover-letter_IE_en_v2_DRAFT.docx')
+  await w('approval.create',{deliverable:'D01-ST',n:2},'web')
+  assert.equal(await file(),'K1_cover-letter_IE_en_v2.docx')
+  // The approval stays on v1's file too (REV-12); it still has its placeholder.
+  assert.equal((await r('version.file',{deliverable:'D01-ST',n:1})).name,'K1_cover-letter_IE_en_v1_DRAFT.docx')
+})
