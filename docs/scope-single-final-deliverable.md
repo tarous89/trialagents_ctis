@@ -260,14 +260,14 @@ RUN-1 to RUN-20, VER-1 to VER-3, VER-6, VER-7, BOARD-1 to BOARD-6.
 
 VIEW-1 to VIEW-6, VIEW-8, COM-1 to COM-5, REV-1 to REV-12, VER-4, VER-5, RED-1 to RED-6, PERF-1.
 
-- [ ] The rendered view contains every section of the stored .docx in order, and each section id resolves to an element. (VIEW-1, VER-4)
-- [ ] After a revision, every section not named in `changes` is byte-identical to the previous version. (REV-4)
-- [ ] A finding saved with the key of a resolved thread is dropped; it is kept when that section's text changed. (REV-6)
-- [ ] A comment on rewritten text shows "earlier wording"; one on a removed section shows as detached. (VER-5)
-- [ ] After `v2`, Revise is disabled until something new is added. (REV-2)
-- [ ] A comment added during a running revision is open on the new version. (REV-3)
-- [ ] Approve on a version with open blocking comments succeeds, and the confirmation data carries the blocking and placeholder counts. (REV-1)
-- [ ] A redacted file opens in the view; the Redactions list is refused to a person who can read only the redacted file. (RED-1, RED-4)
+- [x] The rendered view contains every section of the stored .docx in order, and each section id resolves to an element. (VIEW-1, VER-4)
+- [x] After a revision, every section not named in `changes` is byte-identical to the previous version. (REV-4)
+- [x] A finding saved with the key of a resolved thread is dropped; it is kept when that section's text changed. (REV-6)
+- [x] A comment on rewritten text shows "earlier wording"; one on a removed section shows as detached. (VER-5)
+- [x] After `v2`, Revise is disabled until something new is added. (REV-2)
+- [x] A comment added during a running revision is open on the new version. (REV-3)
+- [x] Approve on a version with open blocking comments succeeds, and the confirmation data carries the blocking and placeholder counts. (REV-1)
+- [x] A redacted file opens in the view; the Redactions list is refused to a person who can read only the redacted file. (RED-1, RED-4)
 
 ### Release 4: more of Part I
 
