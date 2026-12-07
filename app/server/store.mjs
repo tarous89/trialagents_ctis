@@ -330,10 +330,18 @@ async function finalForRedaction(c,board,documentId){
   check(needsRedaction(d),documentId+' is not published in CTIS, so it needs no redacted version. If the user wants one anyway, set redact: true for it in the plan.',409)
   const f=finalStatus(board,documentId)
   check(f.status===APPROVED||f.approved,'Approve the final document of '+documentId+' first: the redacted version is made from the approved final version.',409)
+  // RED-4: what is redacted is read only by people who can read the unredacted final version.
+  check(c.access.canSeeStep(documentId,f.step),'Only people who can read the final version of '+documentId+' can prepare its redacted version.',403)
   const v=await one(c.q,'SELECT n,content,file_id,supplied FROM ctis.version WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND n=$4',[c.access.project.id,documentId,f.step,f.version])
   const file=v.file_id?await readStoredFile(c.q,v.file_id):null
   const kind=file?kindOf(file.name,file.mime):'content'
   return {d,f,v,file,kind}
+}
+// RED-2: where a redacted term stood: the sections of the final version whose text held it.
+function placesOf(content,term){
+  const t=String(term).toLowerCase(),out=[]
+  for(const s of content?.sections??[])if(sectionText(s).toLowerCase().includes(t))out.push({section:s.id,heading:s.heading??''})
+  return out
 }
 async function redactedFile(c,d,n){
   const r=await one(c.q,'SELECT n,version_n,file_id,content,method FROM ctis.redaction WHERE project_id=$1 AND document_id=$2 AND n=$3',[c.access.project.id,d.id,n])
@@ -934,10 +942,15 @@ const ops={
       final:{deliverable:d.id+'-'+f.step,version:f.version,file:file?{name:file.name,kind}:null},
       content:v.content,status:redactionStatus(board,d.id),
       previous:prev?{n:prev.n,from_version:prev.version_n,terms:prev.terms,note:prev.note}:null,
+      // RED-3: the team's comments on the redacted version, answered by the next one.
+      comments:(await c.q("SELECT text,quote,actor_name AS by,n AS on_redaction FROM ctis.redaction_comment WHERE project_id=$1 AND document_id=$2 AND status='open' ORDER BY id",[c.access.project.id,d.id])),
       instructions:guide,
       output:kind==='pdf'
         ?'The final document is a PDF. Before redacting, ask the user to choose: upload the Word version as a new supplied version (best), or redact this PDF with the pages that contain redactions turned into images (their text can no longer be copied or searched). Then save_ctis action save_redaction with document '+d.id+', terms and pdf_method: pages_as_images.'
-        :'save_ctis action save_redaction with document '+d.id+' and terms: each exact text to redact as it appears in the document, with its category. The server redacts the approved file and checks the result.'}
+        :'save_ctis action save_redaction with document '+d.id+' and terms: each exact text to redact as it appears in the document, with its category. The server redacts the approved file and checks the result.'
+          // RED-6: the terms of the earlier redacted version are offered again; RED-3: the comments change them.
+          +(prev?' Start from previous.terms (the redaction of v'+prev.version_n+'): keep each one that is still in the text, and add what is new.':'')
+          +' Apply each of comments (the team\'s comments on the earlier redacted version): add, remove or correct terms as asked.'}
   }},
   'redaction.save':{project:true,write:true,async run(c){
     check(c.access.owner||c.access.projectRole==='editor','Only the owner or a project editor can redact documents',403)
@@ -960,12 +973,14 @@ const ops={
     await q(`INSERT INTO ctis.redaction(project_id,document_id,n,step_id,version_n,file_id,content,method,terms,pages,warnings,note,actor,actor_name,source)
       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
       [pid,d.id,n,f.step,f.version,fileId,content?json(content):null,method,json(terms),json(r.pages),json(r.warnings),i.note,c.user.id,person(c.user),c.source])
+    // RED-3: the comments on the earlier redacted version are answered by this one.
+    const answered=await q("UPDATE ctis.redaction_comment SET status='answered',answered_in=$3 WHERE project_id=$1 AND document_id=$2 AND status='open' RETURNING id",[pid,d.id,n])
     await touch(c)
-    await audit(c,'document.redacted',d.id,{n,from_version:f.version,method,redactions:terms.reduce((a,t)=>a+t.count,0),pages:r.pages})
+    await audit(c,'document.redacted',d.id,{n,from_version:f.version,method,redactions:terms.reduce((a,t)=>a+t.count,0),pages:r.pages,comments_answered:answered.length})
     return {document:d.id,n,from:{deliverable:d.id+'-'+f.step,version:f.version},method,
       file:kind==='content'?base+'.txt':base+extOf(mimeOfKind[kind]),
       found:terms.filter(t=>t.count).map(t=>({text:t.text,category:t.category,count:t.count})),
-      not_found:terms.filter(t=>!t.count).map(t=>t.text),pages_as_images:r.pages,warnings:r.warnings}
+      not_found:terms.filter(t=>!t.count).map(t=>t.text),pages_as_images:r.pages,warnings:r.warnings,comments_answered:answered.length}
   }},
   // Deviation statement (only where the content template is a required national template): what the approved final
   // document changes in the national template's fixed text, and why. Made after the final document is approved.
@@ -1014,6 +1029,45 @@ const ops={
     return {name:f.name,mime:f.mime,size:f.size,content_base64:f.buffer.toString('base64')}
   }},
 
+  // RED-1, RED-2, RED-4: the redacted version in the document view: its file, its comments, and the Redactions list
+  // (term, category, place), which holds the redacted text and so goes only to people who can read the final version.
+  'redaction.read':{project:true,async run(c){
+    const i=c.input,board=await loadBoard(c.q,c.access.project),d=board.documents.find(x=>x.id===i.document)
+    check(d&&c.access.canSeeDocument(d.id),'Document '+i.document+' not found',404)
+    const n=i.n??board.redactions.get(d.id)?.n
+    check(n,'There is no redacted version of '+d.id+' yet',404)
+    const pid=c.access.project.id
+    const r=await one(c.q,'SELECT n,step_id,version_n,file_id,content,method,terms,pages,warnings,note,actor_name,source,created_at FROM ctis.redaction WHERE project_id=$1 AND document_id=$2 AND n=$3',[pid,d.id,n])
+    check(r,'Redacted version not found',404)
+    const all=await c.q('SELECT n,version_n,method,actor_name,created_at FROM ctis.redaction WHERE project_id=$1 AND document_id=$2 ORDER BY n',[pid,d.id])
+    const full=c.access.canSeeStep(d.id,r.step_id),run=v=>runOfVersion(board,d.id,r.step_id,v)??v
+    let file=null
+    if(r.file_id){const f=await readStoredFile(c.q,r.file_id);file={name:f.name,mime:f.mime,size:f.size,...(i.file&&f.mime===DOCX?{content_base64:f.buffer.toString('base64')}:{})}}
+    let terms=null
+    if(full){const v=await one(c.q,'SELECT content FROM ctis.version WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND n=$4',[pid,d.id,r.step_id,r.version_n])
+      terms=r.terms.map(t=>({text:t.text,category:t.category,reason:t.reason??'',count:t.count??null,places:placesOf(v?.content,t.text)}))}
+    const comments=await c.q('SELECT id,n,text,quote,status,answered_in,actor_name,source,created_at,actor=$3 AS mine FROM ctis.redaction_comment WHERE project_id=$1 AND document_id=$2 ORDER BY id',[pid,d.id,c.user.id])
+    const st=redactionStatus(board,d.id),editor=c.access.owner||c.access.projectRole==='editor'
+    return {document:{id:d.id,name:d.name,code:d.code,filename:d.filename,language:d.language,supplied:!!d.supplied},n:r.n,
+      redactions:all.map(x=>({n:x.n,version:'v'+run(x.version_n),method:x.method,by:x.actor_name,at:x.created_at})),
+      from:{deliverable:d.id+'-'+r.step_id,n:r.version_n,version:'v'+run(r.version_n)},method:r.method,status:st,file,
+      text:!r.file_id&&r.content?contentText(r.content):null,pages:r.pages,warnings:r.warnings,note:r.note,by:r.actor_name,at:r.created_at,
+      terms,terms_refused:!full,comments,can_comment:true,can_redact:editor&&full&&r.method!=='supplied',
+      // RED-6: out of date: the terms of this version are offered again for the new final version.
+      ...(st.status==='outdated'&&full&&r.method!=='supplied'?{offer:{final:'v'+(finalStatus(board,d.id).run??st.final),terms:r.terms.length}}:{})}
+  }},
+  'redaction.comment':{project:true,write:true,people:true,async run(c){
+    const i=c.input,board=await loadBoard(c.q,c.access.project),d=board.documents.find(x=>x.id===i.document)
+    check(d&&c.access.canSeeDocument(d.id),'Document '+i.document+' not found',404)
+    const r=await one(c.q,'SELECT n FROM ctis.redaction WHERE project_id=$1 AND document_id=$2 AND n=$3',[c.access.project.id,d.id,i.n])
+    check(r,'Redacted version not found',404)
+    const row=await one(c.q,'INSERT INTO ctis.redaction_comment(project_id,document_id,n,text,quote,actor,actor_name,source) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id',
+      [c.access.project.id,d.id,i.n,i.text,i.quote??null,c.user.id,person(c.user),c.source])
+    await touch(c)
+    await audit(c,'redaction.commented',d.id,{n:i.n,id:row.id})
+    const comments=await c.q('SELECT id,n,text,quote,status,answered_in,actor_name,source,created_at,actor=$3 AS mine FROM ctis.redaction_comment WHERE project_id=$1 AND document_id=$2 ORDER BY id',[c.access.project.id,d.id,c.user.id])
+    return {document:d.id,id:row.id,comments}
+  }},
   'redaction.file':{project:true,async run(c){
     const board=await loadBoard(c.q,c.access.project),d=board.documents.find(x=>x.id===c.input.document)
     check(d&&c.access.canSeeDocument(d.id),'Document '+c.input.document+' not found',404)

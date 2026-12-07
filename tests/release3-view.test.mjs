@@ -123,3 +123,58 @@ test('VIEW-4, VIEW-5, VIEW-6, COM-1, COM-4, REV-1, REV-2: the final version: top
   assert.equal(await page.locator('[data-approve],[data-revise]').count(),0)
   assert.deepEqual(errors,[])
 })
+
+test('RED-1, RED-2, RED-3, RED-4, RED-6: a redacted file opens in the view; the Redactions list is refused to a person who can read only the redacted file',{timeout:90000},async()=>{
+  const para=text=>[{type:'paragraph',text}]
+  const created=await dev.run(alex(),{op:'project.create',requestId:randomUUID(),input:{code:'R3-RED',name:'Release 3 redaction',countries:['IE']}},'Claude')
+  const project=created.project.id
+  await dev.run(alex(),{op:'plan.save',project,revision:created.project.revision,requestId:randomUUID(),input:{steps:[{type:'draft'},{type:'style'}],
+    documents:[{id:'D01',name:'Cover letter',part:'II',country:'IE',language:'en',code:'K1_cover-letter',redact:true}]}},'Claude')
+  const w=(op,input,source='Claude',who=alex())=>dev.run(who,{op,project,input,requestId:randomUUID()},source)
+  const r=(op,input,who=alex())=>dev.run(who,{op,project,input},'web')
+  await w('version.save',{deliverable:'D01-DR',base:0,content:{title:'',sections:[{id:'S01',heading:'Study',blocks:para('The study enrols 120 adults.')},
+    {id:'S02',heading:'Contact',blocks:para('Questions go to Jane Doe at the coordinating site.')}]}})
+  await w('version.save',{deliverable:'D01-ST',base:0})
+  await w('approval.create',{deliverable:'D01-ST',n:1},'web')
+  await w('redaction.save',{document:'D01',terms:[{text:'Jane Doe',category:'name'}]})
+  // RED-4: Sofia can read the Draft checkpoint only: the redacted file, never what was redacted.
+  await w('share.create',{email:dev.people.sofia.email,scope:'deliverable',document:'D01',step:'DR',role:'commenter'},'web')
+  const hers=await r('redaction.read',{document:'D01'},dev.people.sofia)
+  assert.equal(hers.terms,null);assert.equal(hers.terms_refused,true)
+  assert.ok(!JSON.stringify(hers).includes('Jane Doe'),'nothing of the redacted text')
+  await assert.rejects(r('redaction.context',{document:'D01'},dev.people.sofia),e=>e.status===403,'nor the unredacted text through the assistant’s context')
+  const mine=await r('redaction.read',{document:'D01'})
+  assert.deepEqual(mine.terms.map(t=>[t.text,t.category,t.places.map(p=>p.heading)]),[['Jane Doe','name',['Contact']]])
+  // RED-1: the board cell opens the view on the redacted file.
+  await page.goto(dev.url+'/?project='+project);await page.waitForSelector('#matrix [data-open-redaction="D01"]')
+  await page.click('#matrix [data-open-redaction="D01"]');await page.waitForSelector('[data-redaction-view] [data-redacted] .docxrender section.docx')
+  const shown=await page.locator('[data-redacted]').innerText()
+  assert.ok(!shown.includes('Jane Doe')&&/coordinating site/.test(shown),'the redacted text')
+  assert.equal(await page.locator('[data-redaction-view] .readerToolbar a:has-text("Download")').count(),1)
+  // RED-2: term, category and place; a click goes there.
+  assert.match(await page.locator('.redactionlist').innerText(),/Jane Doe\s*Name.*Contact/s)
+  await page.click('.redactionlist [data-red-place="S02"]');await page.waitForSelector('[data-redacted] .redfocus')
+  // RED-3: a team comment on the redaction goes to the assistant with the redaction request.
+  await page.click('[data-red-tab="comments"]');await page.fill('#red-comment','Also redact the site name.');await page.click('#red-commentform button')
+  await page.waitForSelector('#red-sidebar .threadcard:has-text("Also redact the site name.")')
+  const ctx=await r('redaction.context',{document:'D01'})
+  assert.deepEqual(ctx.comments.map(x=>x.text),['Also redact the site name.']);assert.match(ctx.output,/comments/)
+  // As Sofia: the file, no list.
+  await page.goto(dev.url+'/?as=sofia');await page.goto(dev.url+'/?project='+project);await page.waitForSelector('#matrix [data-open-redaction="D01"]')
+  await page.click('#matrix [data-open-redaction="D01"]');await page.waitForSelector('[data-redaction-view] [data-terms-refused]')
+  assert.equal(await page.locator('.redactionlist').count(),0)
+  await page.goto(dev.url+'/?as=alex')
+  // RED-6: a new final version: out of date, and the terms are offered again for it; the next redaction answers the comment.
+  await w('comment.create',{deliverable:'D01-ST',version:1,text:'Shorter.'},'web')
+  await w('revision.request',{deliverable:'D01-ST',n:1},'web')
+  await w('version.save',{deliverable:'D01-DR',base:1,changes:{sections:[{id:'S01',heading:'Study',blocks:para('120 adults.')}]}})
+  await w('version.save',{deliverable:'D01-ST',base:1})
+  await w('approval.create',{deliverable:'D01-ST',n:2},'web')
+  const old=await r('redaction.read',{document:'D01'})
+  assert.equal(old.status.status,'outdated');assert.deepEqual(old.offer,{final:'v2',terms:1})
+  await page.goto(dev.url+'/?project='+project);await page.click('#matrix [data-open-redaction="D01"]');await page.waitForSelector('[data-red-again]')
+  await page.click('[data-red-again]');await page.waitForFunction(()=>/made from v2/.test(document.querySelector('[data-redaction-view] .readertitle')?.textContent??''))
+  const now=await r('redaction.read',{document:'D01'})
+  assert.equal(now.status.status,'done');assert.deepEqual(now.terms.map(t=>t.text),['Jane Doe']);assert.equal(now.comments[0].status,'answered')
+  assert.deepEqual(errors,[])
+})

@@ -19,7 +19,7 @@ export const workspaceRequestTool='ctis_workspace_request'
 export const workspaceReadTool='ctis_workspace_read'
 export const viewReads=new Set(['account.read','preferences.read','project.list','project.read','deliverable.read','document.resources','resource.list','resource.file',
   'source.list','source.read','source.search','share.list','logs','version.file','redaction.file','deviation.file','export.package','next.step','workspace.stamp',
-  'document.history','version.facts','version.compare'])
+  'document.history','version.facts','version.compare','redaction.read'])
 export const link=(project,{deliverable}={})=>origin+'/'+(project?'?project='+project+(deliverable?'&deliverable='+encodeURIComponent(deliverable):''):'')
 
 export const instructions='TrialAgents CTIS keeps CTIS submission projects: a plan of documents (rows, named by regulatory code such as L1_SIS-ICF) and steps (columns), with versions, findings and comments. '

@@ -325,3 +325,14 @@ CREATE TABLE IF NOT EXISTS ctis.run_cancel (
  PRIMARY KEY(project_id,document_id,run),
  FOREIGN KEY(project_id,document_id) REFERENCES ctis.document ON DELETE CASCADE
 );
+
+-- RED-3: a team comment on a redacted version. The next redaction answers it: redaction.context gives the open ones to
+-- the assistant, and redaction.save marks them answered in the new redacted version.
+CREATE TABLE IF NOT EXISTS ctis.redaction_comment (
+ id bigserial PRIMARY KEY, project_id uuid NOT NULL, document_id text NOT NULL, n integer NOT NULL,
+ text text NOT NULL, quote text, actor text NOT NULL, actor_name text NOT NULL, source text NOT NULL,
+ status text NOT NULL DEFAULT 'open' CHECK(status IN ('open','answered')), answered_in integer,
+ created_at timestamptz NOT NULL DEFAULT now(),
+ FOREIGN KEY(project_id,document_id,n) REFERENCES ctis.redaction ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS redaction_comment_doc ON ctis.redaction_comment(project_id,document_id);

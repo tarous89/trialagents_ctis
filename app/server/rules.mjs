@@ -139,6 +139,8 @@ export const inputs={
     note:text(1000).default('')}),
   'deviation.file':z.strictObject({document:documentId,n:z.int().positive().optional()}),
   'redaction.file':z.strictObject({document:documentId,n:z.int().positive().optional()}),
+  'redaction.read':z.strictObject({document:documentId,n:z.int().positive().optional(),file:z.boolean().optional()}),
+  'redaction.comment':z.strictObject({document:documentId,n:z.int().positive(),text:text(4000).min(1),quote:text(2000).optional()}),
   'version.restore':z.strictObject({deliverable,n:z.int().positive(),base:z.int().positive()}),
   // file: the version's Word file comes with the read (VIEW-1, PERF-1: one request opens the document).
   'deliverable.read':z.strictObject({deliverable,n:z.int().positive().optional(),resources:z.boolean().optional(),known:z.int().positive().optional(),file:z.boolean().optional(),facts:z.boolean().optional()}),
