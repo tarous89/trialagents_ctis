@@ -553,7 +553,7 @@ const ops={
     // version it read (base). A refusal returns where the document is, so another conversation can pick it up there.
     const where=()=>{const n=nextStep(board),latest=[...info.inRun].map(([s,n])=>({step:s,n})).sort((a,b)=>info.steps.indexOf(b.step)-info.steps.indexOf(a.step))[0]
       return {run:info.latest,latest:latest?{deliverable:doc+'-'+latest.step,n:latest.n}:null,next:info.inProgress&&info.next?doc+'-'+info.next:null,next_step:n.stop?null:n.deliverable}}
-    check(i.base===curN,'A newer version of '+i.deliverable+' exists (v'+curN+'). Read it and retry.',409,{current:curN,...where()})
+    check(i.base===curN,(i.base<curN?'A newer version of '+i.deliverable+' exists (n '+curN+').':'base '+i.base+' does not match '+i.deliverable+': its current version is n '+curN+'.')+' Read it and retry with base '+curN+'.',409,{current:curN,...where()})
     let run
     if(first){
       // The first step starts a new run, unless the run in progress already has it.

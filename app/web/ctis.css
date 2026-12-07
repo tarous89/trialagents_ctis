@@ -1607,8 +1607,10 @@ main#app{min-height:0;margin-block:0;align-self:stretch;overflow-y:auto;overflow
 @media (prefers-reduced-motion:reduce){.ctis .state.running::before,.ctis .progressline .pulse{animation:none}}
 .ctis .stepcell{display:inline-flex;cursor:default}
 .ctis .workcell.merged{padding-right:12px}
-.ctis .mergedline{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.ctis .mergedline .reason{color:#4d5c6c;font-size:.82rem;max-width:520px;overflow-wrap:anywhere}
+.ctis .mergedline{display:flex;align-items:center;gap:10px;max-width:600px}
+.ctis .mergedline .state{flex:none}
+.ctis .mergedline .reason{flex:1;min-width:0;color:#4d5c6c;font-size:.82rem;line-height:1.35;overflow-wrap:anywhere}
+.ctis .mergedline .iconbtn{flex:none}
 .ctis .mergedline .iconbtn.sm{width:28px;height:28px;padding:4px}
 .ctis tr.openrow{cursor:pointer}
 .ctis tr.openrow:hover td{background:#f7fafc}

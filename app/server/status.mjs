@@ -185,7 +185,8 @@ export function canApprove(board,documentId,stepId,n){
 export const needsRedaction=d=>d.redact??publishedByDefault(d.code)
 export function redactionStatus(board,documentId){
   const d=docOf(board,documentId)
-  if(!d||!needsRedaction(d))return {status:'not_published'}
+  // A document decided as not required is not submitted, so nothing of it is published (BOARD-6).
+  if(!d||d.not_required||!needsRedaction(d))return {status:'not_published'}
   const r=board.redactions?.get(documentId)
   // The sponsor's own redacted version, given with the supplied file: done while that supplied file is current.
   if(r?.method==='supplied'){
@@ -205,7 +206,7 @@ export function redactionStatus(board,documentId){
 // The deviation statement: only where the document's content template is a required national template (needed).
 // Made from the approved final version: after_final, ready, done or outdated (as the redacted version).
 export function deviationStatus(board,documentId,needed){
-  if(!needed)return null
+  if(!needed||docOf(board,documentId)?.not_required)return null
   const f=finalStatus(board,documentId)
   if(f.status!==APPROVED&&!f.approved)return {status:'after_final'}
   const r=board.deviations?.get(documentId)
