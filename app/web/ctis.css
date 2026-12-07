@@ -1600,3 +1600,31 @@ main#app{min-height:0;margin-block:0;align-self:stretch;overflow-y:auto;overflow
 .pl #drawer .resadd .btn{white-space:nowrap}
 .pl #drawer .muted{color:#7a8794}
 .ctis .rowbtns{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px}
+/* Release 2: runs on the board (BOARD-1 to BOARD-6, RUN-8, VER-2) */
+.ctis .state.running{display:inline-flex;align-items:center;gap:6px;min-height:24px;padding:3px 10px;border-radius:999px;background:#e6f0ff;color:#1f4f8a;font-size:.82rem;font-weight:600;white-space:nowrap}
+.ctis .state.running::before{content:"";width:7px;height:7px;border-radius:50%;background:#2f6fc0;animation:ctispulse 1.4s ease-in-out infinite}
+@keyframes ctispulse{0%,100%{opacity:.35}50%{opacity:1}}
+@media (prefers-reduced-motion:reduce){.ctis .state.running::before,.ctis .progressline .pulse{animation:none}}
+.ctis .stepcell{display:inline-flex;cursor:default}
+.ctis .workcell.merged{padding-right:12px}
+.ctis .mergedline{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.ctis .mergedline .reason{color:#4d5c6c;font-size:.82rem;max-width:520px;overflow-wrap:anywhere}
+.ctis .mergedline .iconbtn.sm{width:28px;height:28px;padding:4px}
+.ctis tr.openrow{cursor:pointer}
+.ctis tr.openrow:hover td{background:#f7fafc}
+.ctis .doccell button.docname{display:block;border:0;background:none;padding:2px 5px 2px 0;font-size:1rem;font-weight:500;color:#172638;cursor:pointer;text-align:left}
+.ctis .doccell button.docname:hover{text-decoration:underline}
+.ctis .finalstate.action{color:#785000}
+.ctis .finalstate.running{color:#1f4f8a}
+.ctis .finalstate.na{color:#8592a0;font-style:italic}
+.ctis .finalnote{display:block;font-size:.75rem;color:#5b6876;line-height:1.35;margin-top:2px}
+.ctis .finalnote .outdated{color:#8a4b00;font-weight:600}
+.ctis .continuebtn{margin-top:6px;gap:4px}
+.ctis .progressline{display:flex;align-items:center;gap:12px;margin:0 0 14px;padding:10px 14px;border:1px solid #cfdcef;border-radius:8px;background:#f2f7ff;color:#1a2a3f;font-size:.92rem}
+.ctis .progressline.stopped{border-color:#ecd6a0;background:#fff8e6}
+.ctis .progressline>span:nth-child(2){flex:1;min-width:0}
+.ctis .progressline .pulse{width:9px;height:9px;flex:none;border-radius:50%;background:#2f6fc0;animation:ctispulse 1.4s ease-in-out infinite}
+.ctis .progressline.stopped .pulse{background:#c58a00;animation:none}
+#drawer .historylist .checkpoints{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:4px}
+#drawer .historylist .checkpoints li{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+#drawer .historylist .checkpoints small{color:#6a7889}

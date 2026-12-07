@@ -31,11 +31,18 @@ test('Plan: Part I and each country, statuses, final column, filters',async()=>{
   await open('/?project='+dev.ids.ex101)
   const body=await text('#matrix')
   assert.match(body,/Part I[\s\S]*Protocol synopsis[\s\S]*Approved v1/)
-  assert.match(body,/Part II · Germany[\s\S]*Action required/)
+  // Changed by design (BOARD-1, BOARD-2): step cells show Not started, Running or Done vN; the live run is on a progress
+  // line above the board; nothing shows Waiting or Action required.
+  assert.match(body,/Part II · Germany[\s\S]*Running/)
+  assert.doesNotMatch(body,/Waiting|Action required/)
+  assert.match(await text('.progressline'),/^Running: #\d+ .+ — .+ \(step \d of \d\)/)
   assert.match(body,/Part II · Spain/)
   // Supplied Part I documents and the Redacted documents column.
   assert.match(body,/Protocol[\s\S]*Provided by sponsor[\s\S]*Supplied[\s\S]*Approved v1[\s\S]*Redacted v1/)
-  assert.match(body,/Held outside/);assert.doesNotMatch(body,/Awaiting file/);assert.match(body,/Redaction of the final document needed/)
+  // BOARD-5: a supplied document has one merged cell over the steps.
+  assert.match(body,/Held outside/);assert.doesNotMatch(body,/Awaiting file/);assert.match(body,/To be supplied/)
+  assert.equal(await page.locator('#matrix tr:has-text("IMPD") td.merged').getAttribute('colspan'),'4')
+assert.match(body,/Redaction of the final document needed/)
   assert.match(await text('#matrix thead'),/Submission notes/i)
   assert.ok(await page.locator('[data-redact]').count()>=1,'approved synopsis offers Redact')
   await page.selectOption('[data-filter="country"]','ES')
@@ -45,13 +52,15 @@ test('Plan: Part I and each country, statuses, final column, filters',async()=>{
   await page.waitForFunction(()=>document.querySelectorAll('#matrix .docline').length===7)
 })
 
-test('Deliverable: threads, comment, resolve, ignore and continue; Revise and continue records the request',async()=>{
+// Changed by design (BOARD-3, VER-2, RUN-2, VER-1): a row opens the document's latest version, checkpoints open from
+// History, Ignore and continue is gone, and Revise asks for a new run on the final version.
+test('Deliverable: threads, comment, resolve; checkpoints from History; Revise and continue records the request on the final version',async()=>{
   await open('/?project='+dev.ids.ex101+'&deliverable=D04-QC')
   await page.waitForSelector('#review-sidebar .threadcard')
   assert.equal(await page.locator('.threadcard').count(),3)
-  const revise=page.locator('[data-revise]')
-  // In the browser the request is kept on the server: the next run in Claude or ChatGPT picks it up first.
-  assert.match(await revise.getAttribute('title'),/Ask Claude or ChatGPT for version \d+ .*then continue the plan/);assert.ok(!(await revise.isDisabled()))
+  // A checkpoint of a run in progress: read-only, nothing to revise or approve yet.
+  assert.equal(await page.locator('[data-revise],[data-approve],[data-continue]').count(),0)
+  assert.match(await text('.readerBottom'),/Checkpoint v1·source-qc · read-only/)
   await page.click('[data-new-thread]');await page.fill('#thread-text','Check the reimbursement wording against the manual.')
   await page.click('#threadform button.primary')
   await page.waitForFunction(()=>document.querySelectorAll('.threadcard').length===4)
@@ -67,19 +76,25 @@ test('Deliverable: threads, comment, resolve, ignore and continue; Revise and co
   await page.click('.fact.k-source');await page.waitForSelector('#review-sidebar .factcard')
   assert.match(await text('#review-sidebar .factcard'),/Woche 12.*EX-101 study protocol · v3\.0 · Schedule of activities.*The follow-up visit takes place at week 12/s)
   await page.click('[data-review-filter="all"]');await page.waitForSelector('#review-sidebar .threadcard')
-  // The Draft shows no sources: only the text, what is missing, and the comments.
-  await page.click('[data-close-reader]');await page.waitForFunction(()=>!location.search.includes('deliverable'))
-  await page.click('[data-cell="D04-DR"]');await page.waitForSelector('#review-sidebar h3')
+  // VER-2: History lists the run's checkpoints; the Draft opens from there and shows no sources.
+  await page.click('[data-history-panel]');await page.waitForSelector('#drawer .historylist')
+  assert.deepEqual(await page.locator('#drawer .checkpoints button').allInnerTexts(),['v1·draft','v1·source-qc'])
+  await page.click('#drawer [data-goto="D04-DR"]');await page.waitForFunction(()=>/D04-DR/.test(document.querySelector('#overlay .titlecode')?.textContent))
+  await page.waitForSelector('#review-sidebar h3')
   assert.equal(await page.locator('.fact, [data-review-filter="facts"], .claimtag').count(),0)
   await page.click('[data-close-reader]');await page.waitForFunction(()=>!location.search.includes('deliverable'))
-  // A Checklist step lists every item with its label: Input required first, Not applicable under a quiet Other.
-  await page.click('[data-cell="D03-CL"]');await page.waitForSelector('#review-sidebar .reviewfilters')
-  assert.match(await text('#review-sidebar .reviewfilters'),/Input required\s*1.*Passed\s*4.*Other\s*2/s)
-  // The checklist item and the finding raised with it (key check-S02) are one thread.
-  assert.match(await text('#review-sidebar .threadcard:has-text("oral solution")'),/Input required.*S02.*oral solution/s)
-  assert.equal(await page.locator('[data-check-item="S02"]').count(),0)
+  // BOARD-3: a step cell is only a status; the row opens the latest version (the synopsis: its final Source QC).
+  assert.equal(await page.locator('#matrix [data-step-cell] button, #matrix button[data-cell^="D01-DR"]').count(),0)
+  await page.click('#matrix tr[data-row="D01-QC"] td.numcell');await page.waitForSelector('#review-sidebar h3')
+  assert.match(await text('.readertitle'),/Source QC · English · v1/)
+  // A Checklist checkpoint lists every item with its label: Input required first, Not applicable under a quiet Other.
+  await page.click('[data-history-panel]');await page.click('#drawer [data-goto="D01-CL"]');await page.waitForSelector('#review-sidebar .reviewfilters')
+  assert.match(await text('#review-sidebar .reviewfilters'),/Input required\s*1.*Passed\s*3.*Other\s*1/s)
+  // The checklist item and the finding raised with it (key check-C02) are one thread.
+  assert.match(await text('#review-sidebar .threadcard:has-text("primary endpoint")'),/Input required.*C02.*primary endpoint/s)
+  assert.equal(await page.locator('[data-check-item="C02"]').count(),0)
   const status=await text('.readertitle')
-  await page.click('[data-review-filter="passed"]');assert.equal(await page.locator('.reviewitem').count(),4)
+  await page.click('[data-review-filter="passed"]');assert.equal(await page.locator('.reviewitem').count(),3)
   // Replying to a passed item opens its thread, flagged: the step's status does not change.
   // The reply box opens from the item's Reply icon (scope 0.1.22 §4).
   const passed=page.locator('.reviewitem.r-passed >> nth=0'),id=await passed.getAttribute('data-check-item')
@@ -90,16 +105,15 @@ test('Deliverable: threads, comment, resolve, ignore and continue; Revise and co
   assert.match(await text('#review-sidebar .threadcard:has-text("keep this wording")'),new RegExp('Flagged.*'+id.replace('.','\\.'),'s'))
   assert.equal(await text('.readertitle'),status)
   await page.click('[data-close-reader]');await page.waitForFunction(()=>!location.search.includes('deliverable'))
-  await page.click('[data-cell="D04-QC"]');await page.waitForSelector('#review-sidebar .threadcard')
-  // Ignore and continue closes the document and returns to the plan (scope 0.1.22 §10).
-  await page.click('[data-continue]')
+  // Revise and continue on the approved final version: in the browser the request is kept on the server and the next
+  // run in Claude or ChatGPT picks it up first; it is a new run (v2) from the first step.
+  await page.click('#matrix tr[data-row="D01-QC"] td.numcell');await page.waitForSelector('[data-revise]')
+  assert.match(await page.locator('[data-revise]').getAttribute('title'),/Ask Claude or ChatGPT for version 2 .*then continue the plan/)
+  assert.ok(!(await page.locator('[data-approve]').count()),'already approved')
+  await page.click('[data-revise]')
   await page.waitForFunction(()=>!location.search.includes('deliverable')&&!document.querySelector('#review-sidebar'))
-  await page.waitForSelector('#matrix')
-  await page.click('[data-cell="D04-QC"]');await page.waitForSelector('[data-undo-continue]')
-  assert.match(await text('.readertitle'),/Continued/)
-  await page.click('[data-undo-continue]');await page.waitForSelector('[data-continue]')
-  await page.click('[data-close-reader]')
-  await page.waitForFunction(()=>!location.search.includes('deliverable'))
+  await page.waitForSelector('#matrix tr[data-row="D01-QC"]:has-text("Revision requested")')
+  assert.match(await text('#matrix tr[data-row="D01-QC"] .finalcol'),/Revision requested[\s\S]*Revision of v1 requested/)
 })
 
 test('Edit steps adds a column; Download all holds the approved final document',async()=>{
@@ -115,9 +129,13 @@ test('Edit steps adds a column; Download all holds the approved final document',
   assert.deepEqual(heads.slice(0,3).map(h=>h.trim().toLowerCase()),['#','document','language'],'the number column comes first')
   assert.deepEqual(heads.slice(3,8).map(h=>h.trim().toLowerCase()),['draft','checklist','source qc','team review','style'],'a new step goes before Style')
   assert.match(await page.locator('#matrix .docline .numcell >> nth=0').innerText(),/^#\d+$/,'documents are numbered #1, #2, …')
-  // The approval belonged to the old last step of the protocol; its new last step must be run and approved again.
-  assert.match(await page.locator('#matrix .docline >> nth=0').innerText(),/Waiting/)
-  assert.match(await page.locator('#matrix .docline >> nth=0').innerText(),/Redaction of the final document needed/,'its redacted version waits for the new approval')
+  // Changed by design (BOARD-5): no step runs on the supplied protocol, so its approval and redaction stay.
+  const protocol=await page.locator('#matrix .docline >> nth=0').innerText()
+  assert.match(protocol,/Supplied[\s\S]*Approved v1[\s\S]*Redacted v1/);assert.doesNotMatch(protocol,/Waiting/)
+  // The synopsis now has a step its finished run did not reach: the run is unfinished and shows Paused with Continue (RUN-7, RUN-8).
+  const synopsis=page.locator('#matrix tr:has-text("Protocol synopsis")')
+  assert.match(await synopsis.locator('.finalcol').innerText(),/Paused/)
+  assert.equal(await synopsis.locator('[data-continue-run="D01"]').count(),1)
 })
 
 test('Sources: upload a file and correct details',async()=>{
@@ -137,7 +155,7 @@ test('Sharing: a commenter sees only the shared document and cannot run steps',a
   assert.equal(await page.locator('#matrix .docline').count(),1)
   assert.equal(await page.locator('[data-edit-steps]').count(),0)
   await page.click('[data-cell="D04-QC"]');await page.waitForSelector('.threadcard')
-  assert.equal(await page.locator('[data-continue]').count(),0);assert.equal(await page.locator('[data-invite]').count(),0)
+  assert.equal(await page.locator('[data-continue-run],[data-revise]').count(),0);assert.equal(await page.locator('[data-invite]').count(),0)
   await page.click('[data-close-reader]')
   await page.goto(dev.url+'/?as=alex');await page.waitForSelector('#page h1')
 })

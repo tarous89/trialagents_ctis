@@ -28,7 +28,7 @@ export async function seedExamples(run,{db}){
     {id:'D04',name:'Subject information sheet and informed consent form – adults',part:'II',country:'DE',language:'de',code:'L1_SIS-ICF',variant:'adults',filename:'L1_SIS-ICF_adults_DE_de'},
     {id:'D05',name:'Recruitment arrangements',part:'II',country:'DE',language:'en',code:'K1_recruitment-arrangements',filename:'K1_recruitment-arrangements_DE_en'},
     {id:'D07',name:'Subject information sheet and informed consent form – adults',part:'II',country:'ES',language:'es',code:'L1_SIS-ICF',variant:'adults',filename:'L1_SIS-ICF_adults_ES_es'}],
-    steps:[{type:'draft'},{type:'checklist'},{type:'qc'},{type:'style'}],not_applicable:[{document:'D01',step:'ST'},{document:'D01',step:'CL'},
+    steps:[{type:'draft'},{type:'checklist'},{type:'qc'},{type:'style'}],not_applicable:[{document:'D01',step:'ST'},
       ...['D02','D03','D06'].flatMap(d=>[{document:d,step:'QC'},{document:d,step:'ST'}]),...['D04','D05','D07'].map(d=>({document:d,step:'CL'}))]},{revision:0})
   // Part I documents supplied by the sponsor: the protocol as a PDF (approved and redacted), the IB held outside, the IMPD still to be supplied.
   const pdf=await PDFDocument.create(),font=await pdf.embedFont(StandardFonts.Helvetica),page=pdf.addPage([595,842])
@@ -42,6 +42,9 @@ export async function seedExamples(run,{db}){
   await w(alex,'document.supply',p,{document:'D03',held_outside:true,sponsor_version:'7.0'})
   const synopsis=doc('Protocol synopsis',['S01','Population','The study enrols adults aged 18 years or older with condition Y.'],['S02','Visit schedule',{type:'timeline',items:[{label:'Week 0',detail:'Baseline'},{label:'Week 6',detail:'Telephone call'},{label:'Week 12',detail:'Follow-up visit'}]}])
   await w(alex,'version.save',p,{deliverable:'D01-DR',base:0,content:synopsis})
+  // The Checklist of the synopsis: a finding raised with its checklist item (key check-C02) is one thread with it.
+  await w(alex,'version.save',p,{deliverable:'D01-CL',base:0,findings:[{category:'conflict',text:'The synopsis gives the primary endpoint at week 12; the protocol (§3) names week 16.',section:'S01',key:'check-C02'}],
+    checks:[{id:'C01',result:'passed'},{id:'C02',result:'finding',note:'Primary endpoint time point differs from the protocol.'},{id:'C03',result:'passed'},{id:'C04',result:'passed'},{id:'C05',result:'not_applicable',note:'English is the only language.'}]})
   await w(alex,'version.save',p,{deliverable:'D01-QC',base:0,content:synopsis,claims:[
     {section:'S01',text:'adults aged 18 years or older',kind:'source',source:{resource:protocol.resource,name:'EX-101 study protocol',version:'3.0',locator:'§4.1',quote:'Male or female adults aged 18 years or older.'}},
     {section:'S02',text:'Follow-up visit',kind:'source',source:{resource:protocol.resource,name:'EX-101 study protocol',version:'3.0',locator:'Schedule of activities',quote:'The follow-up visit takes place at week 12.'}}]})

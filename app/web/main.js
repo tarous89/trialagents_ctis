@@ -1,6 +1,6 @@
 // TrialAgents CTIS browser app: navigation, Projects and the document plan.
 import {call,write,exportUrl,redactedUrl,deviationUrl} from './api.js'
-import {E,$,all,icon,railIcon,host,ctry,countryName,languageName,fmtDate,plural,statusLabel,statusClass,finalLabel,categories,tone,
+import {E,$,all,icon,railIcon,host,ctry,countryName,languageName,fmtDate,plural,statusLabel,statusClass,finalLabel,finalClass,categories,tone,
   toast,modal,closeModal,drawer,closeDrawer,field,options,formData,memberStates,assistantOnly,initials,askAssistant,docNo} from './ui.js'
 import {marks,pencil,dupIcon} from './icons.js'
 import {openDeliverable,prefetchDeliverable,readerOpen,refreshReader} from './reader.js'
@@ -115,7 +115,8 @@ async function projectsPage(){
 }
 
 // Action needed: open findings or comments, a final document to approve, a redacted version to make, or input from others.
-const actionNeeded=d=>d.cells.some(c=>c.status==='action_required'&&!c.continued)||d.final.status==='awaiting_approval'
+// BOARD-1: what needs a person is on the final column: a version to review, a run that stopped, a file to supply.
+const actionNeeded=d=>['ready_for_review','paused','failed','needs_source','to_be_supplied'].includes(d.final.status)||!!d.final.outdated?.length
   ||['ready','outdated'].includes(d.redaction?.status)||['ready','outdated'].includes(d.deviation?.status)||!!d.submission_note
 
 // Archived projects: hidden by default, shown on request, each with Restore.
@@ -178,31 +179,59 @@ async function planPage(){
   // No plan yet: the same table with the default steps and no rows; it fills in as the plan is agreed in the chat.
   const empty=!plan.documents.length
   const steps=plan.steps.length?plan.steps:[{id:'DR',name:'Draft'},{id:'CL',name:'Checklist'},{id:'QC',name:'Source QC'},{id:'ST',name:'Style'}]
+  const canUse=plan.role==='owner'||plan.role==='editor'
+  const who=host==='browser'?'Claude or ChatGPT':window.ctisHost?.name??'the assistant',stepName=id=>steps.find(s=>s.id===id)?.name??id
+  // BOARD-1, BOARD-3: a step cell only shows where the document's run stands (Not started, Running, Done vN). The row
+  // opens the document's latest version; the checkpoints of every run open from History in the document.
   const cell=(d,c)=>{
     if(c.status==='not_applicable')return '<td class="workcell"><span class="state na" title="Not part of the plan for this document">Not applicable</span></td>'
-    // Supplied documents: the first step shows the sponsor's file ("Supplied") instead of a draft.
-    const label=c.supplied&&c.status!=='waiting'?(c.supplied.held_outside?'Held outside':'Supplied'):c.continued&&c.status==='action_required'?'Continued':statusLabel[c.status]
-    // Nothing to open yet: the cell says what starts it. The assistant generates documents when asked in the chat.
-    if(c.status==='waiting'&&!c.version){const tip=E(waitingTip(d,c))
-      return '<td class="workcell"><span class="waitcell tipcell" tabindex="0" aria-label="Waiting. '+tip+'" data-tip="'+tip+'"><span class="state '+statusClass.waiting+'">'+label+'</span></span></td>'}
-    return '<td class="workcell"><button type="button" class="cellbutton" data-cell="'+c.deliverable+'" title="Open '+c.deliverable+' · '+E(steps.find(s=>s.id===c.step).name)+(c.sourceChanged?' · source changed':'')+(c.flagged?' · '+plural(c.flagged,'flagged item')+' to complete later':'')+'"><span class="state '+(c.continued&&c.status==='action_required'?'ignored':statusClass[c.status])+'">'+label+(c.version&&c.status!=='waiting'?' <span class="vtag">v'+c.version+'</span>':'')+'</span>'+(c.flagged?'<span class="flagcount" aria-label="'+plural(c.flagged,'flagged item')+'">'+icon('flag')+c.flagged+'</span>':'')+'</button></td>'
+    const label=statusLabel[c.status]??c.status,v=c.status==='done'&&c.run?' <span class="vtag">v'+c.run+'</span>':''
+    const tip=c.status==='not_started'?notStartedTip(d,c):c.status==='running'?who+' is working on this step now.':stepName(c.step)+' of v'+c.run+'. Its checkpoint opens from History in the document.'
+    return '<td class="workcell"><span class="stepcell tipcell" tabindex="0" data-step-cell="'+c.deliverable+'" aria-label="'+E(stepName(c.step)+': '+label+(c.run&&c.status==='done'?' v'+c.run:'')+'. '+tip)+'" data-tip="'+E(tip)+'"><span class="state '+statusClass[c.status]+'">'+label+v+'</span></span></td>'
   }
-  const who=host==='browser'?'Claude or ChatGPT':window.ctisHost?.name??'the assistant',stepName=id=>steps.find(s=>s.id===id)?.name??id
-  const waitingTip=(d,c)=>{
-    if(c.blockedBy)return stepName(c.blockedBy)+' needs your action first: answer its comments, then ask '+who+' for a new version.'
+  const notStartedTip=(d,c)=>{
     const cells=d.cells.filter(x=>x.status!=='not_applicable'),i=cells.indexOf(c),prev=cells[i-1]
-    if(i===0&&d.supplied)return 'Provided by the sponsor: give the file to '+who+' in the chat, or add it under Sources.'
-    if(prev&&!prev.version)return 'Runs after '+stepName(prev.step)+'.'
-    if(i===0&&d.reference&&!d.reference.approved)return 'Adapted from '+docNo(d.reference.document)+', which is not approved yet. Approve it first, or ask '+who+' to go ahead with its current version.'
-    return i===0?'Ask '+who+' to generate this document.':'Ask '+who+' to run '+stepName(c.step)+' on this document.'
+    if(d.final.status==='needs_source')return 'Needs '+docNo(d.final.source)+', which the sponsor has not supplied yet.'
+    if(prev&&prev.status!=='done')return 'Runs after '+stepName(prev.step)+'.'
+    if(i===0&&d.reference&&!d.reference.approved)return 'Adapted from '+docNo(d.reference.document)+', which is not approved yet: '+who+' goes ahead with its current version and says so in a comment.'
+    return i===0?'Ask '+who+' to generate this document.':'Runs after '+stepName(prev.step)+'.'
+  }
+  // BOARD-5, BOARD-6: a supplied document and a document decided as not required have one merged cell over the steps.
+  const merged=d=>{
+    const span=' colspan="'+steps.length+'"',f=d.final,c=d.cells[0]
+    if(d.not_required)return '<td class="workcell merged"'+span+'><span class="mergedline"><span class="state na">Not required</span><span class="reason">'+E(d.not_required)+'</span>'
+      +(canUse?'<button type="button" class="iconbtn sm" data-requirement="'+d.id+'" title="Change whether '+E(docNo(d.id))+' is required" aria-label="Change whether '+E(docNo(d.id))+' is required">'+pencil+'</button>':'')+'</span></td>'
+    if(f.status==='to_be_supplied'){const tip='Provided by the sponsor: give the file to '+who+' in the chat, or add it under Sources.'
+      return '<td class="workcell merged"'+span+'><span class="mergedline tipcell" tabindex="0" data-tip="'+E(tip)+'" aria-label="To be supplied. '+E(tip)+'"><span class="state waiting">To be supplied</span></span></td>'}
+    const held=c?.supplied?.held_outside||f.status==='held_outside',name=c?.supplied?.name
+    return '<td class="workcell merged"'+span+'><span class="mergedline"><span class="state done">'+(held?'Held outside':'Supplied')+' <span class="vtag">v'+(f.run??f.version)+'</span></span>'
+      +(name&&!held?'<span class="reason" title="The sponsor\'s file">'+E(name)+'</span>':held?'<span class="reason">Kept by the sponsor</span>':'')+'</span></td>'
+  }
+  // The document's latest version: the final version (during a revision, still the previous one: BOARD-4), else the
+  // furthest checkpoint of its first run. Nothing to open before the first step has saved.
+  const latest=d=>{
+    if(d.final.version&&d.final.step)return d.id+'-'+d.final.step
+    const c=[...d.cells].reverse().find(x=>x.version&&x.status==='done')
+    return c?c.deliverable:null
   }
   const final=d=>{
-    const s=d.final,name=d.filename+(s.version?'_v'+s.version:'')+(s.ext??(steps.find(x=>x.id===s.step)?.type==='style'?'.docx':''))
-    // Before its last step has run there is nothing to open: the name and a tooltip only.
-    const last=d.cells.find(c=>c.step===s.step)
-    if(s.step&&!last?.version){const tip=E('The final document is the result of '+stepName(s.step)+'. '+waitingTip(d,last))
-      return '<td class="lastcol finalcol"><span class="fn tipcell" tabindex="0" aria-label="Final document · '+finalLabel[s.status]+'. '+tip+'" data-tip="'+tip+'"><span class="finalstate">'+finalLabel[s.status]+'</span><span class="fnametxt">'+E(name).replace(/_/g,'_<wbr>')+'</span></span></td>'}
-    return '<td class="lastcol finalcol">'+(s.step?'<button type="button" class="fn" data-cell="'+d.id+'-'+s.step+'" aria-label="'+d.id+' · Final document · '+finalLabel[s.status]+'"><span class="finalstate'+(s.status==='approved'?' isready':'')+'">'+finalLabel[s.status]+(s.status==='approved'?' v'+s.version:'')+'</span><span class="fnametxt">'+E(name).replace(/_/g,'_<wbr>')+'</span></button>':'<span class="muted">—</span>')+'</td>'
+    const s=d.final,label=finalLabel[s.status]??s.status,run=s.run??s.version
+    const name=d.filename+(run?'_v'+run:'')+(s.ext??(steps.find(x=>x.id===s.step)?.type==='style'?'.docx':''))
+    const notes=[]
+    if(s.status==='ready_for_review'&&s.open)notes.push(plural(s.open,'open comment')+(s.blocking?' · '+s.blocking+' blocking':''))
+    if(['running','revision_running','paused','failed'].includes(s.status)&&s.running)notes.push((s.status==='revision_running'||run?'v'+s.running.run+' · ':'')+E(stepName(s.running.step)))
+    if(s.status==='failed'&&s.reason)notes.push(E(s.reason))
+    if(s.status==='revision_requested')notes.push('Revision of v'+run+' requested'+(s.approved?' · v'+run+' stays approved':''))
+    if(s.status==='needs_source')notes.push('Waiting for '+E(docNo(s.source)))
+    if(s.outdated?.length)notes.push('<span class="outdated" title="'+E(s.outdated.map(o=>docNo(o.document)+' '+o.name+' has v'+o.now+' (compared with v'+o.compared+')').join('; '))+'">Outdated: '+E(s.outdated.map(o=>docNo(o.document)).join(', '))+' changed</span>')
+    if(s.reference_changed)notes.push('<span class="outdated" title="Drafted from a reference version that has since been approved">Reference changed</span>')
+    const cont=['paused','failed'].includes(s.status)&&canUse?'<button type="button" class="btn sm continuebtn" data-continue-run="'+d.id+'" title="'+(s.status==='failed'?'Try the step again':'Pick the run up where it stopped')+(host==='browser'?' (in Claude or ChatGPT)':'')+'">'+icon('play')+'Continue</button>':''
+    const state='<span class="finalstate '+(finalClass[s.status]??'')+(s.status==='approved'?' isready':'')+'">'+label+(s.status==='approved'&&run?' v'+run:'')+'</span>'
+    const sub=notes.map(n=>'<small class="finalnote">'+n+'</small>').join('')
+    const open=latest(d)
+    if(!open||['to_be_supplied','not_required'].includes(s.status))
+      return '<td class="lastcol finalcol"><span class="fn">'+state+(s.step&&s.status!=='not_required'&&s.status!=='to_be_supplied'?'<span class="fnametxt">'+E(name).replace(/_/g,'_<wbr>')+'</span>':'')+sub+'</span>'+cont+'</td>'
+    return '<td class="lastcol finalcol"><button type="button" class="fn" data-cell="'+open+'" aria-label="'+d.id+' · '+label+(run?' · v'+run:'')+'">'+state+(run?'<span class="fnametxt">'+E(name).replace(/_/g,'_<wbr>')+'</span>':'')+sub+'</button>'+cont+'</td>'
   }
   // Redacted documents for publication: made from the approved final version only (docs/TECHNICAL.md §12).
   const redacted=d=>{
@@ -236,7 +265,6 @@ async function planPage(){
     pl.reference_package?'Reference package: '+E(countryName(pl.reference_package.country))+' · '+E(languageName(pl.reference_package.language)):'',
     pl.format_choice?(pl.format_choice==='sponsor_format'?'Sponsor format kept':'Country format'):''].filter(Boolean)
   // A stored source that looks like this document's file (or its sponsor-redacted version): one click uses it.
-  const canUse=plan.role==='owner'||plan.role==='editor'
   const useSource=d=>{
     if(!canUse)return ''
     const s=d.suggested_source,r=d.suggested_redacted,label=x=>E(x.file||x.name)
@@ -248,9 +276,11 @@ async function planPage(){
   const docNotes=d=>[d.supplied?'<small class="docnote" title="Provided by the sponsor; checked, not drafted">Provided by sponsor</small>':'',useSource(d),d.population?'<small class="docnote" title="Population">'+E(popLabel(d.population))+'</small>':'',
     d.reference?'<small class="docnote'+(d.reference.approved?'':' warn')+'" title="'+(d.reference.approved?'Drafted from the approved version of '+E(docNo(d.reference.document)):E(docNo(d.reference.document))+' is not approved yet')+'">Adapted from '+E(docNo(d.reference.document))+(d.reference.approved?'':' · not approved yet')+'</small>':''].join('')
   const body=groups.map(g=>'<tbody><tr class="subrow"><th scope="rowgroup" class="grouptitle" colspan="'+(cols-2)+'"><span class="groupline"><span class="flag '+(g.part==='I'?'EU':g.country)+'">'+(g.part==='I'?'EU':'')+'</span>'+(g.part==='I'?'Part I':'Part II · '+E(countryName(g.country)))+(g.docs.some(d=>d.reference_package)?' · <span class="refpkg" title="Completed and approved first; the other packages are adapted from it">Reference package</span>':'')+'<span class="groupcount">/ '+g.docs.length+'</span></span></th><td class="lastcol finalcol"></td><td class="lastcol redcol"></td></tr>'
-    +g.docs.map(d=>'<tr class="docline"><td class="numcell">'+E(docNo(d.id))+'</td><td class="doccell"><span class="docname plain" title="'+E(d.code+(d.variant?' · '+d.variant:''))+'">'+E(d.name)+'</span>'+docNotes(d)+'</td><td><span class="outlang">'+E(languageName(d.language))+'</span><span class="variant">'+E(d.variant)+'</span></td>'+d.cells.map(c=>cell(d,c)).join('')+final(d)+redacted(d)+'</tr>').join('')+'</tbody>').join('')
+    +g.docs.map(d=>{const open=latest(d)
+      return '<tr class="docline'+(open?' openrow':'')+'"'+(open?' data-row="'+open+'"':'')+'><td class="numcell">'+E(docNo(d.id))+'</td><td class="doccell">'+(open?'<button type="button" class="docname" data-cell="'+open+'" title="Open the latest version of '+E(d.code+(d.variant?' · '+d.variant:''))+'">'+E(d.name)+'</button>':'<span class="docname plain" title="'+E(d.code+(d.variant?' · '+d.variant:''))+'">'+E(d.name)+'</span>')+docNotes(d)+'</td><td><span class="outlang">'+E(languageName(d.language))+'</span><span class="variant">'+E(d.variant)+'</span></td>'
+        +(d.supplied||d.not_required?merged(d):d.cells.map(c=>cell(d,c)).join(''))+final(d)+redacted(d)+'</tr>'}).join('')+'</tbody>').join('')
   const countries=[...new Set(plan.documents.map(d=>d.country))],langs=[...new Set(plan.documents.map(d=>d.language))]
-  return head+'<section class="sheet"><div class="sheethead"><div><h2>Document plan</h2><p id="tally">'+(empty?'No documents yet':plural(total,'document')+' · '+plural(steps.length,'step'))+(plan.summary.need_action?' · '+plan.summary.need_action+' need action':'')+'</p>'+(planInfo.length?'<p class="planinfo">'+planInfo.join(' · ')+'</p>':'')+'</div><div class="tools">'
+  return head+progressLine(plan)+'<section class="sheet"><div class="sheethead"><div><h2>Document plan</h2><p id="tally">'+(empty?'No documents yet':plural(total,'document')+' · '+plural(steps.length,'step'))+(plan.summary.need_action?' · '+plan.summary.need_action+' need action':'')+'</p>'+(planInfo.length?'<p class="planinfo">'+planInfo.join(' · ')+'</p>':'')+'</div><div class="tools">'
     +(owner&&!empty?'<button class="btn" data-edit-steps title="Choose which steps run for every document">'+icon('sliders')+'Edit steps</button>':'')
     +(empty?'':'<a class="btn primary" href="'+exportUrl(p.id)+'" title="Download every approved final document as one ZIP file">'+icon('download')+'Download all</a>')+'</div></div>'
     +(empty?'':'<div class="filterbar"><div class="filters"><span class="ficon">'+icon('filter')+'</span><select data-filter="part" aria-label="Filter by submission part">'+options([['','All parts'],['I','Part I'],['II','Part II']],f.part)+'</select>'
@@ -262,6 +292,34 @@ async function planPage(){
     +'<thead><tr class="tablehead"><th scope="col" class="numcell" title="Document number">#</th><th scope="col">Document</th><th scope="col">Language</th>'+steps.map(s=>'<th scope="col"><span class="thlabel">'+E(s.name)+(s.paused?' <small>(paused)</small>':'')+'</span></th>').join('')+'<th scope="col" class="lastcol finalcol"><span class="lasttitle">'+icon('pin')+' Final document</span></th><th scope="col" class="lastcol redcol"><span class="lasttitle" title="What others must fill in or sign, and the redacted version for publication">Submission notes</span></th></tr></thead>'
     +(body||(empty?emptyPlanRow(p,cols):'<tbody><tr><td colspan="'+cols+'" class="empty">No documents match these filters. <button class="textbtn" data-clear-filters>Clear filters</button></td></tr></tbody>'))+'</table></div>'
     +(empty?'':'<footer class="sheetfoot"><span>'+docs.length+' of '+total+' documents</span><span>'+icon('pin')+' Final document pinned</span></footer>')+'</section>'
+}
+
+// BOARD-2, RUN-8: the live run above the board: "Running: #14 Recruitment and consent — Source QC (step 3 of 4)";
+// Paused when it has not moved for 10 minutes, Failed after three refused saves, each with Continue.
+function progressLine(plan){
+  const p=plan.progress;if(!p)return ''
+  const canRun=plan.role==='owner'||plan.role==='editor'
+  const word={running:'Running',revision_running:'Revision running',paused:'Paused',failed:'Failed'}[p.status]??'Running'
+  const what=E(docNo(p.document))+' '+E(p.name)+' — '+E(p.step_name)+' (step '+p.step_index+' of '+p.steps+')'+(p.revision?' · '+E(p.version):'')
+  const stopped=p.status==='paused'||p.status==='failed'
+  return '<div class="progressline '+(stopped?'stopped':'live')+'" role="status" data-progress="'+E(p.status)+'"><span class="pulse" aria-hidden="true"></span><span><b>'+word+':</b> '+what+(p.status==='failed'&&p.reason?' · '+E(p.reason):'')+'</span>'
+    +(stopped&&canRun?'<button type="button" class="btn sm primary" data-continue-run="'+E(p.document)+'">'+icon('play')+'Continue</button>':'')+'</div>'
+}
+// RUN-8: Continue clears a failed run's refusals and, inside an assistant, posts the continue message into the chat.
+async function continueRun(document){
+  const plan=state.plan,r=await write('run.continue',{project:plan.project.id,input:{document}})
+  if(host==='browser'){toast('Ask Claude or ChatGPT to continue the plan: it picks '+docNo(document)+' up at '+r.next+'.');return render()}
+  const wc=window.ctisHost?.workspaceContext
+  askAssistant('Continue '+docNo(document)+' in TrialAgents CTIS project '+plan.project.code+': call get_ctis_step with project '+plan.project.id+(wc?' and workspace_context '+wc:'')+', without a deliverable, and follow next until it says to stop. If a call says to open the workspace first, call open_ctis with project '+plan.project.id+' and repeat the call yourself.')
+  return render()
+}
+function requirementDialog(d){
+  modal('<div class="modalhead"><div><h2 id="overlaytitle">Is '+E(docNo(d.id))+' required?</h2></div><button type="button" class="iconbtn" data-close aria-label="Close">'+icon('close')+'</button></div>'
+    +'<form class="modalbody pad gearform" id="requirementform" data-document="'+E(d.id)+'"><p class="note">'+E(d.name)+'</p>'
+    +'<label class="chk"><input type="radio" name="required" value="no"'+(d.not_required?' checked':'')+'> Not required</label>'
+    +field('Reason','<textarea name="reason" maxlength="500" rows="3">'+E(d.not_required??'')+'</textarea>','Shown on the plan. For example: not needed for a Phase I study in this country.')
+    +'<label class="chk"><input type="radio" name="required" value="yes"'+(d.not_required?'':' checked')+'> Required: '+E(window.ctisHost?.name??'the assistant')+' generates it with the plan</label>'
+    +'<output></output><div class="rowbtns"><button class="btn primary">Save</button><button type="button" class="btn" data-close>Cancel</button></div></form>')
 }
 
 // The empty plan's only row: where the documents come from, and one click to ask for them.
@@ -326,6 +384,8 @@ document.addEventListener('click',async e=>{
     if(d.tab){if(d.filterProject)state.filters[d.tab]={project:d.filterProject};return go(d.tab)}
     if(d.project)return go('plan',{project:d.project})
     if(d.cell)return go('plan',{project:state.project,deliverable:d.cell})
+    if(d.continueRun)return continueRun(d.continueRun)
+    if(d.requirement)return requirementDialog(state.plan.documents.find(x=>x.id===d.requirement))
     if(d.newProject!==undefined)return host==='browser'?newProjectDialog():askAssistant('Start a new TrialAgents CTIS project.')
     if(d.openApp!==undefined)return window.ctisHost.openLink(appLink())
     if(d.deviation){const doc=state.plan.documents.find(x=>x.id===d.deviation)
@@ -354,6 +414,10 @@ document.addEventListener('click',async e=>{
     if(await registryEvents(b,state)||await settingsEvents(b,state))return
   }catch(err){toast(err.message)}
 })
+document.addEventListener('click',e=>{
+  if(e.defaultPrevented||e.target.closest('button,a,input,select,textarea,label'))return
+  const row=e.target.closest('tr[data-row]');if(row&&state.project)go('plan',{project:state.project,deliverable:row.dataset.row})
+})
 document.addEventListener('change',e=>{
   const s=e.target.closest('[data-filter]');if(!s||!state.project)return
   state.filters[state.project][s.dataset.filter]=s.value;render()
@@ -362,6 +426,9 @@ document.addEventListener('submit',async e=>{
   const form=e.target;e.preventDefault()
   try{
     if(form.id==='projectform')return await saveProject(form)
+    if(form.id==='requirementform'){const f=formData(form),no=f.required==='no'
+      if(no&&!String(f.reason??'').trim()){form.querySelector('output').textContent='Give the reason it is not required.';return}
+      await write('document.requirement',{project:state.project,input:{document:form.dataset.document,not_required:no?f.reason.trim():null}});closeModal();toast(no?'Marked as not required':'Marked as required');return render()}
     if(form.id==='duplicateform'){const f=formData(form);const r=await write('project.duplicate',{project:form.dataset.id,input:{name:f.name,code:f.code}});closeModal();toast('Duplicated');return go('plan',{project:r.project.id})}
     if(await registrySubmit(form,state)||await settingsSubmit(form,state))return
   }catch(err){const out=form.querySelector('output');if(out)out.textContent=err.message;else toast(err.message)}
@@ -414,8 +481,8 @@ export async function checkChanges(){
   finally{watch.busy=false;nextWatch()}
 }
 // Work handed to the assistant (a message to the chat, a tool result) or a request it picks up later (Revise and
-// continue, Ignore and continue, approval) is followed by its saves.
-const handOffs=new Set(['revision.request','continue.set','approval.create','plan.save'])
+// continue, Continue, approval) is followed by its saves.
+const handOffs=new Set(['revision.request','run.continue','approval.create','plan.save'])
 window.addEventListener('ctis:expect',expectChanges)
 window.addEventListener('ctis:write',e=>{if(handOffs.has(e.detail?.op))expectChanges()})
 // Coming back to the page: one check (focus fires on every click into the view inside an assistant, so not twice in 3 s).

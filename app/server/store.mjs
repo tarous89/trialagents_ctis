@@ -61,7 +61,7 @@ function summarize(board){
   for(const d of board.documents){
     const f=finalStatus(board,d.id)
     if(['ready_for_review','failed'].includes(f.status))needAction++
-    if(f.status===APPROVED)approved++
+    if(f.status===APPROVED||f.approved)approved++
   }
   return {documents:board.documents.length,need_action:needAction,approved}
 }
@@ -253,7 +253,7 @@ async function finalForRedaction(c,board,documentId){
   check(d&&c.access.canSeeDocument(documentId),'Document '+documentId+' not found',404)
   check(needsRedaction(d),documentId+' is not published in CTIS, so it needs no redacted version. If the user wants one anyway, set redact: true for it in the plan.',409)
   const f=finalStatus(board,documentId)
-  check(f.status===APPROVED,'Approve the final document of '+documentId+' first: the redacted version is made from the approved final version.',409)
+  check(f.status===APPROVED||f.approved,'Approve the final document of '+documentId+' first: the redacted version is made from the approved final version.',409)
   const v=await one(c.q,'SELECT n,content,file_id,supplied FROM ctis.version WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND n=$4',[c.access.project.id,documentId,f.step,f.version])
   const file=v.file_id?await readStoredFile(c.q,v.file_id):null
   const kind=file?kindOf(file.name,file.mime):'content'
@@ -865,7 +865,7 @@ const ops={
     const cat=await currentCatalog(c.q),tpl=cat.contentTemplate(d),nat=tpl?.header.national_template
     check(nat,d.id+' does not use a required national template, so it needs no deviation statement.',409)
     const f=finalStatus(board,d.id)
-    check(f.status===APPROVED,'Approve the final document of '+d.id+' first: the deviation statement describes the final document.',409)
+    check(f.status===APPROVED||f.approved,'Approve the final document of '+d.id+' first: the deviation statement describes the final document.',409)
     const v=await one(c.q,'SELECT content FROM ctis.version WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND n=$4',[c.access.project.id,d.id,f.step,f.version])
     return {project:c.access.project.id,document:{id:d.id,name:d.name,code:d.code,variant:d.variant,country:d.country,language:d.language},
       final:{deliverable:d.id+'-'+f.step,version:f.version},content:v.content,
@@ -880,7 +880,7 @@ const ops={
     const cat=await currentCatalog(q),tpl=cat.contentTemplate(d),nat=tpl?.header.national_template
     check(nat,d.id+' does not use a required national template, so it needs no deviation statement.',409)
     const f=finalStatus(board,d.id)
-    check(f.status===APPROVED,'Approve the final document of '+d.id+' first.',409)
+    check(f.status===APPROVED||f.approved,'Approve the final document of '+d.id+' first.',409)
     const rows=[['Section','National template text','Change in this document','Reason'],...i.deviations.map(x=>[x.section,x.template_text,x.change,x.reason])]
     const content={title:'Deviations from the national template: '+d.name,sections:[
       {id:'S01',heading:'Document and template',blocks:[{type:'table',header:false,style:'info',rows:[
@@ -1314,7 +1314,7 @@ const ops={
     const board=await loadBoard(c.q,c.access.project),files=[],manifest=[]
     for(const d of orderedDocuments(visibleBoard(board,c.access))){
       const f=finalStatus(board,d.id)
-      if(f.status!=='approved'){manifest.push({document:d.id,name:d.name,status:f.status});continue}
+      if(f.status!=='approved'&&!f.approved){manifest.push({document:d.id,name:d.name,status:f.status});continue}
       const v=await one(c.q,'SELECT file_id,content FROM ctis.version WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND n=$4',[c.access.project.id,d.id,f.step,f.version])
       const stored=v.file_id&&await readStoredFile(c.q,v.file_id)
       const name=d.filename+'_v'+f.version+(stored?extOf(stored.mime):'.txt')

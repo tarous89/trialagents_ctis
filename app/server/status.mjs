@@ -160,9 +160,10 @@ export function finalStatus(board,documentId){
   const outdated=outdatedBy(board,documentId,info)
   // "Reference changed" and "Outdated" sit next to each other on the final version (RUN-18).
   const extra={...counts,...(outdated.length?{outdated}:{}),...(referenceChanged(board,documentId,info.steps[0])?{reference_changed:true}:{})}
-  const ok=approvals.filter(a=>a.step===last).at(-1)
-  if(ok&&ok.n===fin.n)return {status:APPROVED,step:last,...prev,...extra}
-  if(openRevision(board,documentId))return {status:REVISION_REQUESTED,step:last,...prev,...extra}
+  const ok=approvals.filter(a=>a.step===last).at(-1),approved=!!ok&&ok.n===fin.n
+  // A revision asked for on an approved version: the request shows; the approval stays on vN until vN+1 is approved (REV-12).
+  if(openRevision(board,documentId))return {status:REVISION_REQUESTED,step:last,...prev,...extra,...(approved?{approved:true}:{})}
+  if(approved)return {status:APPROVED,step:last,...prev,...extra}
   return {status:READY_FOR_REVIEW,step:last,...prev,...extra}
 }
 
@@ -193,7 +194,7 @@ export function redactionStatus(board,documentId){
   }
   const f=finalStatus(board,documentId)
   // A supplied file is final as the sponsor gave it; a generated document after its approval.
-  if(f.status!==APPROVED&&f.status!==SUPPLIED)return {status:'after_approval'}
+  if(f.status!==APPROVED&&!f.approved&&f.status!==SUPPLIED)return {status:'after_approval'}
   if(!r)return {status:'ready',version:f.version}
   const base={n:r.n,version:r.version_n,file:r.file_name??null,mime:r.file_mime??null}
   // A redaction made from a supplied file's Checklist before BOARD-5 is of the same file when it is of the same run.
@@ -206,7 +207,7 @@ export function redactionStatus(board,documentId){
 export function deviationStatus(board,documentId,needed){
   if(!needed)return null
   const f=finalStatus(board,documentId)
-  if(f.status!==APPROVED)return {status:'after_final'}
+  if(f.status!==APPROVED&&!f.approved)return {status:'after_final'}
   const r=board.deviations?.get(documentId)
   if(!r)return {status:'ready',version:f.version}
   return r.step_id===f.step&&r.version_n===f.version?{status:'done',n:r.n,version:r.version_n}:{status:'outdated',n:r.n,version:r.version_n,final:f.version}
