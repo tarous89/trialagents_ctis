@@ -87,9 +87,9 @@ test('ChatGPT exposes scoped operations and advertises the effect of replacing a
   assert.equal(tools.ctis_workspace_read._meta['openai/visibility'],'private')
   for(const name of ['ctis_reply','ctis_supply_document','ctis_record_resource','ctis_complete_resource','ctis_save_version','ctis_create_project'])
     assert.equal(tools[name].annotations.destructiveHint,false,name)
-  for(const name of ['ctis_update_project','ctis_save_plan','ctis_continue_past'])assert.equal(tools[name].annotations.destructiveHint,true,name)
-  assert.ok(!tools.ctis_save_version.inputSchema.properties.continue_past,'moving past open findings is its own operation')
-  assert.ok(!tools.ctis_continue_past.inputSchema.properties.continue_past)
+  for(const name of ['ctis_update_project','ctis_save_plan'])assert.equal(tools[name].annotations.destructiveHint,true,name)
+  // RUN-2: nothing stops a run, so there is nothing to move past.
+  assert.ok(!tools.ctis_continue_past,'ctis_continue_past is removed');assert.ok(!tools.ctis_save_version.inputSchema.properties.continue_past)
   assert.match(tools.ctis_save_plan.description,/omitted/i)
   // Only open_ctis shows the workspace; saves do not re-render it on every call of an answer.
   assert.equal(tools.open_ctis._meta['openai/outputTemplate'],tools.open_ctis._meta.ui.resourceUri)

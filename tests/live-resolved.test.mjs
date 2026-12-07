@@ -59,6 +59,7 @@ test('§2: the change stamp moves with every change, and says whether someone el
   await assert.rejects(run(stranger,{op:'workspace.stamp',project,input:{}},'web'),e=>e.status===404||e.status===403)
 })
 
+// Changed by design (RUN-3, VER-1): a step saves once per run, so each later report is a new run (Draft, then Checklist).
 test('§8: a finding a person resolved is ignored; one the run resolved is raised again',async t=>{
   const {w,r}=await setup(t)
   const finding={category:'missing',severity:'input_required',text:'Add the sponsor contact person.',section:'S01',key:'contact'}
@@ -69,33 +70,38 @@ test('§8: a finding a person resolved is ignored; one the run resolved is raise
   const ctx=await r('step.context',{deliverable:'D01-CL'})
   assert.deepEqual(ctx.resolved_by_people.map(x=>x.number),[number])
   assert.match(ctx.resolved_rule,/treat it as ignored/)
-  // A later save that reports it again keeps it resolved and says so.
-  const again=await w('version.save',{deliverable:'D01-DR',base:1,content:doc('Dear committee, again.'),findings:[finding]})
+  const runOf=async(n,text,findings)=>{const dr=await w('version.save',{deliverable:'D01-DR',base:n,content:doc(text),findings});await w('version.save',{deliverable:'D01-CL',base:n});return dr}
+  await w('version.save',{deliverable:'D01-CL',base:0})
+  // A later run that reports it again keeps it resolved and says so.
+  const again=await runOf(1,'Dear committee, again.',[finding])
   assert.deepEqual(again.findings,[]);assert.deepEqual(again.ignored.map(x=>x.number),[number])
   const read=await r('deliverable.read',{deliverable:'D01-DR'})
   const thread=read.threads.find(x=>x.number===number)
   assert.ok(!thread||thread.status==='resolved','still resolved')
   // A finding the run itself superseded (resolved by the system) comes back when it is reported again.
   const other={...finding,key:'date',text:'Add the date.'}
-  const third=await w('version.save',{deliverable:'D01-DR',base:2,content:doc('Dear committee 3.'),findings:[other]})
-  await w('version.save',{deliverable:'D01-DR',base:3,content:doc('Dear committee 4.'),findings:[]})
-  const fifth=await w('version.save',{deliverable:'D01-DR',base:4,content:doc('Dear committee 5.'),findings:[other]})
+  const third=await runOf(2,'Dear committee 3.',[other])
+  await runOf(3,'Dear committee 4.',[])
+  const fifth=await runOf(4,'Dear committee 5.',[other])
   assert.equal(fifth.findings[0].number,third.findings[0].number,'same thread, opened again');assert.equal(fifth.ignored,undefined)
 })
 
+// Changed by design (REV-4): the revision is asked for on the final version and runs from Draft.
 test('§8: a revision whose comments were all resolved closes with empty changes and no new version',async t=>{
   const {w,r}=await setup(t)
   await w('version.save',{deliverable:'D01-DR',base:0,content:doc('Dear committee.')})
-  const c1=await w('comment.create',{deliverable:'D01-DR',version:1,text:'Name the committee.'},'web')
-  await w('comment.create',{deliverable:'D01-DR',version:1,text:'Add the date.'},'web')
-  await w('revision.request',{deliverable:'D01-DR',n:1},'web')
-  await w('thread.resolve',{deliverable:'D01-DR',number:c1.number??1},'web')
-  const ctx=await r('step.context',{deliverable:'D01-DR',revise:true})
+  await w('version.save',{deliverable:'D01-CL',base:0})
+  const c1=await w('comment.create',{deliverable:'D01-CL',version:1,text:'Name the committee.'},'web')
+  await w('comment.create',{deliverable:'D01-CL',version:1,text:'Add the date.'},'web')
+  await w('revision.request',{deliverable:'D01-CL',n:1},'web')
+  await w('thread.resolve',{deliverable:'D01-CL',number:c1.number??1},'web')
+  const ctx=await r('step.context',{deliverable:'D01-CL',revise:true})
+  assert.equal(ctx.deliverable,'D01-DR','a revision starts at the first step')
   assert.ok(ctx.resolved_by_people?.length,'the resolved comment is listed as ignored')
   const open=ctx.threads.filter(x=>x.status!=='resolved')
-  const saved=await w('version.save',{deliverable:'D01-DR',base:1,changes:{sections:[]},addressed:open.map(x=>({thread:x.number,reply:'Left blank for you to fill in.'}))})
+  const saved=await w('version.save',{deliverable:'D01-DR',base:1,changes:{sections:[]},addressed:open.map(x=>({thread:x.number,deliverable:x.deliverable,reply:'Left blank for you to fill in.'}))})
   assert.equal(saved.unchanged,true);assert.equal(saved.n,1,'no new version')
-  const read=await r('deliverable.read',{deliverable:'D01-DR'})
+  const read=await r('deliverable.read',{deliverable:'D01-CL'})
   assert.equal(read.versions.length,1);assert.ok(!read.revision,'the request is done')
   assert.ok(read.threads.some(x=>x.replies?.some(y=>y.text==='Left blank for you to fill in.')),'the answer is posted')
   assert.notEqual((await r('next.step')).revise,true,'the run moves on')

@@ -1,10 +1,10 @@
 import {createHash,randomUUID} from 'node:crypto'
 import {z} from 'zod'
-import {check,parse,inputs,splitDeliverable,stepTypes,stepNames,uuid,planFilename} from './rules.mjs'
+import {check,parse,inputs,splitDeliverable,stepTypes,stepNames,uuid,planFilename,CtisError} from './rules.mjs'
 import {redactDocx,redactPdf,redactContent} from './redact.mjs'
 import {projectAccess,requireOwner,requireEdit,requireComment,teamActive} from './access.mjs'
 import {loadBoard,visibleBoard,effectiveResources} from './board.mjs'
-import {cell,documentStatuses,finalStatus,nextStep,canApprove,orderedDocuments,issueCount,flaggedCount,openRevision,referenceOf,inReferencePackage,applicableSteps,redactionStatus,deviationStatus,awaitingFile,needsRedaction,sourceMatches,isRedactedName,ACTION_REQUIRED,APPROVED} from './status.mjs'
+import {cell,documentStatuses,finalStatus,nextStep,canApprove,orderedDocuments,issueCount,flaggedCount,blockingCount,openRevision,referenceOf,referenceDecided,inReferencePackage,applicableSteps,redactionStatus,deviationStatus,awaitingFile,needsRedaction,sourceMatches,isRedactedName,runInfo,runState,generated,APPROVED,READY_FOR_REVIEW} from './status.mjs'
 import {applyChanges} from './content.mjs'
 import {attachUpload,attachText,searchPassages,snippet,storeFile,readFile as readStoredFile,extractText,textState,readableNote,sourceStates,receipt,sha256,kindOf,MAX_FILE_BYTES} from './sources.mjs'
 import {currentCatalog,catalogFile,submissionNote} from './catalog.mjs'
@@ -14,7 +14,7 @@ const DOCX='application/vnd.openxmlformats-officedocument.wordprocessingml.docum
 const extOf=mime=>mime==='application/pdf'?'.pdf':mime===DOCX?'.docx':'.txt'
 const mimeOfKind={pdf:'application/pdf',docx:DOCX,text:'text/plain'}
 import {enqueue,link as mailLink,mailTypes,wants} from './mail.mjs'
-import {groundClaims,checklistView} from './evidence.mjs'
+import {groundClaims,checklistView,sectionText} from './evidence.mjs'
 
 // Notifications go to the project owner (and mentioned people); the outbox checks access and switches again at send time.
 async function ownerEmail(q,project){return (await one(q,'SELECT email FROM ctis.account WHERE user_id=$1',[project.owner_id]))?.email}
@@ -59,11 +59,27 @@ const projectView=(p,extra={})=>({id:p.id,code:p.code,name:p.name,sponsor:p.spon
 function summarize(board){
   let needAction=0,approved=0
   for(const d of board.documents){
-    const st=documentStatuses(board,d.id)
-    if(st.some(s=>s.status===ACTION_REQUIRED))needAction++
-    if(finalStatus(board,d.id,st).status===APPROVED)approved++
+    const f=finalStatus(board,d.id)
+    if(['ready_for_review','failed'].includes(f.status))needAction++
+    if(f.status===APPROVED)approved++
   }
   return {documents:board.documents.length,need_action:needAction,approved}
+}
+// BOARD-2: the live run, for the progress line above the board: "Running: #14 Recruitment and consent — Source QC (step 3
+// of 4)", or Paused (with Continue) when it has not moved for 10 minutes, or Failed with the reason.
+function progressOf(board){
+  let best=null
+  for(const d of board.documents){
+    const f=finalStatus(board,d.id)
+    if(!['running','revision_running','paused','failed'].includes(f.status)||!f.running)continue
+    const info=runInfo(board,d.id),at=new Date(f.running.at??0).getTime()
+    if(best&&best.at>=at)continue
+    const step=f.running.step,stepRow=board.steps.find(s=>s.id===step)
+    best={at,document:d.id,name:d.name,status:f.status,run:f.running.run,version:'v'+f.running.run,revision:info.complete>0,
+      step,step_name:stepRow?.name??step,step_index:Math.max(1,info.steps.indexOf(step)+1),steps:info.steps.length,...(f.reason?{reason:f.reason}:{})}
+  }
+  if(!best)return null
+  const {at,...out}=best;return out
 }
 
 // Stored sources of the project that look like a supplied document's own file, or its sponsor-redacted version, for
@@ -78,7 +94,7 @@ async function withSourceSuggestions(c,view,board){
     if(!d.supplied)continue
     const fits=sources.filter(r=>!used.has(r.id)&&sourceMatches(d,r)).map(r=>({resource:r.id,name:r.name,file:r.file_name,version:r.version,redacted:isRedactedName(r.name)||isRedactedName(r.file_name)}))
     const full=fits.find(f=>!f.redacted),red=fits.find(f=>f.redacted)
-    if(d.awaiting_file&&(full||red))d.suggested_source=full??red
+    if(d.to_be_supplied&&(full||red))d.suggested_source=full??red
     if(red&&d.published&&!d.redaction?.supplied&&d.redaction?.status!=='done')d.suggested_redacted=red
   }
   return view
@@ -96,12 +112,12 @@ function planView(c,board,cat=null){
     return {...d,published:needsRedaction(d),
       cells:statuses.map(s=>{const sup=s.step===applicableSteps(board,d.id)[0]?.id&&board.current.get(cell(d.id,s.step))?.supplied
         return {...s,deliverable:d.id+'-'+s.step,issues:board.issues.get(cell(d.id,s.step))||0,flagged:board.flagged.get(cell(d.id,s.step))||0,...(sup?{supplied:{held_outside:!!sup.held_outside,name:sup.name??''}}:{})}}),
-      final:{...fin,...(mime?{ext:extOf(mime)}:{})},redaction:redactionStatus(board,d.id),submission_note:noteOf(d),deviation:deviationStatus(board,d.id,!!nationalOf(d)),...(awaitingFile(board,d)?{awaiting_file:true}:{}),
+      final:{...fin,...(mime?{ext:extOf(mime)}:{})},redaction:redactionStatus(board,d.id),submission_note:noteOf(d),deviation:deviationStatus(board,d.id,!!nationalOf(d)),...(awaitingFile(board,d)?{to_be_supplied:true}:{}),
       ...(inReferencePackage(board,d)?{reference_package:true}:{}),...(ref?{reference:{document:ref.document,approved:!!ref.approved}}:{})}
   })
   const canRun=a.owner||a.projectRole==='editor'
   return {project:projectView(a.project),role:a.owner?'owner':a.projectRole||'shared',steps:board.steps,documents,
-    summary:summarize(b),next:canRun?nextStep(board):null}
+    summary:summarize(b),progress:progressOf(b),next:canRun?nextStep(board):null}
 }
 
 // The project's sources and templates, each with what is stored: its text (from the file, an extract, pasted) and
@@ -181,6 +197,32 @@ async function threadOf(c,doc,step,number){
   const t=await one(c.q,'SELECT * FROM ctis.thread WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND number=$4',[c.access.project.id,doc,step,number])
   check(t,'Thread #'+number+' not found',404)
   return t
+}
+// A thread of a document by its number: on the step a deliverable code names, else on this step, else the one open thread
+// of the document with that number (a revision answers comments made on any step of the version).
+async function threadOfDocument(c,doc,number,deliverable,step){
+  if(deliverable){const [d,s]=deliverable.split('-');check(d===doc,'Thread '+deliverable+' #'+number+' is not on '+doc,409);return threadOf(c,doc,s,number)}
+  const here=await one(c.q,'SELECT * FROM ctis.thread WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND number=$4',[c.access.project.id,doc,step,number])
+  if(here)return here
+  const any=await c.q("SELECT * FROM ctis.thread WHERE project_id=$1 AND document_id=$2 AND number=$3 ORDER BY (status='open') DESC,created_at DESC",[c.access.project.id,doc,number])
+  check(any.length,'Thread #'+number+' not found',404)
+  check(any.length===1||any.filter(t=>t.status==='open').length===1,'Several threads of '+doc+' have number '+number+': name the deliverable (for example '+doc+'-'+any[0].step_id+').',409)
+  return any.find(t=>t.status==='open')??any[0]
+}
+// The run of one step version (status.mjs board.versions).
+const runOfVersion=(board,doc,step,n)=>board.versions?.get(doc)?.find(v=>v.step===step&&v.n===n)?.run??null
+// RUN-15: the fact sheets of the other documents with a finished version: each one's Source QC fact sheet of its latest
+// complete run. Not their text.
+async function factSheets(c,board,doc){
+  const rows=await c.q('SELECT DISTINCT ON (document_id,run) document_id,run,step_id,n,facts FROM ctis.version WHERE project_id=$1 AND facts IS NOT NULL AND document_id<>$2 ORDER BY document_id,run,n DESC',[c.access.project.id,doc])
+  const out=[]
+  for(const r of rows){
+    const info=runInfo(board,r.document_id)
+    if(!info.complete||r.run!==info.complete)continue
+    const d=board.documents.find(x=>x.id===r.document_id);if(!d||!c.access.canSeeDocument(d.id))continue
+    out.push({document:d.id,name:d.name,country:d.country,language:d.language,run:r.run,version:'v'+r.run,facts:r.facts})
+  }
+  return out
 }
 
 // ---------- operations ----------
@@ -379,11 +421,12 @@ const ops={
         [pid,s.id,s.type,s.name||stepNames[s.type],s.instruction,i,s.paused])
     await q('UPDATE ctis.step SET removed_at=now() WHERE project_id=$1 AND removed_at IS NULL AND NOT (id=ANY($2))',[pid,[...taken]])
     for(const [i,d] of documents.entries())
-      await q(`INSERT INTO ctis.document(project_id,id,name,part,country,language,variant,code,filename,position,catalog,population,based_on,supplied,redact) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
+      await q(`INSERT INTO ctis.document(project_id,id,name,part,country,language,variant,code,filename,position,catalog,population,based_on,supplied,redact,not_required) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
         ON CONFLICT(project_id,id) DO UPDATE SET name=EXCLUDED.name,part=EXCLUDED.part,country=EXCLUDED.country,language=EXCLUDED.language,variant=EXCLUDED.variant,
           code=EXCLUDED.code,filename=EXCLUDED.filename,position=EXCLUDED.position,catalog=EXCLUDED.catalog,population=EXCLUDED.population,based_on=EXCLUDED.based_on,
-          supplied=EXCLUDED.supplied,redact=EXCLUDED.redact,removed_at=NULL`,
-        [pid,d.id,d.name,d.part,d.country,d.language,d.variant,d.code,d.filename,i,json(d.catalog),d.population,d.based_on??null,d.supplied,d.redact??null])
+          supplied=EXCLUDED.supplied,redact=EXCLUDED.redact,removed_at=NULL,
+          not_required=CASE WHEN $17 THEN EXCLUDED.not_required ELSE ctis.document.not_required END`,
+        [pid,d.id,d.name,d.part,d.country,d.language,d.variant,d.code,d.filename,i,json(d.catalog),d.population,d.based_on??null,d.supplied,d.redact??null,d.not_required??null,d.not_required!==undefined])
     await q('UPDATE ctis.document SET removed_at=now() WHERE project_id=$1 AND removed_at IS NULL AND NOT (id=ANY($2))',[pid,[...docIds]])
     await q('DELETE FROM ctis.cell_na WHERE project_id=$1',[pid])
     for(const x of na)await q('INSERT INTO ctis.cell_na VALUES($1,$2,$3) ON CONFLICT DO NOTHING',[pid,x.document,x.step])
@@ -391,7 +434,8 @@ const ops={
     const countries=[...c.access.project.countries]
     for(const d of documents)if(d.part==='II'&&!countries.includes(d.country))countries.push(d.country)
     // The user's decision to go ahead with unapproved references stays (it names the reference, so a changed one asks again).
-    const keep=c.access.project.planning?.reference_use,plann=planning&&(keep?{...planning,reference_use:keep}:planning)
+    const keep=c.access.project.planning?.reference_use,answers=c.access.project.planning?.answers
+    const plann=planning&&{...planning,...(keep?{reference_use:keep}:{}),...(answers?{answers}:{})}
     await q('UPDATE ctis.project SET countries=$2'+(plann?',planning=$3':'')+' WHERE id=$1',plann?[pid,countries,json(plann)]:[pid,countries])
     const r=await bumpRevision(c,',plan_rev=plan_rev+1')
     const body={documents,steps:resolved,not_applicable:na,...(planning?{planning}:{})}
@@ -409,8 +453,21 @@ const ops={
     const board=await loadBoard(c.q,c.access.project),canRun=c.access.owner||c.access.projectRole==='editor'
     if(c.input.deliverable){const [doc,step]=splitDeliverable(c.input.deliverable);check(c.access.canSeeStep(doc,step),'Deliverable '+c.input.deliverable+' not found',404)}
     else check(canRun,'Only the owner or a project editor can run the plan. Name a deliverable you can work on.',403)
-    try{return await stepContext({q:c.q,project:c.access.project,board,catalog:await currentCatalog(c.q),deliverable:c.input.deliverable,revise:c.input.revise,canRun})}
+    let ctx
+    try{ctx=await stepContext({q:c.q,project:c.access.project,board,catalog:await currentCatalog(c.q),deliverable:c.input.deliverable,revise:c.input.revise,full:c.input.full,canRun,
+      answers:c.access.project.planning?.answers??[],factSheets:doc=>factSheets(c,board,doc)})}
     catch(e){check(false,e.message,e.status??500)}
+    // RUN-7: the run is touched when an assistant reads a step to run it. Only this document's run state row is written,
+    // so nothing else waits for it.
+    if(canRun&&ctx.deliverable&&!ctx.stop&&ctx.run&&assistantSource(c.source)){
+      const [doc,step]=ctx.deliverable.split('-')
+      await c.q(`INSERT INTO ctis.run_state(project_id,document_id,run,step_id,holder,at) VALUES($1,$2,$3,$4,$5,now())
+        ON CONFLICT(project_id,document_id) DO UPDATE SET run=EXCLUDED.run,step_id=EXCLUDED.step_id,holder=EXCLUDED.holder,at=now(),
+          refused=CASE WHEN ctis.run_state.run=EXCLUDED.run AND ctis.run_state.step_id=EXCLUDED.step_id THEN ctis.run_state.refused ELSE 0 END,
+          failed=CASE WHEN ctis.run_state.run=EXCLUDED.run AND ctis.run_state.step_id=EXCLUDED.step_id THEN ctis.run_state.failed ELSE false END`,
+        [c.access.project.id,doc,ctx.run,step,c.source])
+    }
+    return ctx
   }},
   'catalog.planning':{async run(c){
     const cat=await currentCatalog(c.q),out=cat.planning(c.input)
@@ -451,11 +508,11 @@ const ops={
   }},
   'deliverable.read':{project:true,async run(c){
     const board=await loadBoard(c.q,c.access.project),{doc,step,d,s,key}=deliverableOf(c,board,c.input.deliverable),pid=c.access.project.id
-    const versions=await c.q('SELECT n,created_at,actor_name,source,restored_from,note FROM ctis.version WHERE project_id=$1 AND document_id=$2 AND step_id=$3 ORDER BY n',[pid,doc,step])
+    const versions=await c.q('SELECT n,run,created_at,actor_name,source,restored_from,note FROM ctis.version WHERE project_id=$1 AND document_id=$2 AND step_id=$3 ORDER BY n',[pid,doc,step])
     const n=c.input.n??versions.at(-1)?.n
     // known: the version the view already holds (PERF-3). When it is the one to show, its body is not read or sent again.
     const unchanged=!!n&&c.input.known===n&&versions.some(v=>v.n===n)
-    const version=n&&!unchanged?await one(c.q,'SELECT n,content,claims,fill,file_id,basis,resources,catalog,note,past_issues,restored_from,supplied,checks,actor_name,source,created_at FROM ctis.version WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND n=$4',[pid,doc,step,n]):null
+    const version=n&&!unchanged?await one(c.q,'SELECT n,run,content,claims,fill,file_id,basis,resources,catalog,note,restored_from,supplied,checks,facts,compared,actor_name,source,created_at FROM ctis.version WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND n=$4',[pid,doc,step,n]):null
     check(!c.input.n||version||unchanged,'Version '+c.input.n+' not found',404)
     const threads=await threadsOf(c,doc,step)
     const status=documentStatuses(board,doc).find(x=>x.step===step)
@@ -468,7 +525,7 @@ const ops={
     // Flagged items stay visible: this step's, and the document's across its steps (carried into the final document).
     const flagged={step:board.flagged.get(key)||0,document:flaggedCount(board,doc)}
     // A revision asked for from the view: shown as "Revision requested" until the assistant saves the next version.
-    const rq=openRevision(board,doc,step),revision=rq?{n:rq.n,by:rq.by,at:rq.at}:null
+    const rq=openRevision(board,doc),revision=rq?{n:rq.n,run:rq.run,by:rq.by,at:rq.at,threads:rq.threads}:null
     // resources: false (the view) leaves the document's sources out; it loads them when the user opens them.
     const res=c.access.canSeeResources&&c.input.resources!==false?await effectiveResources(c.q,pid,doc):null
     // stamp: the project's change stamp as of this read (workspace.stamp), so the view knows later whether to read again.
@@ -483,74 +540,112 @@ const ops={
     const i=c.input,q=c.q,pid=c.access.project.id
     const board=await loadBoard(q,c.access.project),{doc,step,key}=deliverableOf(c,board,i.deliverable)
     requireEdit(c.access,doc,step)
+    const cur=board.current.get(key),curN=cur?.n||0
+    const docRow=board.documents.find(x=>x.id===doc),stepRow=board.steps.find(x=>x.id===step)
+    // BOARD-5: no step runs on a supplied document; its file is recorded with document.supply.
+    check(!docRow.supplied,doc+' is supplied by the sponsor: no step runs on it. Record its file with save_ctis action supply_document (a file the user gave you, a stored source, or held_outside), or ask the user to upload it in the workspace.',409)
+    check(!docRow.not_required,doc+' is not required in this plan ('+docRow.not_required+').',409)
     const statuses=documentStatuses(board,doc),st=statuses.find(x=>x.step===step)
     check(st.status!=='not_applicable',i.deliverable+' is not part of the plan for this document',409)
-    const cur=board.current.get(key),curN=cur?.n||0
-    check(i.base===curN,'A newer version of '+i.deliverable+' exists. Read it and retry.',409,{current:curN})
-    const applicable=statuses.filter(x=>x.status!=='not_applicable'),idx=applicable.findIndex(x=>x.step===step),prev=applicable[idx-1]
-    const docRow=board.documents.find(x=>x.id===doc),stepRow=board.steps.find(x=>x.id===step)
-    // A supplied document is never drafted: its first step records the sponsor's file (document.supply).
-    check(!(docRow.supplied&&idx===0),doc+' is supplied by the sponsor. Record its file with save_ctis action supply_document (a file the user gave you, a stored source, or held_outside), or ask the user to upload it in the workspace.',409)
-    if(prev){
-      check(prev.version,'Run '+doc+'-'+prev.step+' first: this step works on its output.',409,{blocked_by:doc+'-'+prev.step})
+    const info=runInfo(board,doc),idx=info.steps.indexOf(step),prevStep=info.steps[idx-1]
+    const first=idx===0,revision=first?openRevision(board,doc):null
+    // RUN-3: the order of a run. A step saves once per run, after the step before it saved in the same run, on the
+    // version it read (base). A refusal returns where the document is, so another conversation can pick it up there.
+    const where=()=>{const n=nextStep(board),latest=[...info.inRun].map(([s,n])=>({step:s,n})).sort((a,b)=>info.steps.indexOf(b.step)-info.steps.indexOf(a.step))[0]
+      return {run:info.latest,latest:latest?{deliverable:doc+'-'+latest.step,n:latest.n}:null,next:info.inProgress&&info.next?doc+'-'+info.next:null,next_step:n.stop?null:n.deliverable}}
+    check(i.base===curN,'A newer version of '+i.deliverable+' exists (v'+curN+'). Read it and retry.',409,{current:curN,...where()})
+    let run
+    if(first){
+      // The first step starts a new run, unless the run in progress already has it.
+      check(!(info.inProgress&&info.inRun.has(step)),doc+' is in the middle of run '+info.latest+': '+(info.next?'continue with '+doc+'-'+info.next:'it is finished')+'.',409,where())
+      run=info.latest+1
+    }else{
+      run=info.latest
+      check(run>0&&info.inProgress,info.latest?doc+' v'+info.complete+' is complete. A new version starts from '+doc+'-'+info.steps[0]+'.':'Run '+doc+'-'+info.steps[0]+' first: '+i.deliverable+' works on its output.',409,{blocked_by:doc+'-'+info.steps[0],...where()})
+      check(!info.inRun.has(step),i.deliverable+' was already saved in this run (v'+info.latest+'). '+(info.next?'Continue with '+doc+'-'+info.next+'.':''),409,where())
+      check(info.inRun.has(prevStep),'Run '+doc+'-'+prevStep+' first: this step works on its output.',409,{blocked_by:doc+'-'+prevStep,...where()})
     }
+    const prev=prevStep?{step:prevStep,version:info.inRun.get(prevStep)}:null
     // A requested revision that needs no change (every comment was resolved, so ignored, or answered without a change):
-    // empty changes close the request without a new version, so later steps are not marked as changed, and the run
-    // moves on. The answers in addressed are still posted.
+    // empty changes close the request without a new run, and the run moves on. The answers in addressed are still posted.
     const nothing=i.changes&&!i.content&&!i.changes.sections.length&&!i.changes.remove.length&&i.changes.title===undefined
-    if(nothing&&curN>0&&openRevision(board,doc,step)){
+    if(nothing&&revision){
       check(!i.findings.length,'Findings need a new version: send the changed sections.')
       for(const a of i.addressed){
-        const t=await threadOf(c,doc,step,a.thread)
+        const t=await threadOfDocument(c,doc,a.thread)
         await q('INSERT INTO ctis.thread_reply(thread_id,text,actor,actor_name,source) VALUES($1,$2,$3,$4,$5)',[t.id,a.reply,c.user.id,person(c.user),c.source])
         if(a.resolve)await q("UPDATE ctis.thread SET status='resolved',resolved_by=$2,resolved_source=$3,resolved_at=now() WHERE id=$1",[t.id,c.user.id,c.source])
       }
-      await q("UPDATE ctis.revision_request SET status='done',done_version=$4,done_at=now() WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND status='requested'",[pid,doc,step,curN])
+      await q("UPDATE ctis.revision_request SET status='done',done_version=$3,done_at=now() WHERE project_id=$1 AND document_id=$2 AND status='requested'",[pid,doc,info.complete])
+      await q('DELETE FROM ctis.run_state WHERE project_id=$1 AND document_id=$2',[pid,doc])
       await touch(c)
-      await audit(c,'revision.unchanged',i.deliverable,{n:curN,addressed:i.addressed.map(a=>a.thread),note:i.note??''})
+      await audit(c,'revision.unchanged',i.deliverable,{run:info.complete,addressed:i.addressed.map(a=>a.thread),note:i.note??''})
       const after=await loadBoard(q,c.access.project)
-      return {deliverable:i.deliverable,n:curN,unchanged:true,status:documentStatuses(after,doc).find(x=>x.step===step),findings:[],past_issues:[],
+      return {deliverable:i.deliverable,n:curN,run:info.complete,unchanged:true,status:documentStatuses(after,doc).find(x=>x.step===step),findings:[],
         flagged:{step:after.flagged.get(cell(doc,step))||0,document:flaggedCount(after,doc)},next:c.access.owner||c.access.projectRole==='editor'?nextStep(after):null}
     }
-    // Earlier steps with unresolved issues: refused unless the user asked to move on; then they are continued and flagged.
-    const pastIssues=applicable.slice(0,Math.max(idx,0)).filter(x=>x.version&&!x.continued&&issueCount(board,doc,x.step)>0)
-    let flagged=[]
-    if(pastIssues.length){
-      const codes=pastIssues.map(x=>doc+'-'+x.step)
-      check(i.continue_past,codes.join(', ')+' needs action. Tell the user what is unresolved and ask whether to move on anyway; if they agree, save again with continue_past: true (in ChatGPT: ctis_continue_past).',409,{blocked_by:codes})
-      for(const x of pastIssues){
-        await q('INSERT INTO ctis.continued(project_id,document_id,step_id,version_n,actor) VALUES($1,$2,$3,$4,$5) ON CONFLICT(project_id,document_id,step_id) DO UPDATE SET version_n=EXCLUDED.version_n,actor=EXCLUDED.actor,created_at=now()',[pid,doc,x.step,x.version,c.user.id])
-        const open=await q("SELECT number,category,text FROM ctis.thread WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND status='open' AND severity='input_required' ORDER BY number",[pid,doc,x.step])
-        flagged.push({deliverable:doc+'-'+x.step,version:x.version,source_changed:x.sourceChanged,open})
-        await audit(c,'continue.set',doc+'-'+x.step,{n:x.version,asked_in_chat:true,for:i.deliverable})
-      }
-    }
+    check(!nothing,'changes hold no section: nothing to save. Send the sections you changed, or no changes to keep the input as it is.')
     const basis=prev?{step:prev.step,n:prev.version}:null
     // The first content step of an adapted document records which version of its reference it was drafted from.
-    const ref=!prev&&referenceOf(board,doc),refUsed=ref&&(ref.approved?{document:ref.document,...ref.approved,approved:true}:ref.latest?{document:ref.document,...ref.latest,approved:false}:null)
+    const ref=first&&referenceOf(board,doc),refUsed=ref&&(ref.approved?{document:ref.document,...ref.approved,approved:true}:ref.latest?{document:ref.document,...ref.latest,approved:false}:null)
+    // What changes apply to (RUN-13, REV-4): a later step's input (the step before it in this run); a revision's first
+    // step, the version under revision (the last step of the latest complete run).
+    const inputOf=async(s,n)=>n?one(q,'SELECT content,claims,checks,facts,compared FROM ctis.version WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND n=$4',[pid,doc,s,n]):null
+    const input=prev?await inputOf(prev.step,prev.version):info.complete?await inputOf(info.last,board.current.get(cell(doc,info.last))?.n):null
     let content=i.content,claims=i.claims??[],checks=i.checks,touched=null
-    // Neither content nor changes: the step keeps its input as it is (for example a Checklist on a supplied document).
+    // Neither content nor changes: the step keeps its input as it is.
     if(!i.content&&!i.changes){
       check(prev,'Send the content: '+i.deliverable+' is the first step of '+doc+'.')
-      content=(await one(q,'SELECT content FROM ctis.version WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND n=$4',[pid,doc,prev.step,prev.version])).content
+      content=input.content;claims=[...(input.claims??[]),...claims]
     }
     if(i.changes){
-      check(curN>0,'There is no version to revise yet. Send the full content.',409)
-      const old=await one(q,'SELECT content,claims,checks FROM ctis.version WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND n=$4',[pid,doc,step,curN])
-      ;({content,touched}=applyChanges(old.content,i.changes))
-      claims=[...old.claims.filter(x=>!touched.has(x.section)),...(i.claims??[])]
-      // A revision keeps the checklist results it does not report again.
+      check(input,'There is no version to change yet. Send the full content.',409)
+      ;({content,touched}=applyChanges(input.content,i.changes))
+      claims=[...(input.claims??[]).filter(x=>!touched.has(x.section)),...(i.claims??[])]
+      // Checklist results it does not report again are kept.
       const again=new Set(i.checks.map(x=>x.id))
-      checks=[...(old.checks??[]).filter(x=>!again.has(x.id)),...i.checks]
+      checks=[...(input.checks??[]).filter(x=>!again.has(x.id)),...i.checks]
     }
     // TrialAgents AI raises only what a person must act on (catalog/workflow/findings.md); comments are for people.
     check(!i.findings.some(f=>f.category==='comment'),'Findings are only for what a person must act on: missing, conflict or decision. Fix everything else in the document and say what you corrected in note.')
     const ids=new Set(content.sections.map(s=>s.id))
     for(const x of [...claims,...i.findings,...checks])check(!x.section||ids.has(x.section),'Unknown section '+x.section)
-    // Evidence: source name, version, location and the quoted sentence from the stored passage; the words located in the text.
     const resourcesNow=await effectiveResources(q,pid,doc)
+    // RUN-9: a quote a Source QC claim gives must be in the stored text of its source, at the passage it names, after
+    // whitespace is normalised. A source recorded by name only, or with no readable text, cannot be checked: counted.
+    const quotes={checked:0,skipped:0}
+    if(stepRow.type==='qc'){
+      const norm=t=>String(t??'').replace(/\s+/g,' ').trim().toLowerCase(),missing=[]
+      for(const x of i.claims??[]){
+        if(x.kind!=='source')continue
+        const r=x.source?.resource
+        if(!r||!x.source.quote){quotes.skipped++;continue}
+        const has=(await one(q,'SELECT count(*)::int AS n FROM ctis.resource_text WHERE resource_id=$1',[r])).n
+        if(!has){quotes.skipped++;continue}
+        const found=await one(q,"SELECT 1 FROM ctis.resource_text WHERE resource_id=$1 AND ($2::int IS NULL OR chunk=$2) AND position($3 in regexp_replace(lower(text),'\\s+',' ','g'))>0 LIMIT 1",[r,x.source.passage??null,norm(x.source.quote)])
+        if(found)quotes.checked++;else missing.push({section:x.section,text:x.text,quote:x.source.quote,...(x.source.passage!=null?{passage:x.source.passage}:{})})
+      }
+      check(!missing.length,(missing.length===1?'A quote is':missing.length+' quotes are')+' not in the stored source text'+(missing.some(m=>m.passage!=null)?' at the passage named':'')+': '+missing.slice(0,5).map(m=>'"'+m.quote.slice(0,80)+'"').join('; ')+'. Quote the source word for word (read it with read_ctis what: sources), or cite it without a quote.',422,{quotes_not_found:missing.slice(0,20)})
+    }
+    // RUN-10: Style changes no fact. Each fact Source QC verified in this run must still read the same in its section,
+    // unless the note says it was changed.
+    if(stepRow.type==='style'){
+      const qcStep=info.steps.find(s=>board.steps.find(x=>x.id===s)?.type==='qc'&&info.inRun.has(s))
+      const qc=qcStep&&await inputOf(qcStep,info.inRun.get(qcStep))
+      if(qc){
+        const norm=t=>String(t??'').replace(/\*|__|\[\[|\]\]/g,'').replace(/\s+/g,' ').trim().toLowerCase()
+        const text=new Map(content.sections.map(x=>[x.id,norm(sectionText(x))])),note=norm(i.note)
+        const changed=(qc.claims??[]).filter(x=>x.located!==false&&x.text&&!(text.get(x.section)??'').includes(norm(x.text))&&!note.includes(norm(x.text)))
+        check(!changed.length,'Style changes no fact. '+(changed.length===1?'This fact':'These facts')+' verified at Source QC '+(changed.length===1?'is':'are')+' no longer in the text: '+changed.slice(0,5).map(x=>'"'+x.text.slice(0,80)+'" ('+x.section+')').join('; ')+'. Keep the wording, or name each change in note.',422,{facts_changed:changed.slice(0,20).map(x=>({section:x.section,text:x.text}))})
+      }
+    }
+    // Evidence: source name, version, location and the quoted sentence from the stored passage; the words located in the text.
     claims=await groundClaims(q,claims,{resources:new Map(resourcesNow.map(r=>[r.id,r])),sections:content.sections})
     const n=curN+1
+    // RUN-14: the fact sheet (Source QC); RUN-15, RUN-18: the fact sheets a Checklist compared with, carried to the later
+    // steps of the run so the final version knows them.
+    const facts=stepRow.type==='qc'?(i.facts??null):(input&&prev?input.facts??null:null)
+    const compared=stepRow.type==='checklist'?(await factSheets(c,board,doc)).map(f=>({document:f.document,run:f.run})):(prev?input?.compared??[]:[])
     // Catalog items used, and for a Style step the filled Word file.
     const cat=await currentCatalog(q),guide=cat.contentTemplate(docRow)
     const used=[...i.catalog,...(guide?[{id:guide.id,version:guide.version}]:[])]
@@ -567,23 +662,23 @@ const ops={
         try{r=await fillTemplate(source.buffer,{kind:styling.kind,slots,values:i.fill??{},content,
           files:async id=>{const f=await readStoredFile(q,id);return f&&f.owner_id===owner?f:null}})}
         catch(e){check(false,'The Word file of styling '+styling.item.id+' could not be filled: '+e.message,422)}
-        fileId=await storeFile(q,{ownerId:owner,name:docRow.filename+'_v'+n+'.docx',mime:DOCX,buffer:r.buffer})
+        fileId=await storeFile(q,{ownerId:owner,name:docRow.filename+'_v'+run+'.docx',mime:DOCX,buffer:r.buffer})
         // Empty Word fields and images that could not be added are completed later: flagged, never blocking.
         for(const m of r.missing){const sl=slots.find(x=>x.id===m);wordFindings.push({category:'missing',severity:'flagged',text:'Fill the Word field '+m+(sl?.description?': '+sl.description:''),key:'word-'+m})}
         for(const img of r.images.filter(x=>!x.ok))wordFindings.push({category:'missing',severity:'flagged',text:'An image could not be added: upload it as a PNG or JPEG file in the workspace.',key:'image-'+img.file})
         for(const x of styling.chain)used.push({id:x.id,version:x.version})
       }
     }
+    // RUN-20: drafted from a reference that is not approved: said in a comment that does not block, unless the user chose
+    // to go ahead with it (set_reference_use).
+    if(refUsed&&!refUsed.approved&&!referenceDecided(board,doc,ref)&&!i.findings.some(f=>f.key==='reference-unapproved'))
+      wordFindings.push({category:'decision',severity:'flagged',key:'reference-unapproved',text:'Adapted from '+ref.document+' ('+ref.name+') v'+(runOfVersion(board,ref.document,refUsed.step,refUsed.n)??refUsed.n)+', which is not approved yet. If '+ref.document+' changes before approval, this document shows Reference changed.'})
     const findings=[...i.findings,...wordFindings.filter(w=>!i.findings.some(f=>f.key===w.key))]
-    // The sponsor's file passes through the later steps of a supplied document unchanged.
-    let supplied=null
-    if(docRow.supplied&&prev&&!fileId){
-      const b=await one(q,'SELECT file_id,supplied FROM ctis.version WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND n=$4',[pid,doc,prev.step,prev.version])
-      fileId=b.file_id;supplied=b.supplied
-    }
-    await q(`INSERT INTO ctis.version(project_id,document_id,step_id,n,content,claims,fill,file_id,basis,resources,catalog,note,past_issues,actor,actor_name,source,reference,supplied,checks)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
-      [pid,doc,step,n,json(content),json(claims),i.fill?json(i.fill):null,fileId,json(basis),json(resourcesNow),json(used),i.note,json(flagged),c.user.id,person(c.user),c.source,refUsed?json(refUsed):null,supplied?json(supplied):null,json(checks)])
+    await q(`INSERT INTO ctis.version(project_id,document_id,step_id,n,content,claims,fill,file_id,basis,resources,catalog,note,actor,actor_name,source,reference,supplied,checks,run,facts,compared)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`,
+      [pid,doc,step,n,json(content),json(claims),i.fill?json(i.fill):null,fileId,json(basis),json(resourcesNow),json(used),i.note,c.user.id,person(c.user),c.source,refUsed?json(refUsed):null,null,json(checks),run,facts?json(facts):null,json(compared)])
+    // VER-3: a new run starts with the document's open comments carried over to it.
+    if(first)await q("UPDATE ctis.thread SET run=$3 WHERE project_id=$1 AND document_id=$2 AND status='open'",[pid,doc,run])
     // Findings: re-reported keys keep their thread and number; in a revision, findings on untouched sections carry over; others are superseded.
     const open=await q("SELECT id,number,key,anchor FROM ctis.thread WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND kind='finding' AND status='open'",[pid,doc,step])
     const keep=new Set(),saved=[],ignored=[]
@@ -608,15 +703,21 @@ const ops={
       else await q("UPDATE ctis.thread SET status='resolved',resolved_by='system',resolved_source='system',resolved_at=now() WHERE id=$1",[t.id])
     }
     for(const a of i.addressed){
-      const t=await threadOf(c,doc,step,a.thread)
+      const t=await threadOfDocument(c,doc,a.thread,a.deliverable,step)
       await q('INSERT INTO ctis.thread_reply(thread_id,text,actor,actor_name,source) VALUES($1,$2,$3,$4,$5)',[t.id,a.reply,c.user.id,person(c.user),c.source])
       if(a.resolve)await q("UPDATE ctis.thread SET status='resolved',resolved_by=$2,resolved_source=$3,resolved_at=now() WHERE id=$1",[t.id,c.user.id,c.source])
     }
+    await q('UPDATE ctis.thread SET run=$4 WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND run IS DISTINCT FROM $4 AND version_n=$5',[pid,doc,step,run,n])
     await snapshotFindings(q,pid,doc,step,n)
     await touch(c)
-    await audit(c,'version.saved',i.deliverable,{n,mode:i.changes?'changes':'full',findings:saved.length,addressed:i.addressed.map(a=>a.thread)})
-    // The revision the user asked for is this version: the run moves on from here.
-    await q("UPDATE ctis.revision_request SET status='done',done_version=$4,done_at=now() WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND status='requested' AND version_n<=$5",[pid,doc,step,n,i.base])
+    await audit(c,'version.saved',i.deliverable,{n,run,mode:i.changes?'changes':'full',findings:saved.length,addressed:i.addressed.map(a=>a.thread)})
+    // The revision the user asked for starts with this run (Revision running until its last step saves).
+    if(first)await q("UPDATE ctis.revision_request SET status='done',done_version=$3,done_at=now() WHERE project_id=$1 AND document_id=$2 AND status='requested'",[pid,doc,run])
+    // RUN-7: where the run is now. A finished run leaves no state; the next step otherwise, touched now.
+    const nextInRun=info.steps[idx+1]
+    if(nextInRun)await q(`INSERT INTO ctis.run_state(project_id,document_id,run,step_id,holder,at,refused,failed,reason) VALUES($1,$2,$3,$4,$5,now(),0,false,'')
+      ON CONFLICT(project_id,document_id) DO UPDATE SET run=EXCLUDED.run,step_id=EXCLUDED.step_id,holder=EXCLUDED.holder,at=now(),refused=0,failed=false,reason=''`,[pid,doc,run,nextInRun,c.source])
+    else await q('DELETE FROM ctis.run_state WHERE project_id=$1 AND document_id=$2',[pid,doc])
     {
       // No email per saved draft. One email when a document needs the owner: its name and step, and what to answer.
       const p=c.access.project,to=await ownerEmail(q,p),d=docRow.name
@@ -630,15 +731,16 @@ const ops={
     const after=await loadBoard(q,c.access.project)
     const fin=finalStatus(after,doc)
     const carried=flaggedCount(after,doc)
-    if(fin.status==='awaiting_approval'&&fin.step===step){const p=c.access.project,to=await ownerEmail(q,p)
+    if(fin.status===READY_FOR_REVIEW&&fin.step===step){const p=c.access.project,to=await ownerEmail(q,p)
       await enqueue(q,{owner:p.owner_id,project:pid,recipient:to,category:'approval',dedupe:'approval:'+pid+':'+i.deliverable+':'+n,
         subject:docRow.name+' is ready for your approval',message:docNumber(doc)+' '+docRow.name+' in '+p.name+' has finished its last step ('+stepRow.name+', version '+n+'). Read it and approve the final document in TrialAgents CTIS.'
           +(carried?' '+(carried===1?'One flagged item is':carried+' flagged items are')+' carried into the final document, to complete later.':''),link:mailLink(pid,i.deliverable)})}
     const notFound=claims.filter(x=>x.located===false).map(x=>({section:x.section,text:x.text}))
     const unchecked=claims.filter(x=>x.kind==='source'&&x.source?.checked===false).map(x=>({section:x.section,text:x.text,passage:x.source.passage}))
-    return {deliverable:i.deliverable,n,status:documentStatuses(after,doc).find(x=>x.step===step),findings:saved,...(ignored.length?{ignored}:{}),past_issues:flagged,flagged:{step:after.flagged.get(cell(doc,step))||0,document:carried},
-      ...(notFound.length?{claims_not_in_text:notFound.slice(0,20)}:{}),...(unchecked.length?{claims_passage_missing:unchecked.slice(0,20)}:{}),file:fileId?(stepRow.type==='style'?docRow.filename+'_v'+n+'.docx':supplied?.name??null):null,
-      next:c.access.owner||c.access.projectRole==='editor'?nextStep(after):null}
+    return {deliverable:i.deliverable,n,run,version:'v'+run,status:documentStatuses(after,doc).find(x=>x.step===step),findings:saved,...(ignored.length?{ignored}:{}),flagged:{step:after.flagged.get(cell(doc,step))||0,document:carried},
+      ...(stepRow.type==='qc'?{quotes}:{}),...(compared.length&&stepRow.type==='checklist'?{compared}:{}),
+      ...(notFound.length?{claims_not_in_text:notFound.slice(0,20)}:{}),...(unchecked.length?{claims_passage_missing:unchecked.slice(0,20)}:{}),file:fileId?docRow.filename+'_v'+run+'.docx':null,
+      next:c.access.owner||c.access.projectRole==='editor'?nextStep(after,{prefer:doc}):null}
   }},
 
   // A supplied document's file, recorded on its first step: uploaded (by a person or by the assistant from a file the
@@ -686,9 +788,10 @@ const ops={
       else if(readable)content.sections[0].blocks=[{type:'note',tone:'warning',text:readable},...content.sections[0].blocks].slice(0,400)
       supplied={name:i.held_outside?'':name,kind:kind??null,held_outside:i.held_outside,sponsor_version:i.sponsor_version,...(resource?{resource}:{})}
       n=n+1
-      await q(`INSERT INTO ctis.version(project_id,document_id,step_id,n,content,claims,file_id,basis,resources,catalog,note,actor,actor_name,source,supplied)
-        VALUES($1,$2,$3,$4,$5,'[]',$6,NULL,$7,'[]',$8,$9,$10,$11,$12)`,
-        [pid,d.id,first.id,n,json(content),fileId,json(await effectiveResources(q,pid,d.id)),i.note||(i.held_outside?'Held outside TrialAgents CTIS':'Supplied: '+name),c.user.id,person(c.user),c.source,json(supplied)])
+      // Each supplied file is a version of its own (Supplied vN).
+      await q(`INSERT INTO ctis.version(project_id,document_id,step_id,n,content,claims,file_id,basis,resources,catalog,note,actor,actor_name,source,supplied,run)
+        VALUES($1,$2,$3,$4,$5,'[]',$6,NULL,$7,'[]',$8,$9,$10,$11,$12,$13)`,
+        [pid,d.id,first.id,n,json(content),fileId,json(await effectiveResources(q,pid,d.id)),i.note||(i.held_outside?'Held outside TrialAgents CTIS':'Supplied: '+name),c.user.id,person(c.user),c.source,json(supplied),runInfo(board,d.id).latest+1])
       // A new file supersedes the findings on the previous one.
       await q("UPDATE ctis.thread SET status='resolved',resolved_by='system',resolved_source='system',resolved_at=now() WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND kind='finding' AND status='open'",[pid,d.id,first.id])
       await audit(c,'document.supplied',d.id+'-'+first.id,{n,file:name||null,held_outside:i.held_outside,resource})
@@ -810,27 +913,32 @@ const ops={
     return {name:f.name,mime:f.mime,size:f.buffer.length,content_base64:f.buffer.toString('base64')}
   }},
 
+  // Restore an earlier final version: it becomes the next version (a run of its own, with that final checkpoint only).
+  // Checkpoints of other steps are read-only in History (VER-2).
   'version.restore':{project:true,write:true,people:true,async run(c){
     const i=c.input,q=c.q,pid=c.access.project.id
     const board=await loadBoard(q,c.access.project),{doc,step,key}=deliverableOf(c,board,i.deliverable)
     requireEdit(c.access,doc,step)
-    const curN=board.current.get(key)?.n||0
+    const info=runInfo(board,doc),curN=board.current.get(key)?.n||0
     check(i.base===curN,'A newer version of '+i.deliverable+' exists.',409,{current:curN})
+    check(step===info.last,'Only a final version can be restored. Earlier steps are checkpoints in History.',409)
+    check(!info.inProgress,'A new version of '+doc+' is being made. Restore when it is finished or cancelled.',409)
     check(i.n<curN,'Choose an earlier version to restore')
-    const n=curN+1
-    const v=await one(q,`INSERT INTO ctis.version(project_id,document_id,step_id,n,content,claims,fill,file_id,basis,resources,catalog,note,restored_from,actor,actor_name,source,supplied)
-      SELECT project_id,document_id,step_id,$5,content,claims,fill,file_id,basis,resources,catalog,'Restored from v'||n,n,$6,$7,$8,supplied FROM ctis.version
-      WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND n=$4 RETURNING n`,[pid,doc,step,i.n,n,c.user.id,person(c.user),c.source])
+    const n=curN+1,run=info.latest+1
+    const v=await one(q,`INSERT INTO ctis.version(project_id,document_id,step_id,n,content,claims,fill,file_id,basis,resources,catalog,note,restored_from,actor,actor_name,source,supplied,run,facts,compared)
+      SELECT project_id,document_id,step_id,$5,content,claims,fill,file_id,basis,resources,catalog,'Restored from '||$9,n,$6,$7,$8,supplied,$10,facts,compared FROM ctis.version
+      WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND n=$4 RETURNING n`,[pid,doc,step,i.n,n,c.user.id,person(c.user),c.source,'v'+(runOfVersion(board,doc,step,i.n)??i.n),run])
     check(v,'Version '+i.n+' not found',404)
     // The restored version's own findings come back on their original threads; the current ones are superseded.
     const {findings}=await one(q,'SELECT findings FROM ctis.version WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND n=$4',[pid,doc,step,i.n])
     await q("UPDATE ctis.thread SET status='resolved',resolved_by='system',resolved_source='system',resolved_at=now() WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND kind='finding' AND status='open'",[pid,doc,step])
-    for(const f of findings)await q("UPDATE ctis.thread SET status='open',category=$5,text=$6,anchor=$7,version_n=$8,severity=$9,resolved_by=NULL,resolved_source=NULL,resolved_at=NULL WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND number=$4",
-      [pid,doc,step,f.number,f.category,f.text,json(f.anchor),n,f.severity??'input_required'])
+    for(const f of findings)await q("UPDATE ctis.thread SET status='open',category=$5,text=$6,anchor=$7,version_n=$8,severity=$9,run=$10,resolved_by=NULL,resolved_source=NULL,resolved_at=NULL WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND number=$4",
+      [pid,doc,step,f.number,f.category,f.text,json(f.anchor),n,f.severity??'input_required',run])
+    await q("UPDATE ctis.thread SET run=$3 WHERE project_id=$1 AND document_id=$2 AND status='open'",[pid,doc,run])
     await snapshotFindings(q,pid,doc,step,n)
     await touch(c)
-    await audit(c,'version.restored',i.deliverable,{n,from:i.n})
-    return {deliverable:i.deliverable,n}
+    await audit(c,'version.restored',i.deliverable,{n,run,from:i.n})
+    return {deliverable:i.deliverable,n,run}
   }},
 
   'comment.create':{project:true,write:true,async run(c){
@@ -851,8 +959,18 @@ const ops={
     requireComment(c.access,doc,step);await mentionable(c,i.mentions)
     const t=i.check?await checkThread(c,board,doc,step,i.check):await threadOf(c,doc,step,i.number),number=t.number
     await c.q('INSERT INTO ctis.thread_reply(thread_id,text,mentions,actor,actor_name,source) VALUES($1,$2,$3,$4,$5,$6)',[t.id,i.text,i.mentions,c.user.id,person(c.user),c.source])
+    if(i.project){
+      // RUN-19: only a person's answer, to a blocking comment, applies to the whole project; a later answer to the same
+      // comment replaces it.
+      check(!assistantSource(c.source),'Only a person can answer for the whole project',403)
+      check(t.severity!=='flagged'&&t.status==='open','Only an answer to an open blocking comment can apply to the whole project',409)
+      check(c.access.owner||c.access.projectRole==='editor','Only the owner or a project editor can answer for the whole project',403)
+      const answers=(c.access.project.planning?.answers??[]).filter(a=>!(a.deliverable===i.deliverable&&a.number===number))
+      answers.push({deliverable:i.deliverable,number,question:t.text,text:i.text,by:person(c.user),at:new Date().toISOString()})
+      await c.q("UPDATE ctis.project SET planning=jsonb_set(coalesce(planning,'{}'::jsonb),'{answers}',$2::jsonb) WHERE id=$1",[c.access.project.id,json(answers.slice(-100))])
+    }
     await touch(c)
-    await audit(c,'thread.replied',i.deliverable,{number,...(i.check?{check:i.check}:{})})
+    await audit(c,'thread.replied',i.deliverable,{number,...(i.check?{check:i.check}:{}),...(i.project?{project:true}:{})})
     await notifyComment(c,i.deliverable,number,i.text,i.mentions,true)
     return {deliverable:i.deliverable,number,...await reviewOf(c,doc,step,board)}
   }},
@@ -880,42 +998,68 @@ const ops={
   'thread.resolve':{project:true,write:true,async run(c){return setThread(c,'resolved')}},
   'thread.reopen':{project:true,write:true,async run(c){return setThread(c,'open')}},
 
-  'continue.set':{project:true,write:true,people:true,async run(c){
-    const i=c.input,board=await loadBoard(c.q,c.access.project),{doc,step,key}=deliverableOf(c,board,i.deliverable)
-    requireEdit(c.access,doc,step)
-    const st=documentStatuses(board,doc).find(x=>x.step===step)
-    check(st.status===ACTION_REQUIRED,'Nothing needs action on '+i.deliverable,409)
-    check(board.current.get(key).n===i.n,'Version '+i.n+' is not the current version',409)
-    await c.q('INSERT INTO ctis.continued(project_id,document_id,step_id,version_n,actor) VALUES($1,$2,$3,$4,$5) ON CONFLICT(project_id,document_id,step_id) DO UPDATE SET version_n=EXCLUDED.version_n,actor=EXCLUDED.actor,created_at=now()',
-      [c.access.project.id,doc,step,i.n,c.user.id])
+  // RUN-8, RUN-11: Continue on a paused or failed run. A failure is cleared so the run is offered again (nextStep); the
+  // view then asks the assistant in the chat to continue.
+  'run.continue':{project:true,write:true,people:true,async run(c){
+    const i=c.input,board=await loadBoard(c.q,c.access.project),d=board.documents.find(x=>x.id===i.document)
+    check(d&&c.access.canSeeDocument(d.id),'Document '+i.document+' not found',404)
+    check(c.access.owner||c.access.projectRole==='editor','Only the owner or a project editor can run the plan',403)
+    await c.q("UPDATE ctis.run_state SET failed=false,refused=0,reason='' WHERE project_id=$1 AND document_id=$2",[c.access.project.id,d.id])
     await touch(c)
-    await audit(c,'continue.set',i.deliverable,{n:i.n})
-    return {deliverable:i.deliverable,continued:i.n}
+    await audit(c,'run.continued',d.id)
+    const info=runInfo(await loadBoard(c.q,c.access.project),d.id)
+    return {document:d.id,run:info.inProgress?info.latest:info.latest+1,next:info.inProgress&&info.next?d.id+'-'+info.next:d.id+'-'+info.steps[0]}
   }},
-  'continue.undo':{project:true,write:true,people:true,async run(c){
-    const i=c.input,board=await loadBoard(c.q,c.access.project),{doc,step}=deliverableOf(c,board,i.deliverable)
-    requireEdit(c.access,doc,step)
-    await c.q('DELETE FROM ctis.continued WHERE project_id=$1 AND document_id=$2 AND step_id=$3',[c.access.project.id,doc,step])
+  // BOARD-6: the owner or an editor changes whether a document is required (with the reason it is not).
+  'document.requirement':{project:true,write:true,async run(c){
+    check(c.access.owner||c.access.projectRole==='editor','Only the owner or a project editor can change the plan',403)
+    const i=c.input,board=await loadBoard(c.q,c.access.project),d=board.documents.find(x=>x.id===i.document)
+    check(d,'Document '+i.document+' not found',404)
+    await c.q('UPDATE ctis.document SET not_required=$3 WHERE project_id=$1 AND id=$2',[c.access.project.id,d.id,i.not_required])
     await touch(c)
-    await audit(c,'continue.undone',i.deliverable)
-    return {deliverable:i.deliverable,continued:null}
+    await audit(c,'document.requirement',d.id,{not_required:i.not_required})
+    return {document:d.id,not_required:i.not_required}
+  }},
+  // VER-2: History. Every checkpoint of a document, newest run first: v2·draft, v2·checklist, … Read-only; visible to
+  // everyone who can read the document.
+  'document.history':{project:true,async run(c){
+    const i=c.input,board=await loadBoard(c.q,c.access.project),d=board.documents.find(x=>x.id===i.document)
+    check(d&&c.access.canSeeDocument(d.id),'Document '+i.document+' not found',404)
+    const rows=await c.q('SELECT step_id,n,run,note,actor_name,source,created_at,restored_from,(file_id IS NOT NULL) AS has_file FROM ctis.version WHERE project_id=$1 AND document_id=$2 ORDER BY run DESC NULLS LAST,created_at DESC,n DESC',[c.access.project.id,d.id])
+    const info=runInfo(board,d.id),type=id=>board.steps.find(s=>s.id===id)
+    const label=t=>({draft:'draft',checklist:'checklist',qc:'source-qc',style:'style'})[t?.type]??(t?.name??'').toLowerCase().replace(/\s+/g,'-')
+    const runs=[]
+    for(const r of rows.filter(r=>c.access.canSeeStep(d.id,r.step_id))){
+      let run=runs.find(x=>x.run===r.run)
+      if(!run)runs.push(run={run:r.run,version:'v'+r.run,complete:r.run<=info.complete&&rows.some(x=>x.run===r.run&&x.step_id===info.last),checkpoints:[]})
+      run.checkpoints.push({deliverable:d.id+'-'+r.step_id,step:r.step_id,n:r.n,label:'v'+r.run+'·'+label(type(r.step_id)),note:r.note,by:r.actor_name,source:r.source,at:r.created_at,has_file:r.has_file,...(r.restored_from?{restored_from:r.restored_from}:{})})
+    }
+    for(const r of runs)r.checkpoints.sort((a,b)=>info.steps.indexOf(a.step)-info.steps.indexOf(b.step))
+    return {document:d.id,name:d.name,current:info.complete?'v'+info.complete:null,running:info.inProgress?'v'+info.latest:null,runs}
   }},
   // Revise and continue: the user's request, kept on the server so any later turn (or another conversation) picks it up.
   'revision.request':{project:true,write:true,people:true,async run(c){
     const i=c.input,board=await loadBoard(c.q,c.access.project),{doc,step,key}=deliverableOf(c,board,i.deliverable)
     requireEdit(c.access,doc,step)
-    check(board.current.get(key)?.n===i.n,'Version '+i.n+' is not the current version',409)
-    await c.q(`INSERT INTO ctis.revision_request(project_id,document_id,step_id,version_n,requested_by,requested_name,source) VALUES($1,$2,$3,$4,$5,$6,$7)
-      ON CONFLICT(project_id,document_id,step_id) WHERE status='requested' DO UPDATE SET version_n=EXCLUDED.version_n,requested_by=EXCLUDED.requested_by,requested_name=EXCLUDED.requested_name,source=EXCLUDED.source,created_at=now()`,
-      [c.access.project.id,doc,step,i.n,c.user.id,person(c.user),c.source])
+    const info=runInfo(board,doc),fin=info.last&&board.current.get(cell(doc,info.last))
+    // One request per document, on its latest finished version (vN), naming the threads it includes (REV-3).
+    const state={current:fin?{deliverable:doc+'-'+info.last,n:fin.n,version:'v'+info.complete}:null,running:info.inProgress?'v'+info.latest:null}
+    check(info.complete>0,doc+' has no finished version to revise yet.',409,state)
+    check(!info.inProgress,'A new version of '+doc+' is already being made (v'+info.latest+').',409,state)
+    check(step===info.last&&board.current.get(key)?.n===i.n,'Version '+i.n+' of '+i.deliverable+' is not the current version of '+doc+'.',409,state)
+    const threads=(await c.q("SELECT step_id,number FROM ctis.thread WHERE project_id=$1 AND document_id=$2 AND status='open' ORDER BY step_id,number",[c.access.project.id,doc])).map(t=>doc+'-'+t.step_id+'#'+t.number)
+    await c.q("UPDATE ctis.revision_request SET status='cancelled',done_at=now() WHERE project_id=$1 AND document_id=$2 AND step_id<>$3 AND status='requested'",[c.access.project.id,doc,step])
+    await c.q(`INSERT INTO ctis.revision_request(project_id,document_id,step_id,version_n,requested_by,requested_name,source,run,threads) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)
+      ON CONFLICT(project_id,document_id,step_id) WHERE status='requested' DO UPDATE SET version_n=EXCLUDED.version_n,requested_by=EXCLUDED.requested_by,requested_name=EXCLUDED.requested_name,source=EXCLUDED.source,run=EXCLUDED.run,threads=EXCLUDED.threads,created_at=now()`,
+      [c.access.project.id,doc,step,i.n,c.user.id,person(c.user),c.source,info.complete,json(threads)])
     await touch(c)
-    await audit(c,'revision.requested',i.deliverable,{n:i.n})
-    return {deliverable:i.deliverable,revision:{n:i.n,by:person(c.user)}}
+    await audit(c,'revision.requested',i.deliverable,{n:i.n,run:info.complete})
+    return {deliverable:i.deliverable,revision:{n:i.n,version:'v'+info.complete,by:person(c.user),threads:threads.length}}
   }},
   'revision.cancel':{project:true,write:true,people:true,async run(c){
     const i=c.input,board=await loadBoard(c.q,c.access.project),{doc,step}=deliverableOf(c,board,i.deliverable)
     requireEdit(c.access,doc,step)
-    await c.q("UPDATE ctis.revision_request SET status='cancelled',done_at=now() WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND status='requested'",[c.access.project.id,doc,step])
+    await c.q("UPDATE ctis.revision_request SET status='cancelled',done_at=now() WHERE project_id=$1 AND document_id=$2 AND status='requested'",[c.access.project.id,doc])
     await touch(c)
     await audit(c,'revision.cancelled',i.deliverable)
     return {deliverable:i.deliverable,revision:null}
@@ -1284,7 +1428,14 @@ export function ctis(db,services={}){
     const input=parse(def.input??inputs[request.op],request.input)
     if(def.write)parse(uuid,request.requestId)
     if(def.project)parse(uuid,request.project)
-    return db.transaction(async q=>{
+    try{return await transact(input)}
+    catch(e){
+      // RUN-11: a refused save is rolled back with its transaction, so it is counted in a transaction of its own.
+      if(request.op==='version.save'&&e.status>=400&&e.status<500&&![401,403,404].includes(e.status)&&!e.replayConflict)
+        await countRefusal(db,user,{...request,source},input,e).catch(x=>console.error('ctis_refusal_not_counted',x?.message))
+      throw e
+    }
+  async function transact(input){return db.transaction(async q=>{
       // The account is written only when it is new or its email or name changed: a read then takes no row lock and
       // waits for no write (opening a document while the assistant saves was slow).
       const email=user.email.toLowerCase(),name=person(user),known=await one(q,'SELECT email,display_name FROM ctis.account WHERE user_id=$1',[user.id])
@@ -1294,13 +1445,31 @@ export function ctis(db,services={}){
       if(def.write){
         d=digest({op:request.op,project:request.project??null,input,revision:request.revision??null})
         const prior=await one(q,'SELECT digest,result FROM ctis.receipt WHERE actor=$1 AND key=$2',[user.id,request.requestId])
-        if(prior){check(prior.digest===d,'This request ID was already used for a different change',409);return prior.result}
+        if(prior){if(prior.digest!==d)throw Object.assign(new CtisError('This request ID was already used for a different change',409),{replayConflict:true});return prior.result}
       }
       const c={q,user,source,input,request,services}
       if(def.project)c.access=await projectAccess(q,user,request.project,{lock:!!def.write})
       const result=JSON.parse(json(await def.run(c)))
       if(def.write)await q('INSERT INTO ctis.receipt(actor,key,digest,result) VALUES($1,$2,$3,$4)',[user.id,request.requestId,d,json(result)])
       return result
-    })
+    })}
   }
+}
+
+// RUN-11: three refused saves of the same step in a run mark the run Failed, with the last reason. Continue clears it.
+export const FAIL_AFTER=3
+async function countRefusal(db,user,request,input,e){
+  await db.transaction(async q=>{
+    const access=await projectAccess(q,user,request.project)
+    const [doc,step]=String(input.deliverable??'').split('-')
+    if(!doc||!step||!access.canSeeStep(doc,step))return
+    const board=await loadBoard(q,access.project),info=runInfo(board,doc)
+    if(!info.steps.includes(step))return
+    const run=info.steps[0]===step&&!(info.inProgress&&info.inRun.has(step))?info.latest+1:info.latest
+    const row=await one(q,`INSERT INTO ctis.run_state(project_id,document_id,run,step_id,holder,at,refused,failed,reason) VALUES($1,$2,$3,$4,$5,now(),1,false,$6)
+      ON CONFLICT(project_id,document_id) DO UPDATE SET holder=EXCLUDED.holder,at=now(),reason=EXCLUDED.reason,
+        refused=CASE WHEN ctis.run_state.run=EXCLUDED.run AND ctis.run_state.step_id=EXCLUDED.step_id THEN ctis.run_state.refused+1 ELSE 1 END,
+        run=EXCLUDED.run,step_id=EXCLUDED.step_id RETURNING refused`,[access.project.id,doc,run,step,request.source??'assistant',String(e.message??'').slice(0,500)])
+    if(row.refused>=FAIL_AFTER)await q('UPDATE ctis.run_state SET failed=true WHERE project_id=$1 AND document_id=$2',[access.project.id,doc])
+  })
 }

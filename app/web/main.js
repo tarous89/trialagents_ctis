@@ -339,7 +339,7 @@ document.addEventListener('click',async e=>{
     if(d.useSource){
       const input={document:d.useSource,...(d.resource?{resource:d.resource}:{}),...(d.redactedResource?{redacted_resource:d.redactedResource}:{})}
       // Only a redacted file and no full one yet: the full version is kept by the sponsor.
-      if(!d.resource&&d.redactedResource&&state.plan?.documents.find(x=>x.id===d.useSource)?.awaiting_file)input.held_outside=true
+      if(!d.resource&&d.redactedResource&&state.plan?.documents.find(x=>x.id===d.useSource)?.to_be_supplied)input.held_outside=true
       return write('document.supply',{project:state.project,input}).then(()=>{toast('Source used for '+docNo(d.useSource));render()}).catch(e=>toast(e.message))
     }
     if(d.archiveProject)return write('project.archive',{project:d.archiveProject}).then(()=>{toast('Project archived. Restore it from Show archived projects.');render()})

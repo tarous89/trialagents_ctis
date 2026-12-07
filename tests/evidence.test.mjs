@@ -28,16 +28,19 @@ test('checklist results and source evidence',async t=>{
     {id:'S05',heading:'Medicinal products',blocks:[{type:'paragraph',text:'Comparator: cisplatin or carboplatin plus pemetrexed every 3 weeks.'}]}]}
   await w('version.save',{deliverable:'D01-DR',base:0,content:letter},{project})
 
-  // Checklist: a result per item; the workspace gets the template's items with their results.
-  await w('version.save',{deliverable:'D01-CL',base:0,checks:[{id:'C01',result:'source_qc'},{id:'C03',result:'fixed',note:'Added the AxMP list.',section:'S05'},{id:'C04',result:'finding'}],
-    findings:[{category:'missing',text:'Where is the reference safety information?',section:'S05'}]},{project})
-  let cl=(await run(me,{op:'deliverable.read',project,input:{deliverable:'D01-CL'}})).version.checklist
-  assert.deepEqual(cl.map(x=>[x.id,x.result]),[['C01','source_qc'],['C02','not_checked'],['C03','fixed'],['C04','finding'],['C05','not_checked'],['C06','not_checked']])
-  assert.match(cl[0].text,/EU CT number/);assert.equal(cl[2].section,'S05')
-  // A revision keeps the results it does not report again.
-  await w('version.save',{deliverable:'D01-CL',base:1,changes:{sections:[{id:'S05',heading:'Medicinal products',blocks:[{type:'paragraph',text:'Comparator: cisplatin or carboplatin plus pemetrexed every 3 weeks. Reference safety information: IB section 7.'}]}]},checks:[{id:'C04',result:'passed',section:'S05'}],addressed:[{thread:1,reply:'Added: IB section 7.'}]},{project})
-  cl=(await run(me,{op:'deliverable.read',project,input:{deliverable:'D01-CL'}})).version.checklist
-  assert.deepEqual(cl.filter(x=>x.result!=='not_checked').map(x=>[x.id,x.result]),[['C01','source_qc'],['C03','fixed'],['C04','passed']])
+  // Checklist: a result per item; the workspace gets the template's items with their results. It sends only the sections
+  // it changed (RUN-13); the server builds the checkpoint from the Draft.
+  // Changed by design (RUN-3, VER-3): a step saves once per run, so a second Checklist save in the same run (the earlier
+  // "revision keeps results" case) is refused; a new run has its own checklist.
+  const cl1=await w('version.save',{deliverable:'D01-CL',base:0,changes:{sections:[{id:'S05',heading:'Medicinal products',blocks:[{type:'paragraph',text:'Comparator: cisplatin or carboplatin plus pemetrexed every 3 weeks. Reference safety information: IB section 7.'}]}]},
+    checks:[{id:'C01',result:'source_qc'},{id:'C03',result:'fixed',note:'Added the AxMP list.',section:'S05'},{id:'C04',result:'finding'}],
+    findings:[{category:'missing',text:'Where is the AxMP dossier?',section:'S05'}]},{project})
+  assert.equal(cl1.n,1)
+  const cl=(await run(me,{op:'deliverable.read',project,input:{deliverable:'D01-CL'}})).version
+  assert.deepEqual(cl.checklist.map(x=>[x.id,x.result]),[['C01','source_qc'],['C02','not_checked'],['C03','fixed'],['C04','finding'],['C05','not_checked'],['C06','not_checked']])
+  assert.match(cl.checklist[0].text,/EU CT number/);assert.equal(cl.checklist[2].section,'S05')
+  assert.deepEqual(cl.content.sections.map(x=>x.id),['S02','S05']);assert.match(cl.content.sections[1].blocks[0].text,/IB section 7/)
+  await assert.rejects(w('version.save',{deliverable:'D01-CL',base:1,checks:[{id:'C04',result:'passed',section:'S05'}]},{project}),e=>e.status===409&&/already saved in this run/.test(e.message))
 
   // Source QC: the assistant names the words and the passage; the server adds the rest.
   const found=await run(me,{op:'source.search',project,input:{query:'comparator cisplatin'}})

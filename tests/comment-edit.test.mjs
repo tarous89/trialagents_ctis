@@ -24,7 +24,7 @@ test('edit own comments and replies only; thread changes return the threads',asy
 
   const made=await w(alex,'comment.create',{deliverable:'D04-QC',version:1,text:'Shorter, please.',anchor:{section:'S01',quote:'Sie'}})
   const own=made.threads.find(x=>x.number===made.number)
-  assert.equal(own.mine,true);assert.equal(made.status.status,'action_required')
+  assert.equal(own.mine,true);assert.equal(made.status.status,'done','RUN-2: a comment no longer makes its step action required')
   const edited=await w(alex,'comment.edit',{deliverable:'D04-QC',number:made.number,text:'Shorter, please: two sentences.'})
   const after=edited.threads.find(x=>x.number===made.number)
   assert.equal(after.text,'Shorter, please: two sentences.');assert.ok(after.edited_at)
@@ -59,7 +59,9 @@ test('a thread change answers with the same status a fresh read gives, without l
   await same(await w('thread.reply',{number:made.number,text:'Two sentences.'}),'reply')
   await same(await w('comment.edit',{number:made.number,text:'Shorter, please: two sentences.'}),'edit')
   for(const x of made.threads.filter(x=>x.status==='open'))await same(await w('thread.resolve',{number:x.number}),'resolve #'+x.number)
-  assert.notEqual((await fresh()).status,'action_required','every thread resolved')
+  // RUN-2: open threads no longer change a step's status; they are counted on the document's final column.
+  const final=async()=>(await store(alex,{op:'deliverable.read',project,input:{deliverable}})).final
+  assert.equal((await final()).blocking??0,0,'every thread resolved')
   await same(await w('thread.reopen',{number:made.number}),'reopen')
-  assert.equal((await fresh()).status,'action_required')
+  assert.equal((await final()).blocking,1)
 })
