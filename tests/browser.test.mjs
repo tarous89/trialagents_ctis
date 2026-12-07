@@ -183,11 +183,13 @@ test('Settings: Personal embeds the TrialAgents account page; Billing offers the
   assert.ok(await page.locator('[data-upgrade]').isDisabled(),'no Stripe on the dev server');assert.match(await text('.settings-sections'),/not available on this server/)
   await page.goto(dev.url+'/?as=alex');await page.waitForSelector('#page h1');await page.click('[data-tab="settings"]')
   await page.click('[data-settings-section="Notifications"]');await page.waitForSelector('#prefsform')
-  assert.equal(await page.locator('#prefsform input[name=source]').isChecked(),false,'source changes are off by default')
-  await page.uncheck('#prefsform input[name=finding]');await page.click('#prefsform button.primary')
+  // Changed by design (COM-5): one switch, for mentions.
+  assert.deepEqual(await page.locator('#prefsform input[type=checkbox]').evaluateAll(x=>x.map(i=>i.name)),['comment'])
+  assert.match(await text('#prefsform'),/Mentions/)
+  await page.uncheck('#prefsform input[name=comment]');await page.click('#prefsform button.primary')
   await page.waitForSelector('#prefsform output:has-text("Saved")')
   await page.click('[data-settings-section="Logs"]');await page.click('[data-settings-section="Notifications"]');await page.waitForSelector('#prefsform')
-  assert.equal(await page.locator('#prefsform input[name=finding]').isChecked(),false)
+  assert.equal(await page.locator('#prefsform input[name=comment]').isChecked(),false)
 })
 
 test('Style step: a document made with the default layout shows the Word file\'s font and colours; other steps keep the workspace look',async()=>{

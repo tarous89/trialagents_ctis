@@ -4,7 +4,7 @@ import {check,parse,inputs,splitDeliverable,stepTypes,stepNames,uuid,planFilenam
 import {redactDocx,redactPdf,redactContent} from './redact.mjs'
 import {projectAccess,requireOwner,requireEdit,requireComment,teamActive} from './access.mjs'
 import {loadBoard,visibleBoard,effectiveResources} from './board.mjs'
-import {cell,documentStatuses,finalStatus,nextStep,canApprove,orderedDocuments,issueCount,flaggedCount,blockingCount,openRevision,referenceOf,referenceDecided,inReferencePackage,applicableSteps,redactionStatus,deviationStatus,awaitingFile,needsRedaction,sourceMatches,isRedactedName,runInfo,runState,generated,APPROVED,READY_FOR_REVIEW} from './status.mjs'
+import {cell,documentStatuses,finalStatus,nextStep,canApprove,orderedDocuments,issueCount,flaggedCount,blockingCount,openRevision,referenceOf,referenceDecided,inReferencePackage,applicableSteps,redactionStatus,deviationStatus,awaitingFile,needsRedaction,sourceMatches,isRedactedName,runInfo,runState,generated,APPROVED} from './status.mjs'
 import {applyChanges} from './content.mjs'
 import {attachUpload,attachText,searchPassages,snippet,storeFile,readFile as readStoredFile,extractText,textState,readableNote,sourceStates,receipt,sha256,kindOf,MAX_FILE_BYTES} from './sources.mjs'
 import {currentCatalog,catalogFile,submissionNote} from './catalog.mjs'
@@ -17,7 +17,6 @@ import {enqueue,link as mailLink,mailTypes,wants} from './mail.mjs'
 import {groundClaims,checklistView,sectionText} from './evidence.mjs'
 
 // Notifications go to the project owner (and mentioned people); the outbox checks access and switches again at send time.
-async function ownerEmail(q,project){return (await one(q,'SELECT email FROM ctis.account WHERE user_id=$1',[project.owner_id]))?.email}
 // How people see a document in emails: its number and name, never its ID (#4 Cover letter, not D04).
 const docNumber=id=>{const m=/^D0*(\d+)$/.exec(String(id??''));return m?'#'+m[1]:String(id??'')}
 
@@ -811,23 +810,9 @@ const ops={
       // REV-3, VER-3: the finished version carries every open comment, also those added while it was made.
       await q("UPDATE ctis.thread SET run=$3 WHERE project_id=$1 AND document_id=$2 AND status='open' AND (run IS NULL OR run<$3)",[pid,doc,run])
     }
-    {
-      // No email per saved draft. One email when a document needs the owner: its name and step, and what to answer.
-      const p=c.access.project,to=await ownerEmail(q,p),d=docRow.name
-      // Flagged items are completed later: they need no email.
-      const fresh=saved.filter(f=>f.severity==='input_required'&&!open.some(t=>t.number===f.number))
-      if(fresh.length)await enqueue(q,{owner:p.owner_id,project:pid,recipient:to,category:'finding',dedupe:'finding:'+pid+':'+i.deliverable+':'+n,
-        subject:'Action needed: '+d+' ('+stepRow.name+')',
-        message:docNumber(doc)+' '+d+' in '+p.name+' needs your input. The '+stepRow.name+' (version '+n+') has '+(fresh.length===1?'one question':fresh.length+' questions')+' for you:\n\n'
-          +fresh.map(f=>'• '+f.text).join('\n')+'\n\nReply in the comments or in the chat, then ask the assistant for a new version.',link:mailLink(pid,i.deliverable)})
-    }
+    // COM-5: a saved version emails nobody; what needs a person shows on the board and in the document view.
     const after=await loadBoard(q,c.access.project)
-    const fin=finalStatus(after,doc)
     const carried=flaggedCount(after,doc)
-    if(fin.status===READY_FOR_REVIEW&&fin.step===step){const p=c.access.project,to=await ownerEmail(q,p)
-      await enqueue(q,{owner:p.owner_id,project:pid,recipient:to,category:'approval',dedupe:'approval:'+pid+':'+i.deliverable+':'+n,
-        subject:docRow.name+' is ready for your approval',message:docNumber(doc)+' '+docRow.name+' in '+p.name+' has finished its last step ('+stepRow.name+', version '+n+'). Read it and approve the final document in TrialAgents CTIS.'
-          +(carried?' '+(carried===1?'One flagged item is':carried+' flagged items are')+' carried into the final document, to complete later.':''),link:mailLink(pid,i.deliverable)})}
     const notFound=claims.filter(x=>x.located===false).map(x=>({section:x.section,text:x.text}))
     const unchecked=claims.filter(x=>x.kind==='source'&&x.source?.checked===false).map(x=>({section:x.section,text:x.text,passage:x.source.passage}))
     return {deliverable:i.deliverable,n,run,version:'v'+run,status:documentStatuses(after,doc).find(x=>x.step===step),findings:saved,...(ignored.length?{ignored}:{}),flagged:{step:after.flagged.get(cell(doc,step))||0,document:carried},
@@ -1250,12 +1235,6 @@ const ops={
     const done=await completeSource(c,row,{...i,file:sameFile?undefined:i.file,notes:existing?i.notes||undefined:undefined})
     await audit(c,existing?'resource.completed':'resource.recorded',i.name,{id,category:i.category,version:i.version,attached,...(existing?{reused:true}:{}),
       file:i.file?(done.reason?'pending':'stored'):undefined,text:i.text?(i.part?'part '+i.part+' of '+i.parts:'whole'):undefined},c.access?.project??{owner_id:ownerId,id:null})
-    if(!existing){
-      const older=await one(c.q,"SELECT version FROM ctis.resource WHERE owner_id=$1 AND category=$2 AND lower(name)=lower($3) AND id<>$4 AND version<>$5 ORDER BY created_at DESC LIMIT 1",[ownerId,i.category,i.name,id,i.version])
-      if(older){const to=(await one(c.q,'SELECT email FROM ctis.account WHERE user_id=$1',[ownerId]))?.email
-        await enqueue(c.q,{owner:ownerId,project:c.access?.project.id,recipient:to,category:'source',dedupe:'source:'+id,subject:'New version of '+i.name,
-          message:i.name+(i.version?' v'+i.version:'')+' was recorded'+(older.version?' (earlier: v'+older.version+')':'')+'. Documents made with the earlier version may need a rerun.',link:mailLink(c.access?.project.id)})}
-    }
     return sourceResult(c,id,{...done,...(sameFile?{duplicate_of:sameFile.id}:{})},{attached,...(existing?{reused:true}:{})})
   }},
   // Adds what a source still lacks: its original file (or a newer one), or text in parts (an extract or pasted text).
@@ -1491,15 +1470,16 @@ async function snapshotFindings(q,pid,doc,step,n){
   await q(`UPDATE ctis.version SET findings=coalesce((SELECT json_agg(json_build_object('number',number,'category',category,'severity',severity,'text',text,'anchor',anchor,'key',key,'assumed',assumed) ORDER BY number)
       FROM ctis.thread WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND kind='finding' AND status='open'),'[]') WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND n=$4`,[pid,doc,step,n])
 }
+// COM-5: only the people mentioned are emailed; a comment or reply without a mention emails nobody, the owner included.
 async function notifyComment(c,code,number,text,mentions,reply=false){
-  const p=c.access.project,owner=await ownerEmail(c.q,p),me=c.user.email.toLowerCase()
-  const to=new Set([...(p.owner_id!==c.user.id?[owner]:[]),...mentions].map(e=>e.toLowerCase()).filter(e=>e!==me))
+  const p=c.access.project,me=c.user.email.toLowerCase()
+  const to=new Set(mentions.map(e=>e.toLowerCase()).filter(e=>e!==me))
   if(!to.size)return
   const [docId,stepId]=code.split('-')
   const [named]=await c.q('SELECT d.name AS document,s.name AS step FROM ctis.document d JOIN ctis.step s ON s.project_id=d.project_id AND s.id=$3 WHERE d.project_id=$1 AND d.id=$2',[p.id,docId,stepId])
   const what=(named?.document??code)+(named?.step?' ('+named.step+')':'')
   for(const r of to)await enqueue(c.q,{owner:p.owner_id,project:p.id,recipient:r,category:'comment',dedupe:'comment:'+p.id+':'+code+':'+number+':'+Date.now()+':'+r,
-    subject:(mentions.map(m=>m.toLowerCase()).includes(r)?person(c.user)+' mentioned you on ':person(c.user)+(reply?' replied on ':' commented on '))+what,
+    subject:person(c.user)+' mentioned you on '+what,
     message:person(c.user)+(reply?' replied to comment ':' wrote comment ')+'#'+number+' on '+docNumber(docId)+' '+what+' in '+p.name+':\n\n'+text,link:mailLink(p.id,code)})
 }
 // The thread of a checklist item or a Source QC fact (key check-<id>): the one the assistant raised with it, or a new one

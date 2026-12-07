@@ -149,7 +149,7 @@ Using the app for your own projects is free. Sharing with other people is part o
 | Team | People you share with (owner only). |
 | Logs | Everything that happened, filterable by project, person, document and text. |
 | Billing | The Team plan (owner only). |
-| Notifications | Email notifications for drafts, findings, comments, accepted invitations, approvals and changed sources. |
+| Notifications | Two emails only (COM-5): a team member who is mentioned in a comment (switch: Mentions, on), and a person given access to a project. Findings, ready for approval and new source versions show in the workspace, not by email. |
 | Support | Contact form and links. |
 
 ## What the assistant does

@@ -137,7 +137,7 @@ share_grants(
 
 ### Email notifications
 
-Changes write to an outbox in the same transaction; a worker delivers them and checks again, at send time, that the recipient still has access and still wants that kind of email. Personal switches: action needed (a step opened findings on a document), comment or mention, shared item opened, ready for your approval (all on), source changed (off). An email about something shared with you always goes out. There is no email per saved draft. Emails name documents by number and name and the step ("Action needed: Cover letter (Draft)"), never by ID, and are sent as plain text and HTML (`renderMail` in mail.mjs).
+Changes write to an outbox in the same transaction; a worker delivers them and checks again, at send time, that the recipient still has access and still wants that kind of email. Since release 3 (COM-5, checked against `mail.mjs`) there are two kinds: a mention in a comment or reply, sent to each person mentioned (personal switch "Mentions", id `comment`, on), and being given access to a project (`share`, always sent). Nothing else emails: not a saved draft, a finding, ready for approval, a first opening of what was shared, or a new source version; those show on the board and in the document view. Emails of the earlier kinds still queued are dropped at send time. Emails name documents by number and name and the step ("Sofia Ruiz mentioned you on Cover letter (Draft)"), never by ID, and are sent as plain text and HTML (`renderMail` in mail.mjs).
 - Every Invite entry point (deliverable, Settings → Team, @mention) routes an individual-plan owner to Billing with a short notice.
 
 ## 6. Versions
