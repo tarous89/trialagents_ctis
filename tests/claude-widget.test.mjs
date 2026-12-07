@@ -181,7 +181,7 @@ test(assistant+' shows the workspace, runs app-only requests and sends workflow 
   assert.ok(savedAtSend.at(-1).includes('Keep the visit schedule as it is.'),'the reply was saved before the assistant was asked')
   assert.match(messages.at(-1),/^Revise #4 .+ \(Style, D04-ST\) in TrialAgents CTIS project .* then continue the plan\. Call get_ctis_step with project [0-9a-f-]{36}, deliverable D04-ST and revise: true, workspace_context [\w-]{24}\..* If a call says to open the workspace first, call open_ctis with project [0-9a-f-]{36} and deliverable D04-ST and repeat the call yourself\. If a call fails with a connector, network or session error or times out, call it again yourself.*never ask me to click again\.$/)
   // People's actions run through the app-only tool and are recorded as the workspace in Claude.
-  await frame.locator('tr[data-row="D04-ST"] td.numcell').click();await frame.locator('.readerBottom .tag:has-text("Revision requested")').waitFor()
+  await frame.locator('tr[data-row="D04-ST"] td.numcell').click();await frame.locator('#reader-actions .tag:has-text("Revision requested")').waitFor() // VIEW-4: the actions are in the top bar
   await frame.locator('[data-close-reader]').click();await frame.locator('#review-sidebar').waitFor({state:'detached'})
   // RUN-8: Continue on the paused run asks the assistant to pick it up (Ignore and continue is gone: RUN-2).
   const sentContinue=messages.length

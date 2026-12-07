@@ -1640,3 +1640,42 @@ main#app{min-height:0;margin-block:0;align-self:stretch;overflow-y:auto;overflow
 .ctis .docxrender ::highlight(ctis-comment){background:#fde7a6}
 .ctis .docxmarkers{margin-right:4px;font-size:.8rem}
 .ctis .pagecount{border-bottom:1px dotted currentColor;cursor:help}
+/* Release 3: the document view's top bar (VIEW-4), the final version's tabs (VIEW-5) and the review details (COM-1, REV). */
+.ctis .readerToolbar .actions{flex-wrap:wrap}
+.ctis .readeractions{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;margin-left:6px;padding-left:8px;border-left:1px solid var(--line)}
+.ctis .readeractions:empty{display:none}
+.ctis .versionpick{font:500 .8rem/1.2 inherit;border:1px solid #d5ded8;border-radius:7px;padding:5px 8px;background:#fff;color:var(--ink)}
+.ctis .btn.on{background:#16241b;border-color:#16241b;color:#fff}
+.ctis .btn .btncount{font-size:.72rem;font-weight:500;border-radius:999px;padding:1px 7px;background:#ffffff33;margin-left:3px}
+.ctis .btn:not(.primary) .btncount{background:#eef2ef;color:#33463a}
+.ctis .btn[disabled]{opacity:.55;cursor:not-allowed}
+.ctis .sidetabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin:-4px 0 10px}
+.ctis .sidetabs button{border:0;background:none;padding:8px 10px 9px;font:600 .86rem/1.2 inherit;color:var(--mut);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px;display:inline-flex;gap:5px;align-items:center}
+.ctis .sidetabs button span{font-size:.72rem;background:#eef2ef;border-radius:999px;padding:0 6px;color:#33463a}
+.ctis .sidetabs button.on{color:var(--ink);border-bottom-color:#16241b}
+.ctis .checklisttab,.ctis .factlist{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:7px}
+.ctis .checkrow,.ctis .factrow{background:#fff;border:1px solid #e1e7e3;border-radius:9px;padding:9px 11px;font-size:.86rem}
+.ctis .checkrow p{margin:5px 0 0}
+.ctis .checkrow.r-required{border-left:3px solid #c4572e}.ctis .checkrow.r-flagged{border-left:3px solid #c79b2b}.ctis .checkrow.r-passed{border-left:3px solid #3f8f63}
+.ctis .factrow{display:flex;flex-direction:column;gap:3px}
+.ctis .factrow.on{border-color:#16241b}
+.ctis .factrow small{color:var(--mut)}
+.ctis .factrow q{font-size:.8rem;color:#44554a;font-style:italic}
+.ctis .factstatus{font-size:.74rem;color:#3f8f63;font-weight:600}.ctis .factstatus.warn{color:#b0521f}
+.ctis .previewnote{font-size:.8rem;color:var(--mut);background:#f1f5f2;border-radius:8px;padding:7px 9px;margin:8px 0;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.ctis .previewnote svg{width:14px;height:14px}
+.ctis .comparepanel{background:#fff;border:1px solid #d3e0f7;border-radius:9px;padding:8px 11px;margin:0 0 10px;font-size:.85rem}
+.ctis .comparepanel h4{margin:0;font-size:.9rem}
+.ctis .comparepanel ul{list-style:none;margin:6px 0;padding:0;display:flex;flex-direction:column;gap:4px}
+.ctis .chg{display:inline-block;min-width:64px;font-size:.72rem;font-weight:600;border-radius:5px;padding:1px 6px;margin-right:4px;text-align:center}
+.ctis .chg.changed{background:#fff1d6;color:#7a4f0c}.ctis .chg.added{background:#e3f3eb;color:#1d6a43}.ctis .chg.removed{background:#fbe5df;color:#8f3b22}
+.ctis .anchortag{font-size:.78rem;color:#7a4f0c;background:#fff6e5;border-radius:6px;padding:3px 7px;margin:6px 0 2px;display:flex;gap:5px;align-items:center}
+.ctis .anchortag.detached{color:#8f3b22;background:#fbe9e4}
+.ctis .anchortag svg{width:13px;height:13px;flex:none}
+.ctis .assumed{font-size:.82rem;background:#f1f5f2;border-radius:6px;padding:5px 8px;margin:6px 0}
+.ctis .addressed{font-size:.8rem;color:var(--mut);display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:6px 0}
+.ctis .approvecounts{list-style:none;padding:0;margin:12px 0;display:flex;flex-direction:column;gap:7px}
+.ctis .approvecounts li{display:flex;gap:7px;align-items:center;font-size:.92rem}
+.ctis .approvecounts li.warn{color:#8f3b22;font-weight:600}
+.ctis .approvecounts svg{width:16px;height:16px;flex:none}
+.ctis .factrow .link{text-align:left;justify-content:flex-start;font-weight:600}
