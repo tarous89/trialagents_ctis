@@ -8,6 +8,7 @@ TrialAgents CTIS helps regulatory teams prepare CTIS clinical trial applications
 |---|---|
 | [docs/FEATURES.md](docs/FEATURES.md) | Plain-English feature list: what the product does and how people use it. |
 | [docs/TECHNICAL.md](docs/TECHNICAL.md) | Technical design: data model, statuses, assistant loop, sharing and permissions, MCP tools, hosting, UI rules. |
+| [docs/scope-single-final-deliverable.md](docs/scope-single-final-deliverable.md) | Scope for the single-final-deliverable redesign (7 December 2026): requirements, releases and acceptance tests. Wins over TECHNICAL.md where they disagree, until TECHNICAL.md is updated. |
 | [docs/product-spec-2026-11-26.md](docs/product-spec-2026-11-26.md) | Earlier product spec, kept for history. TECHNICAL.md supersedes it. |
 | [content](content) | Catalog content served by the MCP server: planning playbook, naming, step instructions, base style, and country requirements, templates, styling and checklists (Germany done). How to add a country: [content/COUNTRY_ONBOARDING.md](content/COUNTRY_ONBOARDING.md). |
 | [tools/content](tools/content) | Scripts that convert a country's Part II Word templates and list their fields. |
