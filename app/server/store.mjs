@@ -4,7 +4,7 @@ import {check,parse,inputs,splitDeliverable,stepTypes,stepNames,uuid,planFilenam
 import {redactDocx,redactPdf,redactContent} from './redact.mjs'
 import {projectAccess,requireOwner,requireEdit,requireComment,teamActive} from './access.mjs'
 import {loadBoard,visibleBoard,effectiveResources} from './board.mjs'
-import {cell,documentStatuses,finalStatus,nextStep,canApprove,orderedDocuments,issueCount,flaggedCount,blockingCount,openRevision,referenceOf,referenceDecided,inReferencePackage,applicableSteps,redactionStatus,deviationStatus,awaitingFile,needsRedaction,sourceMatches,isRedactedName,runInfo,runState,generated,APPROVED} from './status.mjs'
+import {cell,documentStatuses,finalStatus,nextStep,canApprove,orderedDocuments,issueCount,flaggedCount,blockingCount,openRevision,referenceOf,referenceDecided,inReferencePackage,applicableSteps,redactionStatus,deviationStatus,awaitingFile,needsRedaction,sourceMatches,isRedactedName,runInfo,runState,generated,suppliedFile,APPROVED} from './status.mjs'
 import {applyChanges} from './content.mjs'
 import {attachUpload,attachText,searchPassages,snippet,storeFile,readFile as readStoredFile,extractText,textState,readableNote,sourceStates,receipt,sha256,kindOf,MAX_FILE_BYTES} from './sources.mjs'
 import {currentCatalog,catalogFile,submissionNote} from './catalog.mjs'
@@ -91,10 +91,15 @@ async function withSourceSuggestions(c,view,board){
   if(!sources.length)return view
   const used=new Set([...board.current.values()].map(v=>v.supplied?.resource).filter(Boolean))
   for(const d of view.documents){
-    if(!d.supplied)continue
+    // P1-3: a generate_if_missing document is offered a matching source as the sponsor's file too.
+    const replaceable=!d.supplied&&!d.not_required&&d.source_rule==='generate_if_missing'
+    if(!d.supplied&&!replaceable)continue
     const fits=sources.filter(r=>!used.has(r.id)&&sourceMatches(d,r)).map(r=>({resource:r.id,name:r.name,file:r.file_name,version:r.version,redacted:isRedactedName(r.name)||isRedactedName(r.file_name)}))
     const full=fits.find(f=>!f.redacted),red=fits.find(f=>f.redacted)
     if(d.to_be_supplied&&(full||red))d.suggested_source=full??red
+    // A national-language version takes only a file that names its member state or language.
+    const national=d.variant&&new RegExp('(^|[^A-Za-z])('+d.variant+'|'+d.language+')([^A-Za-z]|$)','i')
+    if(replaceable){if(full&&(!national||national.test(full.name+' '+(full.file??''))))d.suggested_source={...full,replaces:true};continue}
     if(red&&d.published&&!d.redaction?.supplied&&d.redaction?.status!=='done')d.suggested_redacted=red
   }
   return view
@@ -115,7 +120,7 @@ function planView(c,board,cat=null){
       cells:statuses.map(s=>{const sup=s.step===applicableSteps(board,d.id)[0]?.id&&board.current.get(cell(d.id,s.step))?.supplied
         return {...s,deliverable:d.id+'-'+s.step,issues:board.issues.get(cell(d.id,s.step))||0,flagged:board.flagged.get(cell(d.id,s.step))||0,...(sup?{supplied:{held_outside:!!sup.held_outside,name:sup.name??''}}:{})}}),
       final:{...fin,...(mime?{ext:extOf(mime)}:{})},redaction:redactionStatus(board,d.id),submission_note:noteOf(d),deviation:deviationStatus(board,d.id,!!nationalOf(d)),...(awaitingFile(board,d)?{to_be_supplied:true}:{}),
-      ...(inReferencePackage(board,d)?{reference_package:true}:{}),...(ref?{reference:{document:ref.document,approved:!!ref.approved}}:{})}
+      ...(inReferencePackage(board,d)?{reference_package:true}:{}),...(ref?{reference:{document:ref.document,approved:!!ref.approved||!!suppliedFile(board,ref.document)}}:{})}
   })
   const canRun=a.owner||a.projectRole==='editor'
   return {project:projectView(a.project),role:a.owner?'owner':a.projectRole||'shared',steps:board.steps,documents,
@@ -297,7 +302,8 @@ async function factSheets(c,board,doc){
   for(const r of rows){
     const info=runInfo(board,r.document_id)
     if(!info.complete||r.run!==info.complete)continue
-    const d=board.documents.find(x=>x.id===r.document_id);if(!d||!c.access.canSeeDocument(d.id))continue
+    // P1-3: a document now supplied by the sponsor has no fact sheet; its generated ones are History.
+    const d=board.documents.find(x=>x.id===r.document_id);if(!d||d.supplied||!c.access.canSeeDocument(d.id))continue
     out.push({document:d.id,name:d.name,country:d.country,language:d.language,run:r.run,version:'v'+r.run,facts:r.facts})
   }
   return out
@@ -494,6 +500,12 @@ const ops={
         +(rule==='check_applicability'?'; if the protocol shows it is not needed, also give not_required with the reason.':'; if it is not needed, also give not_required with the reason.'))
       check(!(rule==='generate'&&d.supplied),label+' has source rule generate: it is always drafted from its sources. Save it with supplied: false.')
     }
+    // P1-3: a generate_if_missing document whose generated versions a supplied file replaced stays supplied (a plan saved
+    // from an earlier reading would otherwise turn the sponsor's file back into a draft).
+    const files=new Map((await q(`SELECT v.document_id,max(v.run) AS run FROM ctis.version v JOIN ctis.document d ON d.project_id=v.project_id AND d.id=v.document_id
+      WHERE v.project_id=$1 AND v.supplied IS NOT NULL AND d.supplied AND d.removed_at IS NULL GROUP BY 1`,[pid])).map(x=>[x.document_id,x.run]))
+    for(const d of documents)if(d.source_rule==='generate_if_missing'&&!d.supplied&&files.has(d.id))
+      check(false,d.id+' ('+(d.code||d.name)+') has a supplied file (v'+files.get(d.id)+'): the sponsor\'s file replaced the generated versions. Save it with supplied: true.',409)
     // Populations and reference documents: a document's population is one of the plan's populations,
     // and it may be adapted from another document of the plan (no cycles).
     const pops=new Set((planning?.populations??c.access.project.planning?.populations??[]).map(p=>p.id))
@@ -882,11 +894,28 @@ const ops={
     const i=c.input,q=c.q,pid=c.access.project.id,board=await loadBoard(q,c.access.project)
     const d=board.documents.find(x=>x.id===i.document)
     check(d&&c.access.canSeeDocument(i.document),'Document '+i.document+' not found',404)
-    check(d.supplied,i.document+' is not marked as supplied in the plan. Save the plan with supplied: true for it first.',409)
+    const wantsRedacted=!!(i.redacted_resource||i.redacted_file),givesFull=!!(i.resource||i.file||i.held_outside)
+    // P1-3: a generate_if_missing document is drafted only while the sponsor gives none; their file replaces it.
+    const replaces=!d.supplied&&d.source_rule==='generate_if_missing'&&givesFull
+    check(d.supplied||replaces,d.source_rule==='generate'?i.document+' is always drafted (source rule generate): it takes no supplied file.'
+      :i.document+' is not marked as supplied in the plan. Save the plan with supplied: true for it first.',409)
     const first=applicableSteps(board,d.id)[0];check(first,i.document+' has no step that applies',409)
     requireEdit(c.access,d.id,first.id)
     const owner=c.access.project.owner_id,key=cell(d.id,first.id)
-    const wantsRedacted=!!(i.redacted_resource||i.redacted_file),givesFull=!!(i.resource||i.file||i.held_outside)
+    // The generated runs stay as History (the latest complete one is named in the answer); the row becomes Supplied, the
+    // assistant's open findings on them close, and an open revision request or run on them ends. Documents adapted from it
+    // or compared with it show Outdated (outdatedBy).
+    let replaced=null
+    if(replaces){
+      const info=runInfo(board,d.id)
+      replaced=info.complete?'v'+info.complete:info.latest?'v'+info.latest:null
+      await q('UPDATE ctis.document SET supplied=true WHERE project_id=$1 AND id=$2',[pid,d.id])
+      await q("UPDATE ctis.thread SET status='resolved',resolved_by='system',resolved_source='system',resolved_at=now() WHERE project_id=$1 AND document_id=$2 AND kind='finding' AND status='open'",[pid,d.id])
+      await q("UPDATE ctis.revision_request SET status='cancelled',done_at=now() WHERE project_id=$1 AND document_id=$2 AND status='requested'",[pid,d.id])
+      await q('DELETE FROM ctis.run_state WHERE project_id=$1 AND document_id=$2',[pid,d.id])
+      await audit(c,'document.replaced_by_supplied',d.id,{generated:replaced})
+      d.supplied=true
+    }
     if(wantsRedacted)check(needsRedaction(d),d.id+' is not published in CTIS, so it needs no redacted version.',409)
     if(!givesFull)check(board.current.get(key)?.supplied,'Give '+d.id+'\'s full file too (file or resource), or held_outside: true if the sponsor keeps the full version outside TrialAgents CTIS. The redacted version is recorded with it.',409)
     // A stored source of this project: its file, kind and text.
@@ -942,7 +971,7 @@ const ops={
     }
     await touch(c)
     const after=await loadBoard(q,c.access.project)
-    return {deliverable:d.id+'-'+first.id,n,supplied,...(redacted?{redacted}:{}),passages:chunks.length,
+    return {deliverable:d.id+'-'+first.id,n,supplied,...(redacted?{redacted}:{}),...(replaces?{replaced_generated:replaced}:{}),passages:chunks.length,
       ...(givesFull&&!i.held_outside&&kind==='pdf'?(st=>({text:st.text,note:readableNote(name,st)}))(textState(chunks.length,scan.scanned,scan.pages)):{note:null}),
       next:c.access.owner||c.access.projectRole==='editor'?nextStep(after):null}
   }},
@@ -1101,6 +1130,8 @@ const ops={
     const info=runInfo(board,doc),curN=board.current.get(key)?.n||0
     check(i.base===curN,'A newer version of '+i.deliverable+' exists.',409,{current:curN})
     check(step===info.last,'Only a final version can be restored. Earlier steps are checkpoints in History.',409)
+    // P1-3: the sponsor's file replaced the generated versions; they are History only.
+    check(!board.documents.find(x=>x.id===doc)?.supplied,doc+' is supplied by the sponsor: its generated versions are History and cannot be restored.',409)
     check(!info.inProgress,'A new version of '+doc+' is being made. Restore when it is finished or cancelled.',409)
     check(i.n<curN,'Choose an earlier version to restore')
     const n=curN+1,run=info.top+1
@@ -1206,18 +1237,21 @@ const ops={
   'document.history':{project:true,async run(c){
     const i=c.input,board=await loadBoard(c.q,c.access.project),d=board.documents.find(x=>x.id===i.document)
     check(d&&c.access.canSeeDocument(d.id),'Document '+i.document+' not found',404)
-    const rows=await c.q('SELECT step_id,n,run,note,actor_name,source,created_at,restored_from,(file_id IS NOT NULL) AS has_file FROM ctis.version WHERE project_id=$1 AND document_id=$2 ORDER BY run DESC NULLS LAST,created_at DESC,n DESC',[c.access.project.id,d.id])
+    const rows=await c.q('SELECT step_id,n,run,note,actor_name,source,created_at,restored_from,(file_id IS NOT NULL) AS has_file,(supplied IS NOT NULL) AS supplied FROM ctis.version WHERE project_id=$1 AND document_id=$2 ORDER BY run DESC NULLS LAST,created_at DESC,n DESC',[c.access.project.id,d.id])
     const info=runInfo(board,d.id),type=id=>board.steps.find(s=>s.id===id)
     const label=t=>({draft:'draft',checklist:'checklist',qc:'source-qc',style:'style'})[t?.type]??(t?.name??'').toLowerCase().replace(/\s+/g,'-')
     const runs=[]
+    // P1-3: a supplied document's current version is its file on the first step; generated runs before it are History.
+    const fileRun=d.supplied?board.current.get(cell(d.id,info.steps[0]))?.run??null:null
     for(const r of rows.filter(r=>c.access.canSeeStep(d.id,r.step_id))){
       let run=runs.find(x=>x.run===r.run)
       if(!run)runs.push(run={run:r.run,version:'v'+r.run,complete:r.run<=info.complete&&rows.some(x=>x.run===r.run&&x.step_id===info.last),checkpoints:[],
-        ...(board.cancelled.get(d.id)?.has(r.run)?{cancelled:true}:{})})
+        ...(board.cancelled.get(d.id)?.has(r.run)?{cancelled:true}:{}),...(r.supplied?{supplied:true}:{}),
+        ...(fileRun!=null&&!r.supplied&&r.run<fileRun?{replaced_by_supplied:true}:{})})
       run.checkpoints.push({deliverable:d.id+'-'+r.step_id,step:r.step_id,n:r.n,label:'v'+r.run+'·'+label(type(r.step_id)),note:r.note,by:r.actor_name,source:r.source,at:r.created_at,has_file:r.has_file,...(r.restored_from?{restored_from:r.restored_from}:{})})
     }
     for(const r of runs)r.checkpoints.sort((a,b)=>info.steps.indexOf(a.step)-info.steps.indexOf(b.step))
-    return {document:d.id,name:d.name,current:info.complete?'v'+info.complete:null,running:info.inProgress?'v'+info.latest:null,runs}
+    return {document:d.id,name:d.name,current:fileRun!=null?'v'+fileRun:info.complete?'v'+info.complete:null,running:!d.supplied&&info.inProgress?'v'+info.latest:null,runs}
   }},
   // REV-8: Changes since vN, section by section between the final versions of two runs (to: the current one).
   'version.compare':{project:true,async run(c){

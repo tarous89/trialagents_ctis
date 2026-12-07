@@ -143,3 +143,67 @@ test('P1-2: a plan built from the catalogue has no Part I row outside the four s
   const letter=documents.find(d=>d.code==='B1_cover-letter'&&!d.variant)
   await refuse({id:letter.id,supplied:true},/has source rule generate: it is always drafted from its sources\. Save it with supplied: false\./)
 })
+
+test('P1-3: supplying a file for a generated generate_if_missing document moves its versions to History and marks dependents Outdated',async t=>{
+  const {savePlan,r,w}=await setup(t,{code:'R4-3',countries:['GR']})
+  await savePlan([
+    {id:'D01',name:'Labelling of the IMP',part:'I',country:'EU',language:'en',code:'J1_label-IMP'},
+    {id:'D02',name:'Labelling of the IMP in Greek',part:'I',country:'GR',language:'el',code:'J1_label-IMP',variant:'GR',based_on:'D01'},
+    {id:'D03',name:'Cover letter',part:'I',country:'EU',language:'en',code:'B1_cover-letter'}])
+  let plan=await r('project.read')
+  assert.deepEqual(plan.documents.map(d=>[d.id,d.source_rule,d.source]),[['D01','generate_if_missing','generated'],['D02','generate_if_missing','generated'],['D03','generate','generated']])
+  const content=text=>({title:'',sections:[{id:'S01',heading:'Label',blocks:[{type:'paragraph',text}]}]})
+  const facts={names:[],dates:[],visit_schedule:[],contacts:[],compensation:[],insurance:[]}
+  const runAll=async(doc,text)=>{
+    await w('version.save',{deliverable:doc+'-DR',base:0,content:content(text)})
+    for(const s of ['CL','QC','ST'])await w('version.save',{deliverable:doc+'-'+s,base:0,...(s==='QC'?{facts}:{})})
+  }
+  // The English label, the Greek label adapted from it, and the cover letter whose Checklist compared the label's facts.
+  await runAll('D01','For clinical trial use only. Store below 25 °C.')
+  await runAll('D02','Μόνο για χρήση σε κλινική δοκιμή.')
+  await runAll('D03','Please find enclosed the application.')
+  plan=await r('project.read')
+  const row=id=>plan.documents.find(d=>d.id===id)
+  for(const id of ['D01','D02','D03'])assert.equal(row(id).final.status,'ready_for_review')
+  assert.ok(!row('D02').final.outdated&&!row('D03').final.outdated,'nothing outdated yet')
+
+  // A stored source that looks like the label is offered on it (not on the Greek version) as the sponsor's file.
+  await w('resource.record',{category:'source',name:'Sponsor IMP label',type:'Label',file:{name:'J1_Label-IMP_EN.txt',mime:'text/plain',content_base64:Buffer.from('Sponsor label.').toString('base64')}})
+  plan=await r('project.read')
+  assert.equal(row('D01').suggested_source?.replaces,true)
+  assert.equal(row('D02').suggested_source,undefined)
+
+  // The sponsor gives its own label: the row becomes Supplied.
+  const supplied=await w('document.supply',{document:'D01',file:{name:'IMP label EN.txt',mime:'text/plain',content_base64:Buffer.from('Sponsor label text: for clinical trial use only.').toString('base64')}},'web')
+  assert.equal(supplied.deliverable,'D01-DR')
+  assert.equal(supplied.replaced_generated,'v1')
+  plan=await r('project.read')
+  assert.equal(row('D01').supplied,true)
+  assert.equal(row('D01').source,'supplied')
+  assert.equal(row('D01').final.status,'supplied')
+  assert.deepEqual(row('D01').cells.map(c=>c.status),['done','not_applicable','not_applicable','not_applicable'])
+
+  // The generated versions are in History; the current version is the supplied file.
+  const h=await r('document.history',{document:'D01'})
+  assert.equal(h.current,'v2')
+  assert.deepEqual(h.runs.map(x=>[x.version,x.checkpoints.map(c=>c.label)]),[['v2',['v2·draft']],['v1',['v1·draft','v1·checklist','v1·source-qc','v1·style']]])
+  assert.equal(h.runs[0].supplied,true)
+  assert.equal(h.runs[1].replaced_by_supplied,true)
+  const old=await r('deliverable.read',{deliverable:'D01-ST',n:1})
+  assert.equal(old.version.content.sections[0].blocks[0].text,'For clinical trial use only. Store below 25 °C.')
+
+  // Dependents show Outdated: the Greek label adapted from it, and the cover letter that compared its facts.
+  assert.deepEqual(row('D02').final.outdated?.map(o=>[o.document,o.compared,o.now,o.supplied]),[['D01',1,2,true]])
+  assert.deepEqual(row('D03').final.outdated?.map(o=>[o.document,o.compared,o.now,o.supplied]),[['D01',1,2,true]])
+  // Nothing more runs on D01; the run's summary names the outdated documents.
+  assert.equal(plan.next.stop,true)
+  assert.deepEqual(plan.next.summary.outdated,['D02','D03'])
+
+  // A plan saved from an older reading cannot turn the supplied document back into a drafted one.
+  const p=await r('project.read')
+  const stale=p.documents.map(({id,name,part,country,language,code,variant,based_on})=>({id,name,part,country,language,code,variant,...(based_on?{based_on}:{}),supplied:false}))
+  await assert.rejects(savePlan(stale),e=>/D01 \(J1_label-IMP\) has a supplied file \(v2\)/.test(e.message))
+  // A supplied file is refused for a document that is always drafted.
+  await assert.rejects(w('document.supply',{document:'D03',file:{name:'letter.txt',mime:'text/plain',content_base64:Buffer.from('x').toString('base64')}},'web'),
+    e=>e.status===409&&/D03 is always drafted \(source rule generate\)/.test(e.message))
+})

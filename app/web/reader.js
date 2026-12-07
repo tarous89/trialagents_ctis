@@ -701,9 +701,9 @@ async function historyDrawer(){
   drawer('<div class="drawerbody">'+head
     +'<p class="note">Each version is one run through the steps; its checkpoints are read-only.</p><ul class="versionlist historylist">'
     +h.runs.map(r=>{const fin=r.complete&&r.checkpoints.at(-1)
-      return '<li class="historyrun"><div><strong>'+E(r.version)+(r.version===h.current?' · current':'')+(h.running===r.version?' · running':'')+(r.complete?'':' · not finished')+'</strong>'
+      return '<li class="historyrun"><div><strong>'+E(r.version)+(r.version===h.current?' · current':'')+(h.running===r.version?' · running':'')+(r.supplied?' · supplied file':r.replaced_by_supplied?' · drafted, replaced by the sponsor\'s file':r.complete?'':' · not finished')+'</strong>'
         +'<ul class="checkpoints">'+r.checkpoints.map(c=>'<li><button type="button" class="link" data-goto="'+E(c.deliverable)+'" data-goto-n="'+c.n+'">'+E(c.label)+'</button><small>'+E(c.by)+' · '+E(c.source)+' · '+fmtTime(c.at)+'</small>'+(c.note?'<p>'+E(c.note)+'</p>':'')+'</li>').join('')+'</ul></div>'
-        +(fin&&canRestore&&r.version!==h.current&&!h.running?'<div class="rowbtns"><button type="button" class="sm" data-restore="'+fin.n+'" data-restore-deliverable="'+E(fin.deliverable)+'" title="Make a new version from '+E(r.version)+'">Restore</button></div>':'')+'</li>'}).join('')+'</ul></div>')
+        +(fin&&canRestore&&r.version!==h.current&&!h.running&&!r.replaced_by_supplied&&!data.document.supplied?'<div class="rowbtns"><button type="button" class="sm" data-restore="'+fin.n+'" data-restore-deliverable="'+E(fin.deliverable)+'" title="Make a new version from '+E(r.version)+'">Restore</button></div>':'')+'</li>'}).join('')+'</ul></div>')
 }
 // Sources and templates of this document: a side panel over the document (as History), not a page in its place.
 // It opens at once; the three lists load together.

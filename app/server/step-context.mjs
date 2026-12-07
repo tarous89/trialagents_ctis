@@ -124,7 +124,10 @@ export async function stepContext({q,project,board,catalog,deliverable,revise=fa
     deliverable:code,project:project.id,run,version:'v'+run,
     document:{id:doc.id,name:doc.name,code:doc.code,variant:doc.variant,part:doc.part,country:doc.country,language:doc.language,filename:doc.filename,
       population:(project.planning?.populations??[]).find(p=>p.id===doc.population)??null,based_on:doc.based_on??null,
-      supplied:!!doc.supplied,published:needsRedaction(doc)},
+      supplied:!!doc.supplied,published:needsRedaction(doc),
+      // P1-1, P1-3: a generate_if_missing document is drafted only while the sponsor gives none; their file replaces it.
+      ...(doc.source_rule?{source_rule:doc.source_rule}:{}),
+      ...(doc.source_rule==='generate_if_missing'?{if_supplied:'If the user gives the sponsor\'s own file for this document, record it with supply_document instead of drafting: the drafted versions move to History.'}:{})},
     planning:{part1_scope:project.planning?.part1_scope??null,reference_package:project.planning?.reference_package??null,format_choice:project.planning?.format_choice??null},
     reference,
     step:{id:step.id,type:step.type,name:step.name,instruction:step.instruction,index:idx+1,of:info.steps.length},
