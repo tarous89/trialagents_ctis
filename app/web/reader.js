@@ -427,9 +427,10 @@ async function settled(){while(saving.size)await Promise.allSettled([...saving])
 // ---------- dialogs ----------
 function versionsDrawer(){
   const {data}=ctx,role=data.role,current=data.versions.at(-1)?.n
-  drawer('<div class="line"><h2>Versions of '+E(ctx.code)+'</h2><button type="button" data-close-drawer aria-label="Close">✕</button></div><ul class="versionlist">'
-    +[...data.versions].reverse().map(x=>'<li><div><strong>v'+x.n+(x.n===current?' · current':'')+'</strong><small>'+E(x.actor_name)+' · '+E(x.source)+' · '+fmtTime(x.created_at)+'</small>'+(x.note?'<p>'+E(x.note)+'</p>':'')+'</div><div class="rowbtns">'
-      +'<button type="button" class="sm" data-view-version="'+x.n+'">View</button>'+(x.n!==current&&(role==='owner'||role==='editor')?'<button type="button" class="sm" data-restore="'+x.n+'" title="Make a new version from this one">Restore</button>':'')+'</div></li>').join('')+'</ul>')
+  // Same padded body as Sources and templates; without it the list ran into the panel's edges.
+  drawer('<div class="drawerbody"><div class="line"><h2>Versions</h2><button type="button" data-close-drawer aria-label="Close">✕</button></div><p class="drawersub">'+E(data.document.name)+' <span class="titlecode">'+E(ctx.code)+'</span></p><ul class="versionlist">'
+    +[...data.versions].reverse().map(x=>'<li><div class="versionmain"><strong>v'+x.n+'</strong>'+(x.n===current?' <span class="currenttag">Current</span>':'')+'<small>'+E(x.actor_name)+' · '+E(x.source)+' · '+fmtTime(x.created_at)+'</small>'+(x.note?'<p>'+E(x.note)+'</p>':'')+'</div><div class="rowbtns">'
+      +'<button type="button" class="sm" data-view-version="'+x.n+'">View</button>'+(x.n!==current&&(role==='owner'||role==='editor')?'<button type="button" class="sm restorebtn" data-restore="'+x.n+'" title="Make a new version from this one">Restore</button>':'')+'</div></li>').join('')+'</ul></div>')
 }
 // Sources and templates of this document: a side panel over the document (as Versions), not a page in its place.
 // It opens at once; the three lists load together.

@@ -1591,6 +1591,10 @@ main#app{min-height:0;margin-block:0;align-self:stretch;overflow-y:auto;overflow
 .pl #drawer .drawersub{margin:-12px 0 14px;color:#536478;font-size:.9rem}
 .pl #drawer .drawersub .titlecode{font:600 .75rem/1 ui-monospace,monospace;padding:3px 6px;border:1px solid #c9d8e8;border-radius:5px;background:#eef5fd;color:#285e99;margin-left:4px}
 .pl #drawer .drawerh{margin:18px 0 4px;font-size:1rem}
+/* Versions of a document: long notes wrap inside the panel; the buttons keep their size. */
+.pl #drawer .versionlist .versionmain{flex:1;min-width:0;overflow-wrap:anywhere}
+.pl #drawer .versionlist .currenttag{margin-left:8px;vertical-align:1px}
+.pl #drawer .versionlist .rowbtns{flex:none;display:flex;gap:6px}
 .pl #drawer .note{margin:0 0 8px;color:#5d6b7a;font-size:.875rem}
 .pl #drawer .reslist{list-style:none;padding:0;margin:0 0 12px}
 .pl #drawer .reslist li{display:flex;justify-content:space-between;align-items:baseline;gap:16px;padding:9px 0;border-bottom:1px solid #e1e6ec}
