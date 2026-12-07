@@ -90,59 +90,59 @@ test('the webhook turns the Team plan on from Stripe’s own state, once per eve
   assert.equal((await run(reviewer,{op:'project.read',project,input:{}})).project.code,'EX-101')
 })
 
-test('notifications: shared with you, first opened, findings, comments and mentions, ready for approval; switches and access are checked at send time',async()=>{
+// Changed by design (COM-5): only a mention and being given access email anyone. Findings, ready for approval, first opened
+// and source changes no longer do; a queued email of those kinds is dropped.
+test('notifications (COM-5): shared with you and mentions only; switches and access are checked at send time',async()=>{
   const sent=[];const send=async job=>sent.push(job)
   await pg.query("UPDATE ctis.mail SET due_at=now()")
   await deliverMail(db,send)
   const subjects=()=>sent.map(j=>j.recipient+' | '+j.subject)
   assert.ok(subjects().some(x=>x==='reviewer@example.org | Alex Morgan shared EX-101 with you'))
-  assert.ok(subjects().some(x=>x==='owner@example.org | reviewer@example.org opened what you shared'))
+  assert.ok(!subjects().some(x=>/opened what you shared/.test(x)),'no email when a person first opens what was shared')
   sent.length=0
   const doc=t=>({title:'',sections:[{id:'S01',heading:'',blocks:[{type:'paragraph',text:t}]}]})
   await w(owner,'version.save',{deliverable:'D04-DR',base:0,content:doc('Draft')},{},'Claude')
   await w(owner,'version.save',{deliverable:'D04-QC',base:0,content:doc('Draft'),findings:[{category:'missing',text:'PI name missing.',section:'S01'}]},{},'Claude')
+  await w(reviewer,'comment.create',{deliverable:'D04-QC',version:1,text:'Looks fine to me.'})
   await w(reviewer,'comment.create',{deliverable:'D04-QC',version:1,text:'Please check @Alex',mentions:[owner.email]})
   await pg.query("UPDATE ctis.mail SET due_at=now()")
   await deliverMail(db,send)
-  const s=subjects()
-  // No email for a saved draft: one when a document needs the owner, named by document and step, never by its ID.
-  assert.ok(!s.some(x=>/Drafts? saved/.test(x)),'no email per saved draft')
-  assert.ok(s.includes('owner@example.org | Action needed: Consent form (Source QC)'),s.join('\n'))
-  assert.ok(s.includes('owner@example.org | Sofia Ruiz mentioned you on Consent form (Source QC)'))
-  assert.ok(!s.some(x=>x.startsWith('reviewer@')),'nobody is told about their own comment')
-  const action=sent.find(j=>j.subject.startsWith('Action needed')),mail=renderMail(action)
-  assert.match(action.message,/^#4 Consent form in .* needs your input\. The Source QC \(version 1\) has one question for you:\n\n• PI name missing\./)
-  assert.doesNotMatch(action.message+action.subject,/D04/)
-  assert.match(mail.html,/<li[^>]*>PI name missing\.<\/li>/);assert.match(mail.html,/href="https:\/\/ctis\.trialagents\.com\/\?project=[^"]+&amp;deliverable=D04-QC"/)
+  // No email for a saved draft, a finding or a comment without a mention: one for the mention, named by document and step.
+  assert.deepEqual(subjects(),['owner@example.org | Sofia Ruiz mentioned you on Consent form (Source QC)'])
+  const mention=sent[0],mail=renderMail(mention)
+  assert.match(mention.message,/^Sofia Ruiz wrote comment #\d+ on #4 Consent form \(Source QC\) in .*:\n\nPlease check @Alex/)
+  assert.doesNotMatch(mention.subject,/D04/)
+  assert.match(mail.html,/href="https:\/\/ctis\.trialagents\.com\/\?project=[^"]+&amp;deliverable=D04-QC"/)
   assert.match(mail.text,/Open in TrialAgents CTIS: https:/);assert.match(mail.text,/Settings → Notifications/)
-  // A queued email of a kind no longer sent (the former draft email) is dropped.
-  await pg.query("INSERT INTO ctis.mail(id,owner_id,project_id,recipient,category,subject,message,link,dedupe) VALUES(gen_random_uuid(),$1,NULL,'owner@example.org','draft','Drafts saved in EX-101','x','','old-draft')",[owner.id])
-  // Switches: the owner turns off action-needed emails; ready-for-approval still arrives.
-  await w(owner,'preferences.save',{finding:false})
+  // Queued emails of kinds no longer sent (the former draft and finding emails) are dropped.
+  for(const kind of ['draft','finding','approval','invite','source'])
+    await pg.query("INSERT INTO ctis.mail(id,owner_id,project_id,recipient,category,subject,message,link,dedupe) VALUES(gen_random_uuid(),$1,NULL,'owner@example.org',$2,'old','x','','old-'||$2)",[owner.id,kind])
+  // One switch: mentions.
   const prefs=await run(owner,{op:'preferences.read',input:{}})
-  assert.ok(!prefs.types.some(t=>t.id==='draft'),'no switch for draft emails')
-  assert.equal(prefs.types.find(t=>t.id==='finding').on,false);assert.equal(prefs.types.find(t=>t.id==='source').on,false,'source changes are off by default')
+  assert.deepEqual(prefs.types.map(t=>[t.id,t.label,t.on]),[['comment','Mentions',true]])
   sent.length=0
   await w(owner,'thread.resolve',{deliverable:'D04-QC',number:2})
   await w(owner,'version.save',{deliverable:'D04-DR',base:1,content:doc('Draft 2')},{},'Claude')
   await w(owner,'version.save',{deliverable:'D04-QC',base:1,content:doc('Draft 2'),findings:[{category:'missing',text:'Site address missing.',section:'S01'}]},{},'Claude')
-  // Changed by design (RUN-2): the second run is ready for review although its finding is open; a step saves once per run.
-  await w(owner,'thread.resolve',{deliverable:'D04-QC',number:3})
+  await w(owner,'resource.record',{category:'source',name:'Protocol',type:'Protocol',version:'1.0'},{},'Claude')
+  await w(owner,'resource.record',{category:'source',name:'Protocol',type:'Protocol',version:'2.0'},{},'Claude')
   await pg.query("UPDATE ctis.mail SET due_at=now()")
   await deliverMail(db,send)
-  assert.deepEqual(subjects(),['owner@example.org | Consent form is ready for your approval'])
-  // A revoked person gets nothing that was still queued.
+  assert.deepEqual(subjects(),[],'ready for approval and a new source version email nobody')
+  // The switch turns mentions off.
+  await w(owner,'preferences.save',{comment:false})
+  await w(reviewer,'comment.create',{deliverable:'D04-QC',version:2,text:'Again @Alex',mentions:[owner.email]})
+  await pg.query("UPDATE ctis.mail SET due_at=now()");await deliverMail(db,send)
+  assert.deepEqual(subjects(),[])
+  // Failed sends are retried later, not lost.
   await w(owner,'comment.create',{deliverable:'D04-QC',version:2,text:'FYI @Sofia',mentions:[reviewer.email]})
+  await pg.query("UPDATE ctis.mail SET due_at=now()")
+  assert.equal(await deliverMail(db,async()=>{throw new Error('provider down')}),0)
+  const [job]=(await pg.query("SELECT attempts,sent_at FROM ctis.mail WHERE recipient=$1 AND category='comment'",[reviewer.email])).rows
+  assert.equal(job.attempts,1);assert.equal(job.sent_at,null)
+  // A revoked person gets nothing that was still queued.
   const share=(await run(owner,{op:'share.list',input:{}})).shares[0]
   await w(owner,'share.revoke',{id:share.id})
   sent.length=0;await pg.query("UPDATE ctis.mail SET due_at=now()");await deliverMail(db,send)
   assert.ok(!sent.some(j=>j.recipient===reviewer.email))
-  // Failed sends are retried later, not lost.
-  await w(owner,'resource.record',{category:'source',name:'Protocol',type:'Protocol',version:'1.0'},{},'Claude')
-  await w(owner,'resource.record',{category:'source',name:'Protocol',type:'Protocol',version:'2.0'},{},'Claude')
-  await w(owner,'preferences.save',{source:true})
-  await pg.query("UPDATE ctis.mail SET due_at=now()")
-  assert.equal(await deliverMail(db,async()=>{throw new Error('provider down')}),0)
-  const [job]=(await pg.query("SELECT attempts,sent_at FROM ctis.mail WHERE category='source'")).rows
-  assert.equal(job.attempts,1);assert.equal(job.sent_at,null)
 })

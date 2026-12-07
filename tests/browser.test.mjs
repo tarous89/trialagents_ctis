@@ -64,7 +64,8 @@ test('Deliverable: threads, comment, resolve; checkpoints from History; Revise a
   await page.click('[data-new-thread]');await page.fill('#thread-text','Check the reimbursement wording against the manual.')
   await page.click('#threadform button.primary')
   await page.waitForFunction(()=>document.querySelectorAll('.threadcard').length===4)
-  await page.click('[data-thread="4"] [data-resolve="4"]')
+  // REV-3 (§12): thread keys carry the deliverable, because the final step lists the comments of every step.
+  await page.click('[data-thread="D04-QC#4"] [data-resolve="D04-QC#4"]')
   await page.waitForFunction(()=>document.querySelectorAll('.threadcard').length===3)
   // Source QC: one Review list; verified facts are a count with a filter; each fact is underlined and shows its source.
   assert.deepEqual(await page.locator('.fact').evaluateAll(f=>[...new Set(f.map(x=>x.dataset.claim))]),['1','0'],'Source QC underlines each fact, across bold text too')
@@ -182,11 +183,13 @@ test('Settings: Personal embeds the TrialAgents account page; Billing offers the
   assert.ok(await page.locator('[data-upgrade]').isDisabled(),'no Stripe on the dev server');assert.match(await text('.settings-sections'),/not available on this server/)
   await page.goto(dev.url+'/?as=alex');await page.waitForSelector('#page h1');await page.click('[data-tab="settings"]')
   await page.click('[data-settings-section="Notifications"]');await page.waitForSelector('#prefsform')
-  assert.equal(await page.locator('#prefsform input[name=source]').isChecked(),false,'source changes are off by default')
-  await page.uncheck('#prefsform input[name=finding]');await page.click('#prefsform button.primary')
+  // Changed by design (COM-5): one switch, for mentions.
+  assert.deepEqual(await page.locator('#prefsform input[type=checkbox]').evaluateAll(x=>x.map(i=>i.name)),['comment'])
+  assert.match(await text('#prefsform'),/Mentions/)
+  await page.uncheck('#prefsform input[name=comment]');await page.click('#prefsform button.primary')
   await page.waitForSelector('#prefsform output:has-text("Saved")')
   await page.click('[data-settings-section="Logs"]');await page.click('[data-settings-section="Notifications"]');await page.waitForSelector('#prefsform')
-  assert.equal(await page.locator('#prefsform input[name=finding]').isChecked(),false)
+  assert.equal(await page.locator('#prefsform input[name=comment]').isChecked(),false)
 })
 
 test('Style step: a document made with the default layout shows the Word file\'s font and colours; other steps keep the workspace look',async()=>{
@@ -199,14 +202,19 @@ test('Style step: a document made with the default layout shows the Word file\'s
   for(const c of cells.slice(0,cells.findIndex(c=>c.step==='ST')))if(c.status!=='not_applicable'&&!c.version)await save('D07-'+c.step,{content})
   await save('D07-ST',{content,fill:{title:content.title,subtitle:'Todos los participantes',footer:'Hoja - v1.0'}})
   const rgb=hex=>'rgb('+[0,2,4].map(i=>parseInt(hex.slice(i,i+2),16)).join(', ')+')'
-  const look=()=>page.evaluate(()=>{const h=document.querySelector('#overlay .paper>h2'),band=document.querySelector('#overlay .paper .para h3'),cs=x=>x&&getComputedStyle(x)
-    return {doc:document.querySelector('#overlay .paper').classList.contains('docStyle'),font:cs(h).fontFamily,title:cs(h).color,titleBg:cs(h).backgroundColor,band:band&&cs(band).backgroundColor,sub:document.querySelector('#overlay .docSubtitle')?.textContent}})
-  await open('/?project='+dev.ids.ex101+'&deliverable=D07-ST');await page.waitForSelector('#overlay .paper.docStyle')
-  const st=await look()
-  assert.match(st.font,/^Arial/);assert.equal(st.title,rgb(documentStyle.title.color));assert.equal(st.titleBg,rgb(documentStyle.title.fill))
-  assert.equal(st.band,rgb(documentStyle.band.fill));assert.equal(st.sub,'Todos los participantes')
+  // Changed by design (VIEW-1): the Style version shows its Word file itself, rendered in the view, so the font and colours
+  // are the file's; the Source QC step keeps the text preview in the workspace look.
+  const look=text=>page.evaluate(text=>{const w=document.createTreeWalker(document.querySelector('#overlay [data-docx] .docxrender'),NodeFilter.SHOW_TEXT)
+    for(let n=w.nextNode();n;n=w.nextNode())if(n.data.startsWith(text)&&!n.parentElement.closest('style')){const el=n.parentElement,cs=getComputedStyle(el),p=getComputedStyle(el.closest('p'))
+      return {font:cs.fontFamily,color:cs.color,fill:p.backgroundColor}}
+    return null},text)
+  await open('/?project='+dev.ids.ex101+'&deliverable=D07-ST');await page.waitForSelector('#overlay [data-docx] .docxrender section.docx')
+  const title=await look(content.title),band=await look(content.sections[0].heading),sub=await look('Todos los participantes')
+  assert.match(title.font,/^Arial/);assert.equal(title.color,rgb(documentStyle.title.color));assert.equal(title.fill,rgb(documentStyle.title.fill))
+  assert.equal(band.fill,rgb(documentStyle.band.fill));assert.equal(sub.color,rgb(documentStyle.subtitle.color))
   await open('/?project='+dev.ids.ex101+'&deliverable=D07-QC');await page.waitForSelector('#overlay .paper h2')
-  assert.equal((await look()).doc,false,'the Source QC step keeps the workspace look')
+  assert.equal(await page.locator('#overlay [data-docx]').count(),0,'the Source QC step keeps the text preview')
+  assert.equal(await page.locator('#overlay .paper').evaluate(p=>p.classList.contains('docStyle')),false,'in the workspace look')
 })
 
 test('no page errors',()=>assert.deepEqual(errors,[]))

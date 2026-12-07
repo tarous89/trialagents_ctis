@@ -74,30 +74,48 @@ A row opens the document's latest version: the output of its last step. Each ste
 
 - Status, step, language and version.
 - A link such as "4 sources · 4 templates" that opens the sources and templates for this document in a side panel.
-- **Download**, **History**, and **Invite**.
+- A version picker, **Changes since vN** (each section added, changed or removed since the previous version), **Download**, **History** and **Invite**.
+- The actions: **Continue** (when the run is Paused or Failed), **Cancel revision** (while a revision is requested or running; the previous version stays current), **Revise and continue** and **Approve vN**.
 
-**In the middle:** the full document on the left and the Review list on the right. In Source QC, pointing at a sentence shows the source passage it relies on. In the Style step, a document made with the TrialAgents layout is shown in the Word file's font and colours, so you see what you will download.
+**In the middle:** the Word file itself, shown in the browser from the same file you download. Page breaks are approximate (the page count says so); download the file to see its pages. Missing details (`[[...]]`) are highlighted. A checkpoint, or a version without a Word file, shows its text.
 
-The document's name and status show as soon as you open it, and the text follows; pointing at a cell in the plan starts loading it, so it usually opens at once; a document you opened before shows at once until the plan changes. Its sources load when you open them.
+The document's name and status show as soon as you open it, and the file follows; pointing at a cell in the plan starts loading it, so it usually opens at once; a document you opened before shows at once until the plan changes. Its sources, facts and earlier versions load when you open them.
 
-**The Review list** holds everything to look at in one place: checklist results, facts from Source QC that need a look, the assistant's findings and people's comments. Each item is labelled **Input required** (a blocking comment for a person; the run goes on), **Comment**, **Flagged** (to complete later; never stops the run), **Passed** or **Other** (not applicable, checked in Source QC). Filters show one kind at a time. You can reply to any item, including a passed checklist item or a fact; that opens a flagged thread, so it never stops the document.
+**On the right, for the final version,** three tabs:
 
-**At the bottom:**
+- **Comments**: the comments of every step of this version, the assistant's and your team's. Filters: Open, Team, Assistant, Blocking, Resolved. An assistant comment shows the default it assumed and the text it points at. A comment whose words changed in a newer version says **Earlier wording**; one whose section is gone is **Detached** and listed first. This is the only tab that asks you to act.
+- **Checklist**: every checklist item with its result. An item that needs input links to its comment.
+- **Source QC**: the totals, then each fact with its source, location, quote and status, with filters. Opening it shows the text of the version with the facts underlined; pointing at one shows its source.
 
-Each action below closes the document and returns to the plan.
+A checkpoint has one **Review** list for its step: checklist results, facts that need a look, findings and comments, labelled **Input required**, **Comment**, **Flagged**, **Passed** or **Other**.
 
-- **Continue** (when the run is Paused or Failed): asks the assistant to pick the run up where it stopped.
-- **Revise and continue** (on the final version): asks for a new version, a new run of the whole document from its first step, and then lets the plan carry on. The request is kept in TrialAgents CTIS ("Revision requested"), so the next run in Claude or ChatGPT picks it up first, in this chat or a new one; inside an assistant it also asks the assistant to start. The revision uses your open comments, any changes to the document's sources and templates, and the version being revised. Without comments or changes, the assistant asks what you want changed.
-- **Approve final document** (only on the final version, only for the owner). Open comments do not prevent it. Items still flagged are carried into the final document and listed when you approve.
+**What the actions do:**
+
+Revise, Approve and Continue close the document and return to the plan.
+
+- **Continue**: asks the assistant to pick the run up where it stopped.
+- **Revise and continue** (on the final version): asks for a new version, a new run of the whole document from its first step, and then lets the plan carry on. It is available when something is new since the last revision: an answer, a team comment, or a changed source or reference document; the button says how many assistant comments are unanswered. The request is kept in TrialAgents CTIS ("Revision requested"), so the next run in Claude or ChatGPT picks it up first, in this chat or a new one; inside an assistant it also asks the assistant to start. The revision changes only the sections it needs to; everything else stays exactly as it was. An assistant comment it answers closes; a team comment it answers is marked **Addressed in vN** for you to resolve. Comments you add while it runs stay open on the new version.
+- **Approve vN** (only on the current final version, only for the owner). Open comments do not prevent it: you confirm first, seeing how many blocking comments are open and how many placeholders are left. The approval stays on that version until you approve a newer one.
+- **Download**: a version that is not approved, or still has placeholders, downloads with DRAFT in its file name.
 
 ### Comments
 
-- Select any text, including the title and headings, and choose **Comment**.
+- Select any text in the document, including the title and headings, and choose **Comment**.
 - Findings from the assistant and comments from people share one numbered list per deliverable (#1, #2 …).
 - You can reply (press the Reply icon to open the reply box), mention someone with @, resolve and reopen. When mentioning, you can also invite someone new. Edit, Save and Cancel sit at the right under the text.
 - **Resolving means ignore it.** The assistant does not raise a comment or finding you resolved again, does not ask about it, keeps the template's default wording and leaves any detail only you can give blank. If every comment of a requested revision was resolved, the revision closes without a new version.
 - Open comments are counted on the plan's final column. The assistant's findings are either Input required (blocking, for a person to answer) or Flagged (completed later). Neither stops the run.
 - An owner or editor can mark an answer to a blocking comment as applying to the whole project: the assistant then uses it for every later document.
+
+
+### Redacted versions for publication
+
+CTIS publishes some documents in a version for publication. For those, the plan shows a **Redacted** column: once the final document is approved, **Redact** asks the assistant to prepare it.
+
+- **Redacted vN** opens the redacted file in the document view, with **Download** and **Revise** at the top.
+- The **Redactions** tab lists each text removed, its category (name, signature, email, …) and where it stood; click one to go there. Only people who can read the full final document see this list; it is never in the downloaded file.
+- Comment on the redaction (select text, or write a general comment). **Revise** asks the assistant to redo the redaction with your comments.
+- When a newer final version is approved, the redacted version is **Out of date**; the view offers to redact the new version with the same terms.
 
 ### History
 
@@ -149,7 +167,7 @@ Using the app for your own projects is free. Sharing with other people is part o
 | Team | People you share with (owner only). |
 | Logs | Everything that happened, filterable by project, person, document and text. |
 | Billing | The Team plan (owner only). |
-| Notifications | Email notifications for drafts, findings, comments, accepted invitations, approvals and changed sources. |
+| Notifications | Two emails only (COM-5): a team member who is mentioned in a comment (switch: Mentions, on), and a person given access to a project. Findings, ready for approval and new source versions show in the workspace, not by email. |
 | Support | Contact form and links. |
 
 ## What the assistant does

@@ -4,7 +4,7 @@ import {check,parse,inputs,splitDeliverable,stepTypes,stepNames,uuid,planFilenam
 import {redactDocx,redactPdf,redactContent} from './redact.mjs'
 import {projectAccess,requireOwner,requireEdit,requireComment,teamActive} from './access.mjs'
 import {loadBoard,visibleBoard,effectiveResources} from './board.mjs'
-import {cell,documentStatuses,finalStatus,nextStep,canApprove,orderedDocuments,issueCount,flaggedCount,blockingCount,openRevision,referenceOf,referenceDecided,inReferencePackage,applicableSteps,redactionStatus,deviationStatus,awaitingFile,needsRedaction,sourceMatches,isRedactedName,runInfo,runState,generated,APPROVED,READY_FOR_REVIEW} from './status.mjs'
+import {cell,documentStatuses,finalStatus,nextStep,canApprove,orderedDocuments,issueCount,flaggedCount,blockingCount,openRevision,referenceOf,referenceDecided,inReferencePackage,applicableSteps,redactionStatus,deviationStatus,awaitingFile,needsRedaction,sourceMatches,isRedactedName,runInfo,runState,generated,APPROVED} from './status.mjs'
 import {applyChanges} from './content.mjs'
 import {attachUpload,attachText,searchPassages,snippet,storeFile,readFile as readStoredFile,extractText,textState,readableNote,sourceStates,receipt,sha256,kindOf,MAX_FILE_BYTES} from './sources.mjs'
 import {currentCatalog,catalogFile,submissionNote} from './catalog.mjs'
@@ -17,7 +17,6 @@ import {enqueue,link as mailLink,mailTypes,wants} from './mail.mjs'
 import {groundClaims,checklistView,sectionText} from './evidence.mjs'
 
 // Notifications go to the project owner (and mentioned people); the outbox checks access and switches again at send time.
-async function ownerEmail(q,project){return (await one(q,'SELECT email FROM ctis.account WHERE user_id=$1',[project.owner_id]))?.email}
 // How people see a document in emails: its number and name, never its ID (#4 Cover letter, not D04).
 const docNumber=id=>{const m=/^D0*(\d+)$/.exec(String(id??''));return m?'#'+m[1]:String(id??'')}
 
@@ -28,6 +27,7 @@ const person=u=>[u.firstName,u.lastName].filter(Boolean).join(' ')||u.email
 const one=async(q,sql,p)=>(await q(sql,p))[0]
 // Assistants act for a person, but some actions are for people only (docs/MCP.md §3).
 export const assistantSource=s=>s==='Claude'||s==='ChatGPT'
+const assistantSources=['Claude','ChatGPT']
 // A thread a person resolved (in the browser or the assistant's workspace view), not the system or an assistant answering it.
 // Activity that changes neither the plan nor a status: the workspace does not redraw for it (workspace.stamp).
 const quietActions=['comment.edited','reply.edited','thread.replied','request.failed','reference.use','resource.recorded',
@@ -178,8 +178,84 @@ async function mentionable(c,emails){
   check(!missing.length,'Invite '+missing.join(', ')+' before mentioning them',400)
 }
 // The review threads of one deliverable as the workspace shows them; mine: the person may edit it.
+// REV-1: the [[...]] placeholders still in a version (written as text or as placeholder blocks).
+// VIEW-8: a download of a version that is not approved, or that still holds [[...]] placeholders, says DRAFT in its name
+// (Consent-form_v2_DRAFT.docx). An approval stays on its version after a later one is made (REV-12).
+const draftName=(name,draft)=>draft?String(name).replace(/(\.[A-Za-z0-9]{1,5})?$/,ext=>'_DRAFT'+ext):name
+function approvedVersion(board,doc,step,n){
+  const f=finalStatus(board,doc)
+  return (f.status===APPROVED&&f.step===step&&f.version===n)||(board.approvals.get(doc)||[]).some(a=>a.step===step&&a.n===n)
+}
+export function placeholderCount(content){
+  let n=0
+  const scan=t=>{n+=(String(t??'').match(/\[\[[^\]]+\]\]/g)??[]).length}
+  scan(content?.title)
+  for(const s of content?.sections??[]){
+    scan(s.heading)
+    for(const b of s.blocks??[]){
+      if(b.type==='placeholder'){n++;continue}
+      scan(b.text);scan(b.caption)
+      for(const i of b.items??[])typeof i==='string'?scan(i):(scan(i?.label),scan(i?.detail))
+      for(const x of (b.rows??[]).flat())scan(x)
+    }
+  }
+  return n
+}
+// VER-5: where a carried comment stands in the version shown: its words rewritten ("earlier wording"), or its section gone
+// (detached). Nothing is dropped.
+const anchorText=t=>String(t??'').replace(/[*_\[\]]/g,'').replace(/\s+/g,' ').trim().toLowerCase()
+function anchorState(t,content){
+  const a=t.anchor;if(!a?.section||!content)return null
+  const sec=content.sections.find(x=>x.id===a.section)
+  if(!sec)return 'detached'
+  if(a.quote&&!anchorText(sectionText(sec)).includes(anchorText(a.quote)))return 'earlier_wording'
+  return null
+}
+// VIEW-5: the comments of a version: every step's threads of the document (each with its deliverable), open ones and
+// those of this version's run. An earlier version shows the threads of its own run.
+async function documentThreads(c,doc,{run,current}){
+  const rows=await c.q(`SELECT t.step_id,t.number,t.kind,t.category,t.severity,t.key,t.version_n,t.anchor,t.text,t.status,t.mentions,t.actor_name,t.source,t.created_at,t.resolved_by,t.edited_at,
+      t.assumed,t.addressed_in,t.run,(t.kind='comment' AND t.actor=$3) AS mine,
+      coalesce((SELECT json_agg(json_build_object('id',r.id,'text',r.text,'by',r.actor_name,'source',r.source,'at',r.created_at,'edited_at',r.edited_at,'mine',r.actor=$3) ORDER BY r.id) FROM ctis.thread_reply r WHERE r.thread_id=t.id),'[]') AS replies
+    FROM ctis.thread t WHERE t.project_id=$1 AND t.document_id=$2 ORDER BY t.created_at,t.number`,[c.access.project.id,doc,c.user.id])
+  return rows.filter(t=>c.access.canSeeStep(doc,t.step_id)&&(current?(t.status==='open'||t.run===run||t.run==null):t.run===run))
+    .map(({step_id,...t})=>({...t,deliverable:doc+'-'+step_id,step:step_id}))
+}
+// REV-2: Revise is offered when something is new since the document's last request: a person's answer, a team comment,
+// or a changed source or reference. unanswered: the assistant comments still open with no answer from a person.
+async function reviseState(c,board,doc){
+  const pid=c.access.project.id
+  const last=await one(c.q,"SELECT max(created_at) AS at FROM ctis.revision_request WHERE project_id=$1 AND document_id=$2 AND status='done'",[pid,doc])
+  const since=last?.at??null
+  const [n]=await c.q(`SELECT
+      (SELECT count(*)::int FROM ctis.thread_reply r JOIN ctis.thread t ON t.id=r.thread_id WHERE t.project_id=$1 AND t.document_id=$2
+        AND NOT r.source=ANY($4::text[]) AND ($3::timestamptz IS NULL OR r.created_at>$3)) AS answers,
+      (SELECT count(*)::int FROM ctis.thread t WHERE t.project_id=$1 AND t.document_id=$2 AND t.kind='comment' AND t.status='open'
+        AND ($3::timestamptz IS NULL OR t.created_at>$3)) AS comments,
+      (SELECT count(*)::int FROM ctis.thread t WHERE t.project_id=$1 AND t.document_id=$2 AND t.kind='finding' AND t.status='open'
+        AND NOT EXISTS(SELECT 1 FROM ctis.thread_reply r WHERE r.thread_id=t.id AND NOT r.source=ANY($4::text[]))) AS unanswered`,[pid,doc,since,assistantSources])
+  const f=finalStatus(board,doc),changed=!!(f.outdated?.length||f.reference_changed)
+  return {enabled:n.answers+n.comments>0||changed,answers:n.answers,comments:n.comments,changed,unanswered:n.unanswered}
+}
+// REV-7: an answer in a revision. An assistant comment it answered closes (resolve); a team comment is marked "Addressed
+// in vN" and left for a person to resolve.
+async function address(c,t,a,run){
+  await c.q('INSERT INTO ctis.thread_reply(thread_id,text,actor,actor_name,source) VALUES($1,$2,$3,$4,$5)',[t.id,a.reply,c.user.id,person(c.user),c.source])
+  if(t.kind==='comment'){if(run)await c.q('UPDATE ctis.thread SET addressed_in=$2 WHERE id=$1',[t.id,run]);return}
+  if(a.resolve)await c.q("UPDATE ctis.thread SET status='resolved',resolved_by=$2,resolved_source=$3,resolved_at=now() WHERE id=$1",[t.id,c.user.id,c.source])
+}
+// REV-6: has the text a resolved thread was about changed since? Its section (or the whole document) in the version the
+// thread was on, against the content being saved.
+async function sectionChangedSince(q,pid,doc,t,section,content){
+  const v=await one(q,'SELECT content FROM ctis.version WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND n=$4',[pid,doc,t.step_id,t.version_n])
+  if(!v?.content)return false
+  const norm=x=>String(x??'').replace(/\s+/g,' ').trim()
+  const text=ct=>{if(!section)return norm(ct.sections.map(sectionText).join(' '));const sec=ct.sections.find(x=>x.id===section);return sec?norm(sectionText(sec)):null}
+  return text(v.content)!==text(content)
+}
 async function threadsOf(c,doc,step){
   return c.q(`SELECT t.number,t.kind,t.category,t.severity,t.key,t.version_n,t.anchor,t.text,t.status,t.mentions,t.actor_name,t.source,t.created_at,t.resolved_by,t.edited_at,
+      t.assumed,t.addressed_in,t.run,
       (t.kind='comment' AND t.actor=$4) AS mine,
       coalesce((SELECT json_agg(json_build_object('id',r.id,'text',r.text,'by',r.actor_name,'source',r.source,'at',r.created_at,'edited_at',r.edited_at,'mine',r.actor=$4) ORDER BY r.id) FROM ctis.thread_reply r WHERE r.thread_id=t.id),'[]') AS replies
     FROM ctis.thread t WHERE t.project_id=$1 AND t.document_id=$2 AND t.step_id=$3 ORDER BY t.number`,[c.access.project.id,doc,step,c.user.id])
@@ -254,10 +330,18 @@ async function finalForRedaction(c,board,documentId){
   check(needsRedaction(d),documentId+' is not published in CTIS, so it needs no redacted version. If the user wants one anyway, set redact: true for it in the plan.',409)
   const f=finalStatus(board,documentId)
   check(f.status===APPROVED||f.approved,'Approve the final document of '+documentId+' first: the redacted version is made from the approved final version.',409)
+  // RED-4: what is redacted is read only by people who can read the unredacted final version.
+  check(c.access.canSeeStep(documentId,f.step),'Only people who can read the final version of '+documentId+' can prepare its redacted version.',403)
   const v=await one(c.q,'SELECT n,content,file_id,supplied FROM ctis.version WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND n=$4',[c.access.project.id,documentId,f.step,f.version])
   const file=v.file_id?await readStoredFile(c.q,v.file_id):null
   const kind=file?kindOf(file.name,file.mime):'content'
   return {d,f,v,file,kind}
+}
+// RED-2: where a redacted term stood: the sections of the final version whose text held it.
+function placesOf(content,term){
+  const t=String(term).toLowerCase(),out=[]
+  for(const s of content?.sections??[])if(sectionText(s).toLowerCase().includes(t))out.push({section:s.id,heading:s.heading??''})
+  return out
 }
 async function redactedFile(c,d,n){
   const r=await one(c.q,'SELECT n,version_n,file_id,content,method FROM ctis.redaction WHERE project_id=$1 AND document_id=$2 AND n=$3',[c.access.project.id,d.id,n])
@@ -514,7 +598,21 @@ const ops={
     const unchanged=!!n&&c.input.known===n&&versions.some(v=>v.n===n)
     const version=n&&!unchanged?await one(c.q,'SELECT n,run,content,claims,fill,file_id,basis,resources,catalog,note,restored_from,supplied,checks,facts,compared,actor_name,source,created_at FROM ctis.version WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND n=$4',[pid,doc,step,n]):null
     check(!c.input.n||version||unchanged,'Version '+c.input.n+' not found',404)
-    const threads=await threadsOf(c,doc,step)
+    // VIEW-1: the view renders the stored Word file itself, from the same bytes the user downloads.
+    if(version?.file_id&&c.input.file){const f=await readStoredFile(c.q,version.file_id)
+      if(f.mime===DOCX)version.file={name:f.name,mime:f.mime,size:f.size,content_base64:f.buffer.toString('base64')}}
+    const info=runInfo(board,doc),isFinal=step===info.last&&!d.supplied,latestN=versions.at(-1)?.n
+    const shownRun=versions.find(v=>v.n===n)?.run??null,current=n===latestN
+    const threads=isFinal&&n?await documentThreads(c,doc,{run:shownRun,current}):await threadsOf(c,doc,step)
+    // VER-5: carried comments against the text shown.
+    if(isFinal&&n){
+      const shown=version?.content??(await one(c.q,'SELECT content FROM ctis.version WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND n=$4',[pid,doc,step,n]))?.content
+      for(const t of threads){const a=t.status==='open'?anchorState(t,shown):null;if(a)t.anchor_state=a}
+    }
+    // PERF-1: facts: false (the view) leaves a version's facts out unless it is a Source QC checkpoint; the Source QC tab
+    // reads them with version.facts when it opens.
+    const stepType=board.steps.find(x=>x.id===step)?.type
+    if(version&&c.input.facts===false&&stepType!=='qc'){delete version.claims;delete version.facts}
     const status=documentStatuses(board,doc).find(x=>x.step===step)
     // A Checklist step shows the checklist itself: every item of the content template with its result.
     const stepRow=board.steps.find(x=>x.id===step)
@@ -530,12 +628,42 @@ const ops={
     const res=c.access.canSeeResources&&c.input.resources!==false?await effectiveResources(c.q,pid,doc):null
     // stamp: the project's change stamp as of this read (workspace.stamp), so the view knows later whether to read again.
     const stamp=(await one(c.q,'SELECT max(id)::text AS id FROM ctis.audit WHERE project_id=$1',[pid]))?.id??'0'
-    return {deliverable:c.input.deliverable,document:d,step:s,status,flagged,revision,final:finalStatus(board,doc),versions,version,threads,
+    // REV-1: Approve on the current final version whatever is open; the confirmation names the blocking comments and the
+    // placeholders. REV-2: whether Revise has something new to send.
+    const fin=finalStatus(board,doc)
+    let approve=null,revise=null
+    if(isFinal&&current&&n&&!info.inProgress&&shownRun===info.complete){
+      const body=version?.content??(await one(c.q,'SELECT content FROM ctis.version WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND n=$4',[pid,doc,step,n]))?.content
+      approve={n,version:'v'+shownRun,blocking:blockingCount(board,doc),placeholders:placeholderCount(body)}
+      revise=await reviseState(c,board,doc)
+    }
+    // PERF-1, VIEW-5: the final version's run, step by step (the checkpoints the Checklist and Source QC tabs read), and the
+    // run's checklist, which is small. Its facts load when the Source QC tab opens (version.facts).
+    let run_steps=null,checklists=null
+    if(isFinal&&n&&shownRun){
+      const made=await c.q('SELECT step_id,n FROM ctis.version WHERE project_id=$1 AND document_id=$2 AND run=$3 ORDER BY n',[pid,doc,shownRun])
+      run_steps=info.steps.filter(id=>c.access.canSeeStep(doc,id)).map(id=>{const st=board.steps.find(x=>x.id===id);return {deliverable:doc+'-'+id,step:id,type:st?.type,name:st?.name,n:made.filter(x=>x.step_id===id).at(-1)?.n??null}})
+      const cls=run_steps.filter(x=>x.type==='checklist'&&x.n)
+      if(cls.length){
+        const cat=await currentCatalog(c.q),tpl=cat.contentTemplate(board.documents.find(x=>x.id===doc)),wf=cat.workflow('checklist')
+        checklists=[]
+        for(const x of cls){const v=await one(c.q,'SELECT checks FROM ctis.version WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND n=$4',[pid,doc,x.step,x.n])
+          checklists.push({deliverable:x.deliverable,name:x.name,n:x.n,items:checklistView(tpl,v?.checks,wf)})}
+      }
+    }
+    return {deliverable:c.input.deliverable,document:d,step:s,status,flagged,revision,final:fin,versions,version,threads,threads_scope:isFinal&&n?'document':'step',approve,revise,run_steps,checklists,
       ...(unchanged?{version_unchanged:n}:{}),stamp,
       first_step:applicableSteps(board,doc)[0]?.id===step,redaction:redactionStatus(board,doc),
       role:c.access.role(doc,step),resources:res,can_see_resources:!!c.access.canSeeResources}
   }},
 
+  // PERF-1: the facts of a Source QC version, read when the Source QC tab opens (not with the document).
+  'version.facts':{project:true,async run(c){
+    const board=await loadBoard(c.q,c.access.project),{doc,step}=deliverableOf(c,board,c.input.deliverable)
+    const v=await one(c.q,'SELECT n,run,claims,facts FROM ctis.version WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND n=$4',[c.access.project.id,doc,step,c.input.n])
+    check(v,'Version '+c.input.n+' of '+c.input.deliverable+' not found',404)
+    return {deliverable:c.input.deliverable,n:v.n,run:v.run,claims:v.claims??[],facts:v.facts??null}
+  }},
   'version.save':{project:true,write:true,async run(c){
     const i=c.input,q=c.q,pid=c.access.project.id
     const board=await loadBoard(q,c.access.project),{doc,step,key}=deliverableOf(c,board,i.deliverable)
@@ -549,6 +677,8 @@ const ops={
     check(st.status!=='not_applicable',i.deliverable+' is not part of the plan for this document',409)
     const info=runInfo(board,doc),idx=info.steps.indexOf(step),prevStep=info.steps[idx-1]
     const first=idx===0,revision=first?openRevision(board,doc):null
+    // REV-4: a revision starts from the current version and saves changes only; what it does not name is copied unchanged.
+    check(!(revision&&i.content),'A revision saves changes only: send the sections you change in changes; every other section of v'+info.complete+' is copied unchanged.',422)
     // RUN-3: the order of a run. A step saves once per run, after the step before it saved in the same run, on the
     // version it read (base). A refusal returns where the document is, so another conversation can pick it up there.
     const where=()=>{const n=nextStep(board),latest=[...info.inRun].map(([s,n])=>({step:s,n})).sort((a,b)=>info.steps.indexOf(b.step)-info.steps.indexOf(a.step))[0]
@@ -558,7 +688,7 @@ const ops={
     if(first){
       // The first step starts a new run, unless the run in progress already has it.
       check(!(info.inProgress&&info.inRun.has(step)),doc+' is in the middle of run '+info.latest+': '+(info.next?'continue with '+doc+'-'+info.next:'it is finished')+'.',409,where())
-      run=info.latest+1
+      run=info.top+1
     }else{
       run=info.latest
       check(run>0&&info.inProgress,info.latest?doc+' v'+info.complete+' is complete. A new version starts from '+doc+'-'+info.steps[0]+'.':'Run '+doc+'-'+info.steps[0]+' first: '+i.deliverable+' works on its output.',409,{blocked_by:doc+'-'+info.steps[0],...where()})
@@ -571,11 +701,7 @@ const ops={
     const nothing=i.changes&&!i.content&&!i.changes.sections.length&&!i.changes.remove.length&&i.changes.title===undefined
     if(nothing&&revision){
       check(!i.findings.length,'Findings need a new version: send the changed sections.')
-      for(const a of i.addressed){
-        const t=await threadOfDocument(c,doc,a.thread)
-        await q('INSERT INTO ctis.thread_reply(thread_id,text,actor,actor_name,source) VALUES($1,$2,$3,$4,$5)',[t.id,a.reply,c.user.id,person(c.user),c.source])
-        if(a.resolve)await q("UPDATE ctis.thread SET status='resolved',resolved_by=$2,resolved_source=$3,resolved_at=now() WHERE id=$1",[t.id,c.user.id,c.source])
-      }
+      for(const a of i.addressed)await address(c,await threadOfDocument(c,doc,a.thread,a.deliverable),a,null)
       await q("UPDATE ctis.revision_request SET status='done',done_version=$3,done_at=now() WHERE project_id=$1 AND document_id=$2 AND status='requested'",[pid,doc,info.complete])
       await q('DELETE FROM ctis.run_state WHERE project_id=$1 AND document_id=$2',[pid,doc])
       await touch(c)
@@ -686,15 +812,21 @@ const ops={
     for(const f of findings){
       const anchor=json({section:f.section,quote:f.quote})
       const known=f.key&&await one(q,'SELECT id,number,status,resolved_source FROM ctis.thread WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND key=$4',[pid,doc,step,f.key])
-      // Resolved by a person: ignored. It is not raised again; the document keeps the default wording or the blank.
-      if(known&&resolvedByPerson(known)){ignored.push({number:known.number,text:f.text});continue}
+      // REV-6: resolved stays resolved. A key a person resolved or ignored, on any step of the document, is dropped: the
+      // document keeps the default wording or the blank. Unless the section's text changed since: then it is raised again.
+      const gone=f.key&&await one(q,"SELECT step_id,number,version_n,anchor,status,resolved_source FROM ctis.thread WHERE project_id=$1 AND document_id=$2 AND key=$3 AND status='resolved' ORDER BY resolved_at DESC NULLS LAST LIMIT 1",[pid,doc,f.key])
+      const stillOpen=f.key&&await one(q,"SELECT 1 FROM ctis.thread WHERE project_id=$1 AND document_id=$2 AND key=$3 AND status='open' LIMIT 1",[pid,doc,f.key])
+      if(gone&&!stillOpen&&resolvedByPerson(gone)&&!await sectionChangedSince(q,pid,doc,gone,f.section??gone.anchor?.section,content)){
+        ignored.push({number:gone.number,key:f.key,text:f.text});continue
+      }
+      const sev=f.severity??'input_required'
       if(known){
-        await q("UPDATE ctis.thread SET category=$2,text=$3,anchor=$4,version_n=$5,severity=$6,status='open',resolved_by=NULL,resolved_source=NULL,resolved_at=NULL WHERE id=$1",[known.id,f.category,f.text,anchor,n,f.severity??'input_required'])
-        keep.add(known.id);saved.push({number:known.number,category:f.category,severity:f.severity??'input_required',text:f.text})
+        await q("UPDATE ctis.thread SET category=$2,text=$3,anchor=$4,version_n=$5,severity=$6,assumed=$7,status='open',resolved_by=NULL,resolved_source=NULL,resolved_at=NULL WHERE id=$1",[known.id,f.category,f.text,anchor,n,sev,f.assumed??null])
+        keep.add(known.id);saved.push({number:known.number,category:f.category,severity:sev,text:f.text})
       }else{
-        await q(`INSERT INTO ctis.thread(id,project_id,document_id,step_id,number,kind,category,version_n,anchor,text,key,actor,actor_name,source,severity)
-          VALUES($1,$2,$3,$4,$5,'finding',$6,$7,$8,$9,$10,$11,$12,$13,$14)`,[randomUUID(),pid,doc,step,number,f.category,n,anchor,f.text,f.key??null,c.user.id,person(c.user),c.source,f.severity??'input_required'])
-        saved.push({number:number++,category:f.category,severity:f.severity??'input_required',text:f.text})
+        await q(`INSERT INTO ctis.thread(id,project_id,document_id,step_id,number,kind,category,version_n,anchor,text,key,actor,actor_name,source,severity,assumed,run)
+          VALUES($1,$2,$3,$4,$5,'finding',$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,[randomUUID(),pid,doc,step,number,f.category,n,anchor,f.text,f.key??null,c.user.id,person(c.user),c.source,sev,f.assumed??null,run])
+        saved.push({number:number++,category:f.category,severity:sev,text:f.text})
       }
     }
     for(const t of open){
@@ -702,11 +834,7 @@ const ops={
       if(touched&&!touched.has(t.anchor?.section))await q('UPDATE ctis.thread SET version_n=$2 WHERE id=$1',[t.id,n])
       else await q("UPDATE ctis.thread SET status='resolved',resolved_by='system',resolved_source='system',resolved_at=now() WHERE id=$1",[t.id])
     }
-    for(const a of i.addressed){
-      const t=await threadOfDocument(c,doc,a.thread,a.deliverable,step)
-      await q('INSERT INTO ctis.thread_reply(thread_id,text,actor,actor_name,source) VALUES($1,$2,$3,$4,$5)',[t.id,a.reply,c.user.id,person(c.user),c.source])
-      if(a.resolve)await q("UPDATE ctis.thread SET status='resolved',resolved_by=$2,resolved_source=$3,resolved_at=now() WHERE id=$1",[t.id,c.user.id,c.source])
-    }
+    for(const a of i.addressed)await address(c,await threadOfDocument(c,doc,a.thread,a.deliverable,step),a,run)
     await q('UPDATE ctis.thread SET run=$4 WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND run IS DISTINCT FROM $4 AND version_n=$5',[pid,doc,step,run,n])
     await snapshotFindings(q,pid,doc,step,n)
     await touch(c)
@@ -717,24 +845,14 @@ const ops={
     const nextInRun=info.steps[idx+1]
     if(nextInRun)await q(`INSERT INTO ctis.run_state(project_id,document_id,run,step_id,holder,at,refused,failed,reason) VALUES($1,$2,$3,$4,$5,now(),0,false,'')
       ON CONFLICT(project_id,document_id) DO UPDATE SET run=EXCLUDED.run,step_id=EXCLUDED.step_id,holder=EXCLUDED.holder,at=now(),refused=0,failed=false,reason=''`,[pid,doc,run,nextInRun,c.source])
-    else await q('DELETE FROM ctis.run_state WHERE project_id=$1 AND document_id=$2',[pid,doc])
-    {
-      // No email per saved draft. One email when a document needs the owner: its name and step, and what to answer.
-      const p=c.access.project,to=await ownerEmail(q,p),d=docRow.name
-      // Flagged items are completed later: they need no email.
-      const fresh=saved.filter(f=>f.severity==='input_required'&&!open.some(t=>t.number===f.number))
-      if(fresh.length)await enqueue(q,{owner:p.owner_id,project:pid,recipient:to,category:'finding',dedupe:'finding:'+pid+':'+i.deliverable+':'+n,
-        subject:'Action needed: '+d+' ('+stepRow.name+')',
-        message:docNumber(doc)+' '+d+' in '+p.name+' needs your input. The '+stepRow.name+' (version '+n+') has '+(fresh.length===1?'one question':fresh.length+' questions')+' for you:\n\n'
-          +fresh.map(f=>'• '+f.text).join('\n')+'\n\nReply in the comments or in the chat, then ask the assistant for a new version.',link:mailLink(pid,i.deliverable)})
+    else{
+      await q('DELETE FROM ctis.run_state WHERE project_id=$1 AND document_id=$2',[pid,doc])
+      // REV-3, VER-3: the finished version carries every open comment, also those added while it was made.
+      await q("UPDATE ctis.thread SET run=$3 WHERE project_id=$1 AND document_id=$2 AND status='open' AND (run IS NULL OR run<$3)",[pid,doc,run])
     }
+    // COM-5: a saved version emails nobody; what needs a person shows on the board and in the document view.
     const after=await loadBoard(q,c.access.project)
-    const fin=finalStatus(after,doc)
     const carried=flaggedCount(after,doc)
-    if(fin.status===READY_FOR_REVIEW&&fin.step===step){const p=c.access.project,to=await ownerEmail(q,p)
-      await enqueue(q,{owner:p.owner_id,project:pid,recipient:to,category:'approval',dedupe:'approval:'+pid+':'+i.deliverable+':'+n,
-        subject:docRow.name+' is ready for your approval',message:docNumber(doc)+' '+docRow.name+' in '+p.name+' has finished its last step ('+stepRow.name+', version '+n+'). Read it and approve the final document in TrialAgents CTIS.'
-          +(carried?' '+(carried===1?'One flagged item is':carried+' flagged items are')+' carried into the final document, to complete later.':''),link:mailLink(pid,i.deliverable)})}
     const notFound=claims.filter(x=>x.located===false).map(x=>({section:x.section,text:x.text}))
     const unchecked=claims.filter(x=>x.kind==='source'&&x.source?.checked===false).map(x=>({section:x.section,text:x.text,passage:x.source.passage}))
     return {deliverable:i.deliverable,n,run,version:'v'+run,status:documentStatuses(after,doc).find(x=>x.step===step),findings:saved,...(ignored.length?{ignored}:{}),flagged:{step:after.flagged.get(cell(doc,step))||0,document:carried},
@@ -824,10 +942,15 @@ const ops={
       final:{deliverable:d.id+'-'+f.step,version:f.version,file:file?{name:file.name,kind}:null},
       content:v.content,status:redactionStatus(board,d.id),
       previous:prev?{n:prev.n,from_version:prev.version_n,terms:prev.terms,note:prev.note}:null,
+      // RED-3: the team's comments on the redacted version, answered by the next one.
+      comments:(await c.q("SELECT text,quote,actor_name AS by,n AS on_redaction FROM ctis.redaction_comment WHERE project_id=$1 AND document_id=$2 AND status='open' ORDER BY id",[c.access.project.id,d.id])),
       instructions:guide,
       output:kind==='pdf'
         ?'The final document is a PDF. Before redacting, ask the user to choose: upload the Word version as a new supplied version (best), or redact this PDF with the pages that contain redactions turned into images (their text can no longer be copied or searched). Then save_ctis action save_redaction with document '+d.id+', terms and pdf_method: pages_as_images.'
-        :'save_ctis action save_redaction with document '+d.id+' and terms: each exact text to redact as it appears in the document, with its category. The server redacts the approved file and checks the result.'}
+        :'save_ctis action save_redaction with document '+d.id+' and terms: each exact text to redact as it appears in the document, with its category. The server redacts the approved file and checks the result.'
+          // RED-6: the terms of the earlier redacted version are offered again; RED-3: the comments change them.
+          +(prev?' Start from previous.terms (the redaction of v'+prev.version_n+'): keep each one that is still in the text, and add what is new.':'')
+          +' Apply each of comments (the team\'s comments on the earlier redacted version): add, remove or correct terms as asked.'}
   }},
   'redaction.save':{project:true,write:true,async run(c){
     check(c.access.owner||c.access.projectRole==='editor','Only the owner or a project editor can redact documents',403)
@@ -850,12 +973,14 @@ const ops={
     await q(`INSERT INTO ctis.redaction(project_id,document_id,n,step_id,version_n,file_id,content,method,terms,pages,warnings,note,actor,actor_name,source)
       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
       [pid,d.id,n,f.step,f.version,fileId,content?json(content):null,method,json(terms),json(r.pages),json(r.warnings),i.note,c.user.id,person(c.user),c.source])
+    // RED-3: the comments on the earlier redacted version are answered by this one.
+    const answered=await q("UPDATE ctis.redaction_comment SET status='answered',answered_in=$3 WHERE project_id=$1 AND document_id=$2 AND status='open' RETURNING id",[pid,d.id,n])
     await touch(c)
-    await audit(c,'document.redacted',d.id,{n,from_version:f.version,method,redactions:terms.reduce((a,t)=>a+t.count,0),pages:r.pages})
+    await audit(c,'document.redacted',d.id,{n,from_version:f.version,method,redactions:terms.reduce((a,t)=>a+t.count,0),pages:r.pages,comments_answered:answered.length})
     return {document:d.id,n,from:{deliverable:d.id+'-'+f.step,version:f.version},method,
       file:kind==='content'?base+'.txt':base+extOf(mimeOfKind[kind]),
       found:terms.filter(t=>t.count).map(t=>({text:t.text,category:t.category,count:t.count})),
-      not_found:terms.filter(t=>!t.count).map(t=>t.text),pages_as_images:r.pages,warnings:r.warnings}
+      not_found:terms.filter(t=>!t.count).map(t=>t.text),pages_as_images:r.pages,warnings:r.warnings,comments_answered:answered.length}
   }},
   // Deviation statement (only where the content template is a required national template): what the approved final
   // document changes in the national template's fixed text, and why. Made after the final document is approved.
@@ -904,6 +1029,45 @@ const ops={
     return {name:f.name,mime:f.mime,size:f.size,content_base64:f.buffer.toString('base64')}
   }},
 
+  // RED-1, RED-2, RED-4: the redacted version in the document view: its file, its comments, and the Redactions list
+  // (term, category, place), which holds the redacted text and so goes only to people who can read the final version.
+  'redaction.read':{project:true,async run(c){
+    const i=c.input,board=await loadBoard(c.q,c.access.project),d=board.documents.find(x=>x.id===i.document)
+    check(d&&c.access.canSeeDocument(d.id),'Document '+i.document+' not found',404)
+    const n=i.n??board.redactions.get(d.id)?.n
+    check(n,'There is no redacted version of '+d.id+' yet',404)
+    const pid=c.access.project.id
+    const r=await one(c.q,'SELECT n,step_id,version_n,file_id,content,method,terms,pages,warnings,note,actor_name,source,created_at FROM ctis.redaction WHERE project_id=$1 AND document_id=$2 AND n=$3',[pid,d.id,n])
+    check(r,'Redacted version not found',404)
+    const all=await c.q('SELECT n,version_n,method,actor_name,created_at FROM ctis.redaction WHERE project_id=$1 AND document_id=$2 ORDER BY n',[pid,d.id])
+    const full=c.access.canSeeStep(d.id,r.step_id),run=v=>runOfVersion(board,d.id,r.step_id,v)??v
+    let file=null
+    if(r.file_id){const f=await readStoredFile(c.q,r.file_id);file={name:f.name,mime:f.mime,size:f.size,...(i.file&&f.mime===DOCX?{content_base64:f.buffer.toString('base64')}:{})}}
+    let terms=null
+    if(full){const v=await one(c.q,'SELECT content FROM ctis.version WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND n=$4',[pid,d.id,r.step_id,r.version_n])
+      terms=r.terms.map(t=>({text:t.text,category:t.category,reason:t.reason??'',count:t.count??null,places:placesOf(v?.content,t.text)}))}
+    const comments=await c.q('SELECT id,n,text,quote,status,answered_in,actor_name,source,created_at,actor=$3 AS mine FROM ctis.redaction_comment WHERE project_id=$1 AND document_id=$2 ORDER BY id',[pid,d.id,c.user.id])
+    const st=redactionStatus(board,d.id),editor=c.access.owner||c.access.projectRole==='editor'
+    return {document:{id:d.id,name:d.name,code:d.code,filename:d.filename,language:d.language,supplied:!!d.supplied},n:r.n,
+      redactions:all.map(x=>({n:x.n,version:'v'+run(x.version_n),method:x.method,by:x.actor_name,at:x.created_at})),
+      from:{deliverable:d.id+'-'+r.step_id,n:r.version_n,version:'v'+run(r.version_n)},method:r.method,status:st,file,
+      text:!r.file_id&&r.content?contentText(r.content):null,pages:r.pages,warnings:r.warnings,note:r.note,by:r.actor_name,at:r.created_at,
+      terms,terms_refused:!full,comments,can_comment:true,can_redact:editor&&full&&r.method!=='supplied',
+      // RED-6: out of date: the terms of this version are offered again for the new final version.
+      ...(st.status==='outdated'&&full&&r.method!=='supplied'?{offer:{final:'v'+(finalStatus(board,d.id).run??st.final),terms:r.terms.length}}:{})}
+  }},
+  'redaction.comment':{project:true,write:true,people:true,async run(c){
+    const i=c.input,board=await loadBoard(c.q,c.access.project),d=board.documents.find(x=>x.id===i.document)
+    check(d&&c.access.canSeeDocument(d.id),'Document '+i.document+' not found',404)
+    const r=await one(c.q,'SELECT n FROM ctis.redaction WHERE project_id=$1 AND document_id=$2 AND n=$3',[c.access.project.id,d.id,i.n])
+    check(r,'Redacted version not found',404)
+    const row=await one(c.q,'INSERT INTO ctis.redaction_comment(project_id,document_id,n,text,quote,actor,actor_name,source) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id',
+      [c.access.project.id,d.id,i.n,i.text,i.quote??null,c.user.id,person(c.user),c.source])
+    await touch(c)
+    await audit(c,'redaction.commented',d.id,{n:i.n,id:row.id})
+    const comments=await c.q('SELECT id,n,text,quote,status,answered_in,actor_name,source,created_at,actor=$3 AS mine FROM ctis.redaction_comment WHERE project_id=$1 AND document_id=$2 ORDER BY id',[c.access.project.id,d.id,c.user.id])
+    return {document:d.id,id:row.id,comments}
+  }},
   'redaction.file':{project:true,async run(c){
     const board=await loadBoard(c.q,c.access.project),d=board.documents.find(x=>x.id===c.input.document)
     check(d&&c.access.canSeeDocument(d.id),'Document '+c.input.document+' not found',404)
@@ -924,7 +1088,7 @@ const ops={
     check(step===info.last,'Only a final version can be restored. Earlier steps are checkpoints in History.',409)
     check(!info.inProgress,'A new version of '+doc+' is being made. Restore when it is finished or cancelled.',409)
     check(i.n<curN,'Choose an earlier version to restore')
-    const n=curN+1,run=info.latest+1
+    const n=curN+1,run=info.top+1
     const v=await one(q,`INSERT INTO ctis.version(project_id,document_id,step_id,n,content,claims,fill,file_id,basis,resources,catalog,note,restored_from,actor,actor_name,source,supplied,run,facts,compared)
       SELECT project_id,document_id,step_id,$5,content,claims,fill,file_id,basis,resources,catalog,'Restored from '||$9,n,$6,$7,$8,supplied,$10,facts,compared FROM ctis.version
       WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND n=$4 RETURNING n`,[pid,doc,step,i.n,n,c.user.id,person(c.user),c.source,'v'+(runOfVersion(board,doc,step,i.n)??i.n),run])
@@ -932,8 +1096,8 @@ const ops={
     // The restored version's own findings come back on their original threads; the current ones are superseded.
     const {findings}=await one(q,'SELECT findings FROM ctis.version WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND n=$4',[pid,doc,step,i.n])
     await q("UPDATE ctis.thread SET status='resolved',resolved_by='system',resolved_source='system',resolved_at=now() WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND kind='finding' AND status='open'",[pid,doc,step])
-    for(const f of findings)await q("UPDATE ctis.thread SET status='open',category=$5,text=$6,anchor=$7,version_n=$8,severity=$9,run=$10,resolved_by=NULL,resolved_source=NULL,resolved_at=NULL WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND number=$4",
-      [pid,doc,step,f.number,f.category,f.text,json(f.anchor),n,f.severity??'input_required',run])
+    for(const f of findings)await q("UPDATE ctis.thread SET status='open',category=$5,text=$6,anchor=$7,version_n=$8,severity=$9,run=$10,assumed=$11,resolved_by=NULL,resolved_source=NULL,resolved_at=NULL WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND number=$4",
+      [pid,doc,step,f.number,f.category,f.text,json(f.anchor),n,f.severity??'input_required',run,f.assumed??null])
     await q("UPDATE ctis.thread SET run=$3 WHERE project_id=$1 AND document_id=$2 AND status='open'",[pid,doc,run])
     await snapshotFindings(q,pid,doc,step,n)
     await touch(c)
@@ -947,8 +1111,10 @@ const ops={
     check(i.version<=(board.current.get(key)?.n||0),'Version '+i.version+' not found',404)
     await mentionable(c,i.mentions)
     const number=await nextNumber(c.q,pid,doc,step)
-    await c.q(`INSERT INTO ctis.thread(id,project_id,document_id,step_id,number,kind,category,version_n,anchor,text,mentions,actor,actor_name,source)
-      VALUES($1,$2,$3,$4,$5,'comment','comment',$6,$7,$8,$9,$10,$11,$12)`,[randomUUID(),pid,doc,step,number,i.version,json(i.anchor),i.text,i.mentions,c.user.id,person(c.user),c.source])
+    // A comment belongs to the run of the version it was made on (REV-3: one made while a revision runs is carried to it).
+    const run=runOfVersion(board,doc,step,i.version)
+    await c.q(`INSERT INTO ctis.thread(id,project_id,document_id,step_id,number,kind,category,version_n,anchor,text,mentions,actor,actor_name,source,run)
+      VALUES($1,$2,$3,$4,$5,'comment','comment',$6,$7,$8,$9,$10,$11,$12,$13)`,[randomUUID(),pid,doc,step,number,i.version,json(i.anchor),i.text,i.mentions,c.user.id,person(c.user),c.source,run??null])
     await touch(c)
     await audit(c,'comment.created',i.deliverable,{number,mentions:i.mentions})
     await notifyComment(c,i.deliverable,number,i.text,i.mentions)
@@ -1008,7 +1174,7 @@ const ops={
     await touch(c)
     await audit(c,'run.continued',d.id)
     const info=runInfo(await loadBoard(c.q,c.access.project),d.id)
-    return {document:d.id,run:info.inProgress?info.latest:info.latest+1,next:info.inProgress&&info.next?d.id+'-'+info.next:d.id+'-'+info.steps[0]}
+    return {document:d.id,run:info.inProgress?info.latest:info.top+1,next:info.inProgress&&info.next?d.id+'-'+info.next:d.id+'-'+info.steps[0]}
   }},
   // BOARD-6: the owner or an editor changes whether a document is required (with the reason it is not).
   'document.requirement':{project:true,write:true,async run(c){
@@ -1031,11 +1197,27 @@ const ops={
     const runs=[]
     for(const r of rows.filter(r=>c.access.canSeeStep(d.id,r.step_id))){
       let run=runs.find(x=>x.run===r.run)
-      if(!run)runs.push(run={run:r.run,version:'v'+r.run,complete:r.run<=info.complete&&rows.some(x=>x.run===r.run&&x.step_id===info.last),checkpoints:[]})
+      if(!run)runs.push(run={run:r.run,version:'v'+r.run,complete:r.run<=info.complete&&rows.some(x=>x.run===r.run&&x.step_id===info.last),checkpoints:[],
+        ...(board.cancelled.get(d.id)?.has(r.run)?{cancelled:true}:{})})
       run.checkpoints.push({deliverable:d.id+'-'+r.step_id,step:r.step_id,n:r.n,label:'v'+r.run+'·'+label(type(r.step_id)),note:r.note,by:r.actor_name,source:r.source,at:r.created_at,has_file:r.has_file,...(r.restored_from?{restored_from:r.restored_from}:{})})
     }
     for(const r of runs)r.checkpoints.sort((a,b)=>info.steps.indexOf(a.step)-info.steps.indexOf(b.step))
     return {document:d.id,name:d.name,current:info.complete?'v'+info.complete:null,running:info.inProgress?'v'+info.latest:null,runs}
+  }},
+  // REV-8: Changes since vN, section by section between the final versions of two runs (to: the current one).
+  'version.compare':{project:true,async run(c){
+    const i=c.input,board=await loadBoard(c.q,c.access.project),d=board.documents.find(x=>x.id===i.document)
+    check(d&&c.access.canSeeDocument(d.id),'Document '+i.document+' not found',404)
+    const info=runInfo(board,d.id),to=i.to??info.complete
+    check(info.last&&c.access.canSeeStep(d.id,info.last),'Document '+i.document+' not found',404)
+    const finalOf=async run=>(await one(c.q,'SELECT content FROM ctis.version WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND run=$4 ORDER BY n DESC LIMIT 1',[c.access.project.id,d.id,info.last,run]))?.content
+    const [a,b]=await Promise.all([finalOf(i.from),finalOf(to)])
+    check(a,'v'+i.from+' of '+d.id+' is not a finished version',404);check(b,'v'+to+' of '+d.id+' is not a finished version',404)
+    const before=new Map(a.sections.map(x=>[x.id,x])),after=new Map(b.sections.map(x=>[x.id,x]))
+    const same=(x,y)=>JSON.stringify(x)===JSON.stringify(y)
+    const sections=[...b.sections.map(x=>({id:x.id,heading:x.heading,change:!before.has(x.id)?'added':same(before.get(x.id),x)?'same':'changed'})),
+      ...a.sections.filter(x=>!after.has(x.id)).map(x=>({id:x.id,heading:x.heading,change:'removed'}))]
+    return {document:d.id,from:'v'+i.from,to:'v'+to,title_changed:a.title!==b.title,sections}
   }},
   // Revise and continue: the user's request, kept on the server so any later turn (or another conversation) picks it up.
   'revision.request':{project:true,write:true,people:true,async run(c){
@@ -1047,22 +1229,39 @@ const ops={
     check(info.complete>0,doc+' has no finished version to revise yet.',409,state)
     check(!info.inProgress,'A new version of '+doc+' is already being made (v'+info.latest+').',409,state)
     check(step===info.last&&board.current.get(key)?.n===i.n,'Version '+i.n+' of '+i.deliverable+' is not the current version of '+doc+'.',409,state)
-    const threads=(await c.q("SELECT step_id,number FROM ctis.thread WHERE project_id=$1 AND document_id=$2 AND status='open' ORDER BY step_id,number",[c.access.project.id,doc])).map(t=>doc+'-'+t.step_id+'#'+t.number)
+    // REV-3: the request is a snapshot: the open threads and the people's answers it includes. Comments added while the
+    // revision runs are not in it; they stay open and are carried to the new version.
+    const open=await c.q("SELECT id,step_id,number FROM ctis.thread WHERE project_id=$1 AND document_id=$2 AND status='open' ORDER BY step_id,number",[c.access.project.id,doc])
+    const threads=open.map(t=>doc+'-'+t.step_id+'#'+t.number)
+    const answers=open.length?(await c.q('SELECT id FROM ctis.thread_reply WHERE thread_id=ANY($1::uuid[]) AND NOT source=ANY($2::text[]) ORDER BY id',[open.map(t=>t.id),assistantSources])).map(r=>r.id):[]
     await c.q("UPDATE ctis.revision_request SET status='cancelled',done_at=now() WHERE project_id=$1 AND document_id=$2 AND step_id<>$3 AND status='requested'",[c.access.project.id,doc,step])
-    await c.q(`INSERT INTO ctis.revision_request(project_id,document_id,step_id,version_n,requested_by,requested_name,source,run,threads) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)
-      ON CONFLICT(project_id,document_id,step_id) WHERE status='requested' DO UPDATE SET version_n=EXCLUDED.version_n,requested_by=EXCLUDED.requested_by,requested_name=EXCLUDED.requested_name,source=EXCLUDED.source,run=EXCLUDED.run,threads=EXCLUDED.threads,created_at=now()`,
-      [c.access.project.id,doc,step,i.n,c.user.id,person(c.user),c.source,info.complete,json(threads)])
+    await c.q(`INSERT INTO ctis.revision_request(project_id,document_id,step_id,version_n,requested_by,requested_name,source,run,threads,answers) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+      ON CONFLICT(project_id,document_id,step_id) WHERE status='requested' DO UPDATE SET version_n=EXCLUDED.version_n,requested_by=EXCLUDED.requested_by,requested_name=EXCLUDED.requested_name,source=EXCLUDED.source,run=EXCLUDED.run,threads=EXCLUDED.threads,answers=EXCLUDED.answers,created_at=now()`,
+      [c.access.project.id,doc,step,i.n,c.user.id,person(c.user),c.source,info.complete,json(threads),json(answers)])
     await touch(c)
-    await audit(c,'revision.requested',i.deliverable,{n:i.n,run:info.complete})
-    return {deliverable:i.deliverable,revision:{n:i.n,version:'v'+info.complete,by:person(c.user),threads:threads.length}}
+    await audit(c,'revision.requested',i.deliverable,{n:i.n,run:info.complete,threads:threads.length,answers:answers.length})
+    return {deliverable:i.deliverable,revision:{n:i.n,version:'v'+info.complete,by:person(c.user),threads:threads.length,answers:answers.length}}
   }},
   'revision.cancel':{project:true,write:true,people:true,async run(c){
     const i=c.input,board=await loadBoard(c.q,c.access.project),{doc,step}=deliverableOf(c,board,i.deliverable)
     requireEdit(c.access,doc,step)
-    await c.q("UPDATE ctis.revision_request SET status='cancelled',done_at=now() WHERE project_id=$1 AND document_id=$2 AND status='requested'",[c.access.project.id,doc])
+    const pid=c.access.project.id,info=runInfo(board,doc)
+    const requested=await c.q("UPDATE ctis.revision_request SET status='cancelled',done_at=now() WHERE project_id=$1 AND document_id=$2 AND status='requested' RETURNING id",[pid,doc])
+    // REV-11: a revision already running is cancelled too. Its checkpoints stay in History; the previous version stays
+    // current; comments it carried go back to that version, and its own findings close with it.
+    let cancelled=null
+    if(!requested.length&&info.inProgress&&info.complete>0){
+      cancelled=info.latest
+      await c.q('INSERT INTO ctis.run_cancel(project_id,document_id,run,actor,actor_name) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING',[pid,doc,cancelled,c.user.id,person(c.user)])
+      await c.q('DELETE FROM ctis.run_state WHERE project_id=$1 AND document_id=$2',[pid,doc])
+      await c.q("UPDATE ctis.revision_request SET status='cancelled' WHERE project_id=$1 AND document_id=$2 AND status='done' AND done_version=$3",[pid,doc,cancelled])
+      const start=(await one(c.q,'SELECT min(created_at) AS at FROM ctis.version WHERE project_id=$1 AND document_id=$2 AND run=$3',[pid,doc,cancelled])).at
+      await c.q("UPDATE ctis.thread SET status='resolved',resolved_by='system',resolved_source='system',resolved_at=now() WHERE project_id=$1 AND document_id=$2 AND run=$3 AND status='open' AND kind='finding' AND created_at>=$4",[pid,doc,cancelled,start])
+      await c.q("UPDATE ctis.thread SET run=$4 WHERE project_id=$1 AND document_id=$2 AND run=$3 AND status='open'",[pid,doc,cancelled,info.complete])
+    }else check(requested.length,'There is no revision of '+doc+' to cancel.',409,{current:info.complete?'v'+info.complete:null,running:info.inProgress?'v'+info.latest:null})
     await touch(c)
-    await audit(c,'revision.cancelled',i.deliverable)
-    return {deliverable:i.deliverable,revision:null}
+    await audit(c,'revision.cancelled',i.deliverable,cancelled?{run:cancelled}:{})
+    return {deliverable:i.deliverable,revision:null,...(cancelled?{cancelled:'v'+cancelled,current:'v'+info.complete}:{})}
   }},
   // The user's answer to "approve the reference first, or go ahead with its current version?", so the run does not ask again.
   'reference.use':{project:true,write:true,async run(c){
@@ -1081,12 +1280,17 @@ const ops={
   'approval.create':{project:true,write:true,people:true,async run(c){
     requireOwner(c.access)
     const i=c.input,board=await loadBoard(c.q,c.access.project),{doc,step}=deliverableOf(c,board,i.deliverable)
-    const why=canApprove(board,doc,step,i.n);check(!why,why,409)
+    // REV-10: Approve names the version it acts on; if it moved, the refusal gives the current state.
+    const why=canApprove(board,doc,step,i.n),info=runInfo(board,doc),cur=board.current.get(cell(doc,info.last))
+    check(!why,why,409,{current:cur?{deliverable:doc+'-'+info.last,n:cur.n,version:'v'+info.complete}:null,running:info.inProgress?'v'+info.latest:null})
     await c.q('INSERT INTO ctis.approval(project_id,document_id,step_id,version_n,plan_rev,actor,actor_name) VALUES($1,$2,$3,$4,$5,$6,$7)',
       [c.access.project.id,doc,step,i.n,c.access.project.plan_rev,c.user.id,person(c.user)])
+    // REV-1: approved whatever is open; what was open is recorded with it.
+    const v=await one(c.q,'SELECT content,supplied FROM ctis.version WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND n=$4',[c.access.project.id,doc,step,i.n])
+    const blocking=blockingCount(board,doc),placeholders=v?.supplied?0:placeholderCount(v?.content)
     await touch(c)
-    await audit(c,'final.approved',i.deliverable,{n:i.n,plan_rev:c.access.project.plan_rev})
-    return {deliverable:i.deliverable,approved:i.n}
+    await audit(c,'final.approved',i.deliverable,{n:i.n,plan_rev:c.access.project.plan_rev,blocking,placeholders})
+    return {deliverable:i.deliverable,approved:i.n,blocking,placeholders}
   }},
 
   'resource.record':{write:true,async run(c){
@@ -1117,12 +1321,6 @@ const ops={
     const done=await completeSource(c,row,{...i,file:sameFile?undefined:i.file,notes:existing?i.notes||undefined:undefined})
     await audit(c,existing?'resource.completed':'resource.recorded',i.name,{id,category:i.category,version:i.version,attached,...(existing?{reused:true}:{}),
       file:i.file?(done.reason?'pending':'stored'):undefined,text:i.text?(i.part?'part '+i.part+' of '+i.parts:'whole'):undefined},c.access?.project??{owner_id:ownerId,id:null})
-    if(!existing){
-      const older=await one(c.q,"SELECT version FROM ctis.resource WHERE owner_id=$1 AND category=$2 AND lower(name)=lower($3) AND id<>$4 AND version<>$5 ORDER BY created_at DESC LIMIT 1",[ownerId,i.category,i.name,id,i.version])
-      if(older){const to=(await one(c.q,'SELECT email FROM ctis.account WHERE user_id=$1',[ownerId]))?.email
-        await enqueue(c.q,{owner:ownerId,project:c.access?.project.id,recipient:to,category:'source',dedupe:'source:'+id,subject:'New version of '+i.name,
-          message:i.name+(i.version?' v'+i.version:'')+' was recorded'+(older.version?' (earlier: v'+older.version+')':'')+'. Documents made with the earlier version may need a rerun.',link:mailLink(c.access?.project.id)})}
-    }
     return sourceResult(c,id,{...done,...(sameFile?{duplicate_of:sameFile.id}:{})},{attached,...(existing?{reused:true}:{})})
   }},
   // Adds what a source still lacks: its original file (or a newer one), or text in parts (an extract or pasted text).
@@ -1191,10 +1389,10 @@ const ops={
   'version.file':{project:true,async run(c){
     const i=c.input,board=await loadBoard(c.q,c.access.project),{doc,step,key}=deliverableOf(c,board,i.deliverable)
     const n=i.n??board.current.get(key)?.n
-    const v=n&&await one(c.q,'SELECT file_id FROM ctis.version WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND n=$4',[c.access.project.id,doc,step,n])
+    const v=n&&await one(c.q,'SELECT file_id,content FROM ctis.version WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND n=$4',[c.access.project.id,doc,step,n])
     check(v?.file_id,'This version has no Word file',404)
     const f=await readStoredFile(c.q,v.file_id)
-    return {name:f.name,mime:f.mime,size:f.size,content_base64:f.buffer.toString('base64')}
+    return {name:draftName(f.name,!approvedVersion(board,doc,step,n)||placeholderCount(v.content)>0),mime:f.mime,size:f.size,content_base64:f.buffer.toString('base64')}
   }},
   'resources.set':{project:true,write:true,async run(c){
     requireOwner(c.access)
@@ -1317,7 +1515,7 @@ const ops={
       if(f.status!=='approved'&&!f.approved){manifest.push({document:d.id,name:d.name,status:f.status});continue}
       const v=await one(c.q,'SELECT file_id,content FROM ctis.version WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND n=$4',[c.access.project.id,d.id,f.step,f.version])
       const stored=v.file_id&&await readStoredFile(c.q,v.file_id)
-      const name=d.filename+'_v'+f.version+(stored?extOf(stored.mime):'.txt')
+      const name=draftName(d.filename+'_v'+f.version+(stored?extOf(stored.mime):'.txt'),placeholderCount(v.content)>0)
       const buffer=stored?stored.buffer:Buffer.from(contentText(v.content))
       files.push({name,buffer});manifest.push({document:d.id,name:d.name,file:name,deliverable:d.id+'-'+f.step,version:f.version,status:'approved'})
       // The redacted version for publication, when it was made from this approved version.
@@ -1355,18 +1553,19 @@ const ops={
 }
 
 async function snapshotFindings(q,pid,doc,step,n){
-  await q(`UPDATE ctis.version SET findings=coalesce((SELECT json_agg(json_build_object('number',number,'category',category,'severity',severity,'text',text,'anchor',anchor,'key',key) ORDER BY number)
+  await q(`UPDATE ctis.version SET findings=coalesce((SELECT json_agg(json_build_object('number',number,'category',category,'severity',severity,'text',text,'anchor',anchor,'key',key,'assumed',assumed) ORDER BY number)
       FROM ctis.thread WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND kind='finding' AND status='open'),'[]') WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND n=$4`,[pid,doc,step,n])
 }
+// COM-5: only the people mentioned are emailed; a comment or reply without a mention emails nobody, the owner included.
 async function notifyComment(c,code,number,text,mentions,reply=false){
-  const p=c.access.project,owner=await ownerEmail(c.q,p),me=c.user.email.toLowerCase()
-  const to=new Set([...(p.owner_id!==c.user.id?[owner]:[]),...mentions].map(e=>e.toLowerCase()).filter(e=>e!==me))
+  const p=c.access.project,me=c.user.email.toLowerCase()
+  const to=new Set(mentions.map(e=>e.toLowerCase()).filter(e=>e!==me))
   if(!to.size)return
   const [docId,stepId]=code.split('-')
   const [named]=await c.q('SELECT d.name AS document,s.name AS step FROM ctis.document d JOIN ctis.step s ON s.project_id=d.project_id AND s.id=$3 WHERE d.project_id=$1 AND d.id=$2',[p.id,docId,stepId])
   const what=(named?.document??code)+(named?.step?' ('+named.step+')':'')
   for(const r of to)await enqueue(c.q,{owner:p.owner_id,project:p.id,recipient:r,category:'comment',dedupe:'comment:'+p.id+':'+code+':'+number+':'+Date.now()+':'+r,
-    subject:(mentions.map(m=>m.toLowerCase()).includes(r)?person(c.user)+' mentioned you on ':person(c.user)+(reply?' replied on ':' commented on '))+what,
+    subject:person(c.user)+' mentioned you on '+what,
     message:person(c.user)+(reply?' replied to comment ':' wrote comment ')+'#'+number+' on '+docNumber(docId)+' '+what+' in '+p.name+':\n\n'+text,link:mailLink(p.id,code)})
 }
 // The thread of a checklist item or a Source QC fact (key check-<id>): the one the assistant raised with it, or a new one
@@ -1465,7 +1664,7 @@ async function countRefusal(db,user,request,input,e){
     if(!doc||!step||!access.canSeeStep(doc,step))return
     const board=await loadBoard(q,access.project),info=runInfo(board,doc)
     if(!info.steps.includes(step))return
-    const run=info.steps[0]===step&&!(info.inProgress&&info.inRun.has(step))?info.latest+1:info.latest
+    const run=info.steps[0]===step&&!(info.inProgress&&info.inRun.has(step))?info.top+1:info.latest
     const row=await one(q,`INSERT INTO ctis.run_state(project_id,document_id,run,step_id,holder,at,refused,failed,reason) VALUES($1,$2,$3,$4,$5,now(),1,false,$6)
       ON CONFLICT(project_id,document_id) DO UPDATE SET holder=EXCLUDED.holder,at=now(),reason=EXCLUDED.reason,
         refused=CASE WHEN ctis.run_state.run=EXCLUDED.run AND ctis.run_state.step_id=EXCLUDED.step_id THEN ctis.run_state.refused+1 ELSE 1 END,

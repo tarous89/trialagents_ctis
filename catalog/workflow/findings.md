@@ -1,7 +1,7 @@
 ---
 id: findings
 name: Findings
-version: 1.4
+version: 1.5
 effective: 2026-12-07
 use_when: Deciding what to bring back to the user, and how.
 applies_to: [findings]
@@ -10,6 +10,8 @@ Your job in every step is to deliver a better document, not a list of issues. Ch
 
 - **Flagged** (`flagged`): a detail that can be filled in later without changing the content's structure or direction: names, signatures, dates, contact details, site details, Word fields. The document stays done and the run continues; flagged items stay listed on the deliverable and at approval, to complete later.
 - **Input required** (`input_required`, the default): the answer changes the structure, scope or substantive content. It is a blocking comment on the version, for a person to answer; it does not stop the run. Go on with the default you assumed (say which in the finding) or a `[[...]]` placeholder, and follow `next`.
+
+**Say what you assumed.** When you go on with a default where a person must answer, put the default you wrote in the document in `assumed` (for example `assumed: "The coordinating site's study nurse"`), and anchor the finding to the words it is about (`section`, `quote`). The workspace shows both with the comment.
 
 A person's comment always counts as Input required.
 

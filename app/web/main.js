@@ -1,9 +1,10 @@
 // TrialAgents CTIS browser app: navigation, Projects and the document plan.
-import {call,write,exportUrl,redactedUrl,deviationUrl} from './api.js'
+import {call,write,exportUrl,deviationUrl} from './api.js'
 import {E,$,all,icon,railIcon,host,ctry,countryName,languageName,fmtDate,plural,statusLabel,statusClass,finalLabel,finalClass,categories,tone,
   toast,modal,closeModal,drawer,closeDrawer,field,options,formData,memberStates,assistantOnly,initials,askAssistant,docNo} from './ui.js'
 import {marks,pencil,dupIcon} from './icons.js'
 import {openDeliverable,prefetchDeliverable,readerOpen,refreshReader} from './reader.js'
+import {openRedaction} from './redaction-view.js'
 import {registryPage,registryEvents,registrySubmit} from './registry.js'
 import {settingsPage,settingsEvents,settingsSubmit,mountAccountFrame} from './settings.js'
 import {nav} from './nav.js'
@@ -238,7 +239,8 @@ async function planPage(){
     const r=d.redaction??{status:'not_published'},ext=r.mime==='application/pdf'?'.pdf':r.mime?.includes('word')?'.docx':'.txt'
     const name=r.supplied&&r.file?r.file:d.filename+'_redacted_v'+r.version+ext
     const redact='<button type="button" class="btn sm redactbtn" data-redact="'+d.id+'"'+assistantOnly()+(assistantOnly()?'':' title="Ask '+E(window.ctisHost?.name??'the assistant')+' to prepare the redacted version for publication"')+'>Redact</button>'
-    const file=(state,label)=>'<a class="fn redfile" href="'+redactedUrl(plan.project.id,d.id,r.n)+'" title="Download the redacted version"><span class="'+state+'">'+label+'</span><span class="fnametxt">'+E(name).replace(/_/g,'_<wbr>')+'</span></a>'
+    // RED-1: the redacted version opens in the document view (Download is there, in its top bar).
+    const file=(state,label)=>'<button type="button" class="fn redfile" data-open-redaction="'+d.id+'" data-n="'+r.n+'" title="Open the redacted version"><span class="'+state+'">'+label+'</span><span class="fnametxt">'+E(name).replace(/_/g,'_<wbr>')+'</span></button>'
     const note=d.submission_note?'<span class="subnote '+E(d.submission_note.who)+'" title="What the submission needs from others, from the country checklist">'+E(d.submission_note.text)+'</span>':''
     // Published documents need a redacted version for publication, made from the approved final document.
     const need=t=>'<span class="subnote redact" title="CTIS publishes this document: upload a redacted version for publication with the full one">'+t+'</span>'
@@ -384,6 +386,7 @@ document.addEventListener('click',async e=>{
     if(d.tab){if(d.filterProject)state.filters[d.tab]={project:d.filterProject};return go(d.tab)}
     if(d.project)return go('plan',{project:d.project})
     if(d.cell)return go('plan',{project:state.project,deliverable:d.cell})
+    if(d.openRedaction){const project=state.project;return openRedaction(project,d.openRedaction,+d.n,{onChange:()=>refreshPlan(project)})}
     if(d.continueRun)return continueRun(d.continueRun)
     if(d.requirement)return requirementDialog(state.plan.documents.find(x=>x.id===d.requirement))
     if(d.newProject!==undefined)return host==='browser'?newProjectDialog():askAssistant('Start a new TrialAgents CTIS project.')

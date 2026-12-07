@@ -128,3 +128,21 @@ on its document. `tests/migration.test.mjs` does the same with data made by the 
 (`tests/fixtures/ctis-0.1.22`).
 
 Checked by a person after deploy: the migration on a copy of production data, as above.
+
+## 7. Document view and review (single final deliverable, release 3)
+
+Schema (additive, safe to rerun): `thread.assumed`, `thread.addressed_in`, `revision_request.answers`, and the tables
+`ctis.run_cancel` (cancelled runs, REV-11) and `ctis.redaction_comment` (comments on a redacted version, RED-3). No
+existing row changes.
+
+The view bundles a Word renderer (`docx-preview` 0.4.1, Apache-2.0, exact version) so it can show the stored file
+without a network request. `dist/ctis.js` grows from about 120 KB to about 320 KB, `dist/ctis-claude.html` from about
+1.05 MB to about 1.26 MB. The view's timings carry `docx_ms` (the time to render the file); compare `bridge_ms` and
+`document_ms` before and after deploy in the `view` field of the `ctis: 'mcp'` log lines (PERF-4).
+
+Emails (COM-5): only mentions and shares are sent. Emails of the earlier kinds still queued at deploy are dropped by the
+worker at send time.
+
+Checked by a person after deploy: a document opens in Claude and in ChatGPT with its Word file rendered and the comment
+numbers at their sections; Approve shows the confirmation; a redacted version opens from the board, and a person with a
+deliverable-only share sees the file without the Redactions list.

@@ -45,7 +45,8 @@ test('§5.7: a revision asked for in the workspace comes first; its save marks i
   await assert.rejects(w('revision.request',{deliverable:'D01-CL',n:2},'web'),err(409,/not the current version/))
   await assert.rejects(w('revision.request',{deliverable:'D01-DR',n:1},'web'),err(409,/not the current version/))
   const rq=await w('revision.request',{deliverable:'D01-CL',n:1},'Claude workspace')
-  assert.deepEqual(rq.revision,{n:1,version:'v1',by:'Alex Kim',threads:1})
+  // Changed by design (REV-3): the request also counts the answers it includes.
+  assert.deepEqual(rq.revision,{n:1,version:'v1',by:'Alex Kim',threads:1,answers:0})
   assert.equal((await r('deliverable.read',{deliverable:'D01-DR'})).revision.n,1,'the view shows "Revision requested" from the server')
   assert.deepEqual(await r('next.step'),{deliverable:'D01-DR',document:'D01',step:'DR',revise:true,run:2})
 

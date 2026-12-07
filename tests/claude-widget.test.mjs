@@ -124,13 +124,15 @@ test(assistant+' shows the workspace, runs app-only requests and sends workflow 
   await replyBox.fill('The manual caps it at €50; use that.');await replyBox.press('Enter')
   await frame.locator('.reply:has-text("caps it at €50")').waitFor()
   await frame.locator('.threadcard.pending').waitFor({state:'detached'})
-  await frame.locator('.para .prose').first().evaluate(el=>{
+  // Changed by design (VIEW-1, COM-2): the Style version shows its rendered Word file; words are selected there.
+  const para=frame.locator('[data-docx] .docxrender p:has-text("Wir laden Sie ein")').first()
+  await para.evaluate(el=>{
     document.activeElement?.blur() // as a press in the document would
     const node=document.createTreeWalker(el,NodeFilter.SHOW_TEXT).nextNode(),r=document.createRange(),i=node.data.indexOf(' ')+1
     r.setStart(node,i);r.setEnd(node,node.data.indexOf(' ',i));getSelection().removeAllRanges();getSelection().addRange(r)
     el.dispatchEvent(new MouseEvent('mouseup',{bubbles:true}));el.dispatchEvent(new MouseEvent('click',{bubbles:true}))
   })
-  const word=await frame.locator('.para .prose').first().evaluate(()=>getSelection().toString())
+  const word=await para.evaluate(()=>getSelection().toString())
   assert.ok(word.length>1,'the selection survives the click on its section')
   await frame.locator('#selection-toolbar').click()
   assert.equal(await frame.locator('#threadform .selectedquote').innerText(),word)
@@ -148,7 +150,7 @@ test(assistant+' shows the workspace, runs app-only requests and sends workflow 
   const ownCard=frame.locator('.threadcard.usercomment:has-text("own wording")')
   await ownCard.locator('[data-resolve]').click();await ownCard.waitFor({state:'detached'})
   await new Promise(r=>setTimeout(r,300))
-  assert.equal((await store(user,{op:'deliverable.read',project:ids.ex101,input:{deliverable:'D04-ST'}})).threads.find(t=>t.number===mine.number).status,'resolved')
+  assert.equal((await store(user,{op:'deliverable.read',project:ids.ex101,input:{deliverable:'D04-ST'}})).threads.find(t=>t.deliverable==='D04-ST'&&t.number===mine.number).status,'resolved')
   // Each change is one request; the document is never read again. The plan behind is refreshed only when a step's
   // status moves, and none did here (the step still has open findings).
   // The change check (workspace.stamp) sees only this view's own changes: it reads nothing again.
@@ -179,10 +181,12 @@ test(assistant+' shows the workspace, runs app-only requests and sends workflow 
   assert.ok(savedAtSend.at(-1).includes('Keep the visit schedule as it is.'),'the reply was saved before the assistant was asked')
   assert.match(messages.at(-1),/^Revise #4 .+ \(Style, D04-ST\) in TrialAgents CTIS project .* then continue the plan\. Call get_ctis_step with project [0-9a-f-]{36}, deliverable D04-ST and revise: true, workspace_context [\w-]{24}\..* If a call says to open the workspace first, call open_ctis with project [0-9a-f-]{36} and deliverable D04-ST and repeat the call yourself\. If a call fails with a connector, network or session error or times out, call it again yourself.*never ask me to click again\.$/)
   // People's actions run through the app-only tool and are recorded as the workspace in Claude.
-  await frame.locator('tr[data-row="D04-ST"] td.numcell').click();await frame.locator('.readerBottom .tag:has-text("Revision requested")').waitFor()
+  await frame.locator('tr[data-row="D04-ST"] td.numcell').click();await frame.locator('#reader-actions .tag:has-text("Revision requested")').waitFor() // VIEW-4: the actions are in the top bar
   await frame.locator('[data-close-reader]').click();await frame.locator('#review-sidebar').waitFor({state:'detached'})
   // RUN-8: Continue on the paused run asks the assistant to pick it up (Ignore and continue is gone: RUN-2).
-  await frame.locator('.progressline [data-continue-run="D07"]').click();await new Promise(r=>setTimeout(r,300))
+  const sentContinue=messages.length
+  await frame.locator('.progressline [data-continue-run="D07"]').click()
+  for(let i=0;i<50&&messages.length===sentContinue;i++)await new Promise(r=>setTimeout(r,100))
   assert.match(messages.at(-1),/^Continue #7 in TrialAgents CTIS project .+: call get_ctis_step with project [0-9a-f-]{36} and workspace_context [\w-]{24}, without a deliverable, and follow next until it says to stop\. If a call says to open the workspace first, call open_ctis with project [0-9a-f-]{36} and repeat the call yourself\.$/)
   const {entries}=await store(user,{op:'logs',project:ids.ex101,input:{limit:5}})
   assert.ok(entries.some(e=>e.action==='run.continued'&&e.source===assistant+' workspace'))

@@ -62,7 +62,8 @@ test('RUN-20: drafting from an unapproved reference does not pause; a comment na
   await run(owner,w('revision.request',{deliverable:'D01-DR',n:1}),'web')
   const ctx2=await run(owner,{op:'step.context',project,input:{}},'Claude')
   assert.equal(ctx2.revise,true);assert.equal(ctx2.reference.approved,true);assert.deepEqual(ctx2.reference.used_for_current,{document:'D02',step:'DR',n:1,approved:false})
-  const es2=await run(owner,w('version.save',{deliverable:'D01-DR',base:1,content:doc('Texto revisado.')}),'Claude')
+  // Changed by design (REV-4): a revision saves changes only.
+  const es2=await run(owner,w('version.save',{deliverable:'D01-DR',base:1,changes:{sections:doc('Texto revisado.').sections}}),'Claude')
   assert.equal(es2.status.status,'done','redrafted from the approved reference');assert.equal(es2.version,'v2')
   assert.equal((await run(owner,{op:'project.read',project,input:{}},'web')).documents.find(d=>d.id==='D01').final.reference_changed,undefined)
 })

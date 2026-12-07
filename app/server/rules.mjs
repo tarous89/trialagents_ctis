@@ -61,7 +61,9 @@ export const claim=z.strictObject({
 export const severities=['flagged','input_required']
 export const finding=z.strictObject({
   category:z.enum(['missing','conflict','decision','comment']), text:text(4000).min(1), severity:z.enum(severities).default('input_required'),
-  section:sectionId.optional(), quote:text(2000).optional(), key:text(120).optional()
+  section:sectionId.optional(), quote:text(2000).optional(), key:text(120).optional(),
+  // COM-1: the default the assistant assumed and wrote in, shown with the comment.
+  assumed:text(2000).optional()
 })
 export const addressed=z.strictObject({thread:z.int().positive(),deliverable:z.string().regex(/^D[0-9]{2,3}-[A-Z]{2}[0-9]{0,2}$/).optional(),reply:text(4000).min(1),resolve:z.boolean().default(true)})
 // RUN-14: a Source QC step's fact sheet, in a fixed structure. Each entry is one fact as the document states it.
@@ -137,8 +139,11 @@ export const inputs={
     note:text(1000).default('')}),
   'deviation.file':z.strictObject({document:documentId,n:z.int().positive().optional()}),
   'redaction.file':z.strictObject({document:documentId,n:z.int().positive().optional()}),
+  'redaction.read':z.strictObject({document:documentId,n:z.int().positive().optional(),file:z.boolean().optional()}),
+  'redaction.comment':z.strictObject({document:documentId,n:z.int().positive(),text:text(4000).min(1),quote:text(2000).optional()}),
   'version.restore':z.strictObject({deliverable,n:z.int().positive(),base:z.int().positive()}),
-  'deliverable.read':z.strictObject({deliverable,n:z.int().positive().optional(),resources:z.boolean().optional(),known:z.int().positive().optional()}),
+  // file: the version's Word file comes with the read (VIEW-1, PERF-1: one request opens the document).
+  'deliverable.read':z.strictObject({deliverable,n:z.int().positive().optional(),resources:z.boolean().optional(),known:z.int().positive().optional(),file:z.boolean().optional(),facts:z.boolean().optional()}),
   'document.resources':z.strictObject({document:documentId}),
   'comment.create':z.strictObject({deliverable,text:text(4000).min(1),version:z.int().positive(),
     anchor:z.strictObject({section:sectionId.optional(),quote:text(2000).optional(),parts:z.array(z.unknown()).max(20).optional(),region:z.unknown().optional()}).default({}),
@@ -161,6 +166,9 @@ export const inputs={
   // VER-2: every checkpoint of a document, run by run.
   'document.history':z.strictObject({document:documentId}),
   'revision.request':z.strictObject({deliverable,n:z.int().positive()}),
+  // REV-8: Changes since vN: the final versions of two runs (to: the current one by default), section by section.
+  'version.facts':z.strictObject({deliverable,n:z.int().positive()}),
+  'version.compare':z.strictObject({document:documentId,from:z.int().positive(),to:z.int().positive().optional()}),
   'revision.cancel':z.strictObject({deliverable}),
   // Going ahead with an unapproved reference: for one document, or (no document) for every adapted document of the run.
   'reference.use':z.strictObject({document:documentId.optional(),use:z.enum(['latest','ask']).default('latest')}),

@@ -4,15 +4,12 @@ import {randomUUID} from 'node:crypto'
 
 export const origin='https://ctis.trialagents.com'
 // Personal switches (Settings → Notifications), with their defaults. "share" is not a switch: people must learn they were given access.
+// COM-5: a mention is the only other email. Findings, ready-for-approval, first opened and source changes show in the
+// workspace and are not emailed; the id stays "comment" so a switch saved before keeps its value.
 export const mailTypes=[
-  // No email for every saved draft: only when a document needs you (finding), someone writes to you, or a final is ready.
-  ['finding','Action needed','When a document in your project needs your input: the assistant opened a finding on it.',true],
-  ['comment','Comment or mention','When someone comments on your project or mentions you.',true],
-  ['invite','Shared item opened','When someone opens what you shared with them for the first time.',true],
-  ['approval','Ready for your approval','When the last step of a document in your project is done.',true],
-  ['source','Source changed','When a newer version of a recorded source is registered.',false]
+  ['comment','Mentions','When someone mentions you in a comment.',true]
 ]
-// A kind no longer sent (the former "draft" email) is not delivered, even if it is still queued.
+// A kind no longer sent (the former draft, finding, approval, invite and source emails) is not delivered, even if it is still queued.
 export const wants=(prefs,category)=>{
   if(category==='share')return true
   const type=mailTypes.find(t=>t[0]===category)

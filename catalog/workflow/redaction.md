@@ -1,8 +1,8 @@
 ---
 id: redaction
 name: Redacted documents for publication
-version: '1.0'
-effective: 2026-11-28
+version: '1.1'
+effective: 2026-12-07
 use_when: Preparing the redacted version of an approved final document that CTIS publishes.
 applies_to: [redaction]
 ---
@@ -34,7 +34,9 @@ Participant payments, the trial's design, eligibility, procedures, risks and ben
 
 ## How
 
-1. `get_ctis_step` with `redaction` set to the document id: the approved final text, the file kind, earlier redactions and these instructions.
+1. `get_ctis_step` with `redaction` set to the document id: the approved final text, the file kind, the earlier redaction (`previous`, with its terms), the team's comments on it (`comments`) and these instructions.
+   - When there is an earlier redaction, start from its terms: keep each one that is still in the text and add what is new.
+   - Apply each comment: add, remove or correct terms as it asks. The next `save_redaction` marks the comments answered.
 2. Read the whole text. List every term to redact, with its category and a short reason. Show the list to the user only if they ask for it.
 3. If the final document is a **PDF**, ask the user first: upload the Word version as a new supplied version (best: the text stays searchable), or redact the PDF with the pages that contain redactions turned into images (their text can no longer be copied or searched). Then send `pdf_method: pages_as_images`.
 4. Save with `save_ctis` action `save_redaction` (document and terms). The server redacts the approved file: in a Word file every matching character becomes a solid block, including headers, footers, notes, comments and tracked changes, and comment and change authors and the file properties are cleared; in a PDF the affected pages are rebuilt as images with black boxes. It reads the result back and refuses it if any term can still be found.

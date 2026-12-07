@@ -87,6 +87,8 @@ test('RUN-8: Continue is a person\'s click; people-only actions are refused from
 })
 
 // Changed by design (REV-4, VER-1): a revision is a new run from the first step, asked for on the final version.
+// Changed by design (REV-7): a team comment the revision addressed stays open, marked "Addressed in v2", for a person to
+// resolve.
 test('revise: a new run from Draft with changed sections only; findings on untouched sections carry over; addressed comments resolve',async()=>{
   const c=await run(owner,w('comment.create',{deliverable:'D04-QC',version:1,text:'Keep the condition about documented expenses.',anchor:{section:'S02',quote:'50 €'}}),'web')
   assert.equal(c.number,2,'findings and comments share one numbered list')
@@ -117,7 +119,7 @@ test('revise: a new run from Draft with changed sections only; findings on untou
   assert.equal(fin.final.status,'ready_for_review');assert.equal(fin.final.run,2)
   const qc=await run(owner,r('deliverable.read',{deliverable:'D04-QC'}))
   assert.deepEqual(qc.version.claims.map(x=>x.section),['S02'])
-  assert.deepEqual(qc.threads.map(t=>[t.number,t.status,t.resolved_by]),[[1,'resolved','system'],[2,'resolved','u:owner']])
+  assert.deepEqual(qc.threads.map(t=>[t.number,t.status,t.resolved_by,t.addressed_in]),[[1,'resolved','system',null],[2,'open',null,2]])
   assert.equal(qc.threads[1].replies[0].source,'Claude')
 })
 
