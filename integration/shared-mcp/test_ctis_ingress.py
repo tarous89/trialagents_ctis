@@ -24,6 +24,10 @@ def upstream(request: httpx.Request) -> httpx.Response:
                               stream=httpx.ByteStream(b'{"resource": "https://mcp.trialagents.com/ctis/claude"}'))
     if "authorization" not in request.headers:
         return httpx.Response(401, headers={"www-authenticate": 'Bearer resource_metadata="x"', "set-cookie": "a=b"}, stream=httpx.ByteStream(b""))
+    if request.headers["authorization"] == "Bearer expired":
+        metadata = "https://mcp.trialagents.com/.well-known/oauth-protected-resource" + request.url.path
+        return httpx.Response(401, headers={"www-authenticate": f'Bearer error="invalid_token", resource_metadata="{metadata}"'},
+                              stream=httpx.ByteStream(b'{"error":"invalid_token"}'))
     return httpx.Response(200, headers={"content-type": "text/event-stream", "x-internal": "1"}, stream=httpx.ByteStream(b"data: {}\n\n"))
 
 
@@ -71,6 +75,18 @@ def test_passes_auth_and_mcp_headers_and_drops_the_rest():
     assert "cookie" not in sent and "x-forwarded-for" not in sent and seen[-1].content == b'{"jsonrpc":"2.0"}'
     r = call("POST", "/ctis/claude", content=b"{}")
     assert r.status_code == 401 and "www-authenticate" in r.headers and "set-cookie" not in r.headers
+
+
+def test_passes_a_401_and_its_www_authenticate_through_unchanged():
+    """AUTH-6: a missing or invalid token reaches the assistant as the shared web service answered it."""
+    for path in ("/ctis/claude", "/ctis/chatgpt"):
+        r = call("POST", path, content=b"{}", headers={"authorization": "Bearer expired"})
+        metadata = "https://mcp.trialagents.com/.well-known/oauth-protected-resource" + path
+        assert r.status_code == 401
+        assert r.headers["www-authenticate"] == f'Bearer error="invalid_token", resource_metadata="{metadata}"'
+        assert r.text == '{"error":"invalid_token"}'
+        r = call("POST", path, content=b"{}")
+        assert r.status_code == 401 and r.headers["www-authenticate"] == 'Bearer resource_metadata="x"'
 
 
 def test_methods_size_and_upstream_errors():
