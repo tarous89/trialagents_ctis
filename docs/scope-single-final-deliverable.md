@@ -229,13 +229,13 @@ Tests are `node --test` files in `tests/`, as today. Each line is one test or a 
 
 AUTH-1 to AUTH-9, VIEW-7, PERF-2 to PERF-4.
 
-- [ ] A refresh without `resource` succeeds with the grant's audience; with a different `resource` it is refused. (AUTH-2, AUTH-3; shared web)
-- [ ] Two refreshes with the same refresh token inside 60 seconds both succeed. (AUTH-4; shared web)
-- [ ] The token log line carries grant type, `resource` present, outcome, and no credential. (AUTH-1; shared web)
-- [ ] The forwarder passes a 401 and its `WWW-Authenticate` header through unchanged. (AUTH-6)
-- [ ] The view reconnects after a failed connection and lands on the same project and document. (AUTH-7)
-- [ ] Reopening an unchanged document makes no document read. A comment added by another person shows on reopen. (PERF-2, PERF-3)
-- [ ] A failed document read shows Retry, and Retry loads it. (VIEW-7)
+- [x] A refresh without `resource` succeeds with the grant's audience; with a different `resource` it is refused. (AUTH-2, AUTH-3; shared web)
+- [x] Two refreshes with the same refresh token inside 60 seconds both succeed. (AUTH-4; shared web)
+- [x] The token log line carries grant type, `resource` present, outcome, and no credential. (AUTH-1; shared web)
+- [x] The forwarder passes a 401 and its `WWW-Authenticate` header through unchanged. (AUTH-6)
+- [x] The view reconnects after a failed connection and lands on the same project and document. (AUTH-7)
+- [x] Reopening an unchanged document makes no document read. A comment added by another person shows on reopen. (PERF-2, PERF-3)
+- [x] A failed document read shows Retry, and Retry loads it. (VIEW-7)
 
 Cannot be tested here and must be checked by a person after deploy: a ChatGPT session and a Claude session each survive
 two token renewals, including an idle tab; a connection made before the release survives a renewal.
