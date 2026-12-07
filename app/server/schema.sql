@@ -282,3 +282,30 @@ UPDATE ctis.thread t SET resolved_source=CASE WHEN t.resolved_by='system' THEN '
       AND r.created_at BETWEEN t.resolved_at-interval '1 minute' AND t.resolved_at+interval '1 minute') THEN 'assistant'
     ELSE 'web' END
   WHERE t.status='resolved' AND t.resolved_source IS NULL;
+
+-- Single final deliverable (docs/scope-single-final-deliverable.md, release 2). A run takes one document through all its
+-- applicable steps; each step version saved in the run carries its number (VER-1: the user sees vN, the run number).
+-- run is NULL only on versions saved before this release until app/server/runs.mjs migrateRuns assigns it (VER-7).
+ALTER TABLE ctis.version ADD COLUMN IF NOT EXISTS run integer;
+-- RUN-14: the fact sheet a Source QC step saves (names, dates, visit schedule, contacts, compensation, insurance).
+ALTER TABLE ctis.version ADD COLUMN IF NOT EXISTS facts jsonb;
+-- RUN-18: the other documents' fact sheets this version was compared with: [{document, run}].
+ALTER TABLE ctis.version ADD COLUMN IF NOT EXISTS compared jsonb NOT NULL DEFAULT '[]';
+CREATE INDEX IF NOT EXISTS ctis_version_run ON ctis.version(project_id,document_id,run);
+-- VER-3: a thread belongs to the document and a run; open threads move to the next run when it starts.
+ALTER TABLE ctis.thread ADD COLUMN IF NOT EXISTS run integer;
+-- A revision request is one per document, on a version (run), with the threads it includes.
+ALTER TABLE ctis.revision_request ADD COLUMN IF NOT EXISTS run integer;
+ALTER TABLE ctis.revision_request ADD COLUMN IF NOT EXISTS threads jsonb NOT NULL DEFAULT '[]';
+-- RUN-7, RUN-11: where a document's run is (the step being worked on and when it was last touched), and refused saves.
+-- Running = touched under 10 minutes ago and not finished; older = Paused; three refused saves of one step = Failed.
+-- Statuses stay derived: this is the only stored run state.
+CREATE TABLE IF NOT EXISTS ctis.run_state (
+ project_id uuid NOT NULL, document_id text NOT NULL, run integer NOT NULL, step_id text NOT NULL,
+ holder text NOT NULL DEFAULT '', at timestamptz NOT NULL DEFAULT now(),
+ refused integer NOT NULL DEFAULT 0, failed boolean NOT NULL DEFAULT false, reason text NOT NULL DEFAULT '',
+ PRIMARY KEY(project_id,document_id),
+ FOREIGN KEY(project_id,document_id) REFERENCES ctis.document ON DELETE CASCADE
+);
+-- BOARD-6: a document the plan decided is not required, with the reason; the owner or an editor can change it.
+ALTER TABLE ctis.document ADD COLUMN IF NOT EXISTS not_required text;

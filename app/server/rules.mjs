@@ -63,7 +63,12 @@ export const finding=z.strictObject({
   category:z.enum(['missing','conflict','decision','comment']), text:text(4000).min(1), severity:z.enum(severities).default('input_required'),
   section:sectionId.optional(), quote:text(2000).optional(), key:text(120).optional()
 })
-export const addressed=z.strictObject({thread:z.int().positive(),reply:text(4000).min(1),resolve:z.boolean().default(true)})
+export const addressed=z.strictObject({thread:z.int().positive(),deliverable:z.string().regex(/^D[0-9]{2,3}-[A-Z]{2}[0-9]{0,2}$/).optional(),reply:text(4000).min(1),resolve:z.boolean().default(true)})
+// RUN-14: a Source QC step's fact sheet, in a fixed structure. Each entry is one fact as the document states it.
+const fact=z.strictObject({label:text(200).default(''),value:text(1000).min(1),section:sectionId.optional()})
+export const factSheet=z.strictObject({names:z.array(fact).max(100).default([]),dates:z.array(fact).max(100).default([]),
+  visit_schedule:z.array(fact).max(100).default([]),contacts:z.array(fact).max(100).default([]),compensation:z.array(fact).max(100).default([]),
+  insurance:z.array(fact).max(100).default([])})
 
 // Planning choices and the study's populations, saved with the plan (docs/TECHNICAL.md §1 and §3).
 export const planning=z.strictObject({
@@ -96,7 +101,7 @@ export const inputs={
   'plan.save':z.strictObject({
     documents:z.array(z.strictObject({id:documentId,name,part:z.enum(['I','II']),country:z.union([country,z.literal('EU')]),language:z.string().regex(/^[a-z]{2}$/),
       variant:text(100).default(''),code:z.string().regex(/^([A-Za-z0-9][A-Za-z0-9_.-]{0,60})?$/,'use the regulatory code, for example L1_SIS-ICF').default(''),filename:text(200).default(''),catalog:z.record(z.string(),z.string()).default({}),
-      population:text(60).default(''),based_on:documentId.optional(),supplied:z.boolean().default(false),redact:z.boolean().optional()})).max(300),
+      population:text(60).default(''),based_on:documentId.optional(),supplied:z.boolean().default(false),redact:z.boolean().optional(),not_required:text(500).nullable().optional()})).max(300),
     planning:planning.optional(),
     steps:z.array(z.strictObject({id:stepId.optional(),type:z.enum(Object.keys(stepTypes)),name:text(100).optional(),instruction:text(4000).default(''),paused:z.boolean().default(false)})).min(1).max(20),
     not_applicable:z.array(z.strictObject({document:documentId,step:stepId})).max(3000).default([])
@@ -107,7 +112,7 @@ export const inputs={
     claims:z.array(claim).max(2000).optional(), findings:z.array(finding).max(200).default([]),
     addressed:z.array(addressed).max(200).default([]),
     fill:z.record(z.string(),z.unknown()).optional(), catalog:z.array(z.strictObject({id:text(200),version:text(50)})).max(50).default([]),
-    note:text(1000).default(''), continue_past:z.boolean().default(false),
+    note:text(1000).default(''), facts:factSheet.optional(),
     // Checklist results, kept apart from the document text.
     // source_qc: a fact-comparison item left to the Source QC step.
     checks:z.array(z.strictObject({id:text(60).min(1),result:z.enum(['passed','fixed','finding','not_applicable','source_qc']),note:text(1000).default(''),section:sectionId.optional()})).max(500).default([])
@@ -141,14 +146,20 @@ export const inputs={
   // A reply to a thread (number), or to a checklist item or a Source QC fact (check: C01, P02, S03, F<fact index>), which
   // gets its thread on the first reply.
   'thread.reply':z.strictObject({deliverable,number:z.int().positive().optional(),check:z.string().regex(/^([CPS][0-9][0-9.]{0,9}|F[0-9]{1,4})$/).optional(),
-    text:text(4000).min(1),mentions:z.array(z.email()).max(20).default([])}).refine(x=>!!x.number!==!!x.check,'give either number or check'),
+    text:text(4000).min(1),mentions:z.array(z.email()).max(20).default([]),
+    // RUN-19: a person's answer that applies to the whole project (stored in planning.answers, given to every later step).
+    project:z.boolean().default(false)}).refine(x=>!!x.number!==!!x.check,'give either number or check'),
   // People edit their own comments and replies (not the assistant's findings).
   'comment.edit':z.strictObject({deliverable,number:z.int().positive(),text:text(4000).min(1)}),
   'reply.edit':z.strictObject({deliverable,number:z.int().positive(),reply:z.int().positive(),text:text(4000).min(1)}),
   'thread.resolve':z.strictObject({deliverable,number:z.int().positive()}),
   'thread.reopen':z.strictObject({deliverable,number:z.int().positive()}),
-  'continue.set':z.strictObject({deliverable,n:z.int().positive()}),
-  'continue.undo':z.strictObject({deliverable}),
+  // Continue a paused or failed run (RUN-8, RUN-11): clears a failure so the run is offered again.
+  'run.continue':z.strictObject({document:documentId}),
+  // BOARD-6: a document decided as not required (with the reason), or required again (reason null).
+  'document.requirement':z.strictObject({document:documentId,not_required:text(500).min(1).nullable()}),
+  // VER-2: every checkpoint of a document, run by run.
+  'document.history':z.strictObject({document:documentId}),
   'revision.request':z.strictObject({deliverable,n:z.int().positive()}),
   'revision.cancel':z.strictObject({deliverable}),
   // Going ahead with an unapproved reference: for one document, or (no document) for every adapted document of the run.
@@ -172,7 +183,7 @@ export const inputs={
     link:z.url().refine(u=>/^https?:/.test(u),'must be http or https').optional()}),
   'resource.file':z.strictObject({id:uuid}),
   'preferences.save':z.strictObject(Object.fromEntries(['draft','finding','comment','invite','approval','source'].map(k=>[k,z.boolean().optional()]))),
-  'step.context':z.strictObject({deliverable:deliverable.optional(),revise:z.boolean().default(false)}),
+  'step.context':z.strictObject({deliverable:deliverable.optional(),revise:z.boolean().default(false),full:z.boolean().default(false)}),
   'catalog.planning':z.strictObject({countries:z.array(country).max(30).default([]),submission_type:text(200).default('')}),
   'catalog.search':z.strictObject({query:text(200).default(''),category:z.enum(['planning','content','styling','workflow']).optional(),country:country.optional(),language:z.string().regex(/^[a-z]{2}$/).optional(),code:text(80).optional()}),
   'catalog.item':z.strictObject({id:z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,80}$/)}),

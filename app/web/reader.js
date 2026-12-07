@@ -120,7 +120,7 @@ function drawLoading(failed=null){
   const doc=plan?.project?.id===ctx.project?plan.documents.find(d=>d.id===docId):null,cell=doc?.cells.find(x=>x.step===stepId),step=plan?.steps.find(s=>s.id===stepId)
   if(!failed&&(!doc||!cell))return
   const name=doc?.name??ctx.code,s=cell
-  const state=s?'<span class="state '+(s.continued&&s.status==='action_required'?'ignored':statusClass[s.status])+'">'+(s.continued&&s.status==='action_required'?'Continued':statusLabel[s.status])+'</span> <span>'+E(step?.name??'')+' · '+E(languageName(doc.language))+(s.version?' · v'+s.version:'')+'</span>':''
+  const state=s?'<span class="state '+statusClass[s.status]+'">'+statusLabel[s.status]+'</span> <span>'+E(step?.name??'')+' · '+E(languageName(doc.language))+(s.run?' · v'+s.run:'')+'</span>':''
   const body=failed
     ?'<article class="paper loadfailed" role="alert" data-read-failed><div class="paperKicker"><span class="frag">'+(doc?E(docNo(doc.id))+' · '+E(doc.code||doc.id):E(ctx.code))+'</span></div><h3 class="loadingtitle">'+E(name)+'</h3>'
       +'<div class="noteBox warning">'+icon('info')+' The document could not be loaded'+(failed.status&&failed.status<500&&failed.message?': '+E(failed.message):'.')+' Nothing is lost.</div>'
@@ -327,11 +327,10 @@ function sidebar(){
         ?(replyOpen(t.number)?'':replyIcon(t.number,'#'+t.number))+'<button type="button" class="btn sm resolvebtn" data-resolve="'+t.number+'" title="Ignore it: the assistant does not ask again, keeps the default wording and leaves any missing detail blank">'+icon('check')+' Resolve</button>'
         :'<button type="button" class="btn sm" data-reopen="'+t.number+'">'+icon('redo')+' Reopen</button>')+'</div>':'')+'</div></article>'
   }
-  const past=v?.past_issues??[]
   // What to do with the comments, in one line, above them.
   const replied=open.filter(t=>t.kind==='comment'||t.replies.length).length
   const guide=!v||!open.length||!latest?'':'<div class="reviewGuide"><strong>'+plural(open.length,'open comment')+(replied?' · '+replied+' answered':'')+'</strong><span>'
-    +(canEdit?(host==='browser'?'Reply to each comment or resolve it, then click <b>Revise and continue</b> and ask Claude or ChatGPT to continue the plan.':'Reply to each comment or resolve it, then click <b>Revise and continue</b>: '+E(who)+' writes version '+(v.n+1)+' and continues the plan.')
+    +(canEdit?(host==='browser'?'Reply to each comment or resolve it, then click <b>Revise and continue</b> and ask Claude or ChatGPT to continue the plan.':'Reply to each comment or resolve it, then click <b>Revise and continue</b>: '+E(who)+' writes version '+((v.run??v.n)+1)+' and continues the plan.')
       :'Reply to each comment. An editor asks for the next version.')+'</span></div>'
   // One Review list in every step; Style adds its Word package above it, Source QC the fact being looked at.
   const head='<div class="railTop"><h3>Review</h3>'+(canComment&&v?'<button type="button" class="btn sm" data-new-thread title="Comment on the whole document">'+icon('message')+' Comment</button>':'')+'</div>'
@@ -339,8 +338,6 @@ function sidebar(){
   return head
     +(v&&data.step.type==='style'?packagePanel():'')
     +(sel?factCard(sel):'')
-    +(data.status.sourceChanged?'<div class="notice">'+icon('redo')+' The input of this step changed after it ran. Ask '+E(window.ctisHost?.name??'the assistant')+' to run it again.</div>':'')
-    +past.map(p=>'<div class="notice">Moved on past '+E(deliverableLabel(p.deliverable))+(p.open.length?': '+p.open.map(o=>'#'+o.number+' '+E(categories[o.category].label.toLowerCase())).join(', '):'')+' (asked in the chat).</div>').join('')
     +guide
     +(ctx.compose?composer():'')
     +reviewList(card)
@@ -349,27 +346,35 @@ function sidebar(){
 const composer=()=>'<form class="railform" id="threadform"><label class="field" for="thread-text">'+(ctx.compose?.quote?'Comment on the selected text':'Comment on the whole document')+'</label>'+(ctx.compose?.quote?'<q class="selectedquote">'+E(ctx.compose.quote)+'</q>':'')
   +'<textarea id="thread-text" name="text" required maxlength="4000" rows="3" placeholder="What should change?"></textarea><div class="editbtns"><button type="button" class="btn sm" data-cancel-compose>Cancel</button><button class="btn primary sm">'+icon('send')+' Comment</button></div><output></output></form>'
 
+// VER-1: the user sees v1, v2, …, the run; a checkpoint of a step before the last is v1·draft, v1·checklist.
+const checkpointNames={draft:'draft',checklist:'checklist',qc:'source-qc',style:'style',team:'team-review',guide:'guidelines',custom:'step'}
+function versionLabel(){
+  const {data}=ctx,v=data.version,run=v?.run??v?.n
+  return data.final.step===data.step.id||supplyStep()?'v'+run:'v'+run+'·'+(checkpointNames[data.step.type]??data.step.id.toLowerCase())
+}
 function bottom(){
-  const {data}=ctx,s=data.status,role=data.role,canEdit=role==='owner'||role==='editor',v=data.version
-  const latest=v&&v.n===data.versions.at(-1)?.n
+  const {data}=ctx,role=data.role,canEdit=role==='owner'||role==='editor',v=data.version,f=data.final
+  const latest=v&&v.n===data.versions.at(-1)?.n,isLast=f.step===data.step.id,run=v?.run??v?.n
+  const busy=['running','revision_running','paused','failed'].includes(f.status)
   const btns=[]
-  if(latest&&canEdit&&s.status==='action_required')btns.push(s.continued
-    ?'<button type="button" class="btn" data-undo-continue title="Stop the next step from running past the open issues">'+icon('rewind')+' Undo continue</button>'
-    :'<button type="button" class="btn" data-continue title="'+(host==='browser'?'Let the next step run. The issues here stay open and still need action.':'Leave the open comments for now and ask '+E(window.ctisHost?.name??'the assistant')+' to generate the next document. They stay open and still need action.')+'">'+icon('skip')+' Ignore and continue</button>')
-  const isLast=data.final.step===data.step.id,approvable=role==='owner'&&latest&&isLast&&(s.status==='done'||(s.status==='action_required'&&s.continued))&&!(data.final.status==='approved'&&data.final.version===v.n)
-  // Revise and continue: the assistant writes the next version from the comments and replies, then goes on with the plan.
-  // The request is kept on the server, so "Revision requested" holds in any view and the next run picks it up first.
-  if(canEdit&&v&&latest&&!supplyStep()){
+  // RUN-8: a paused or failed run shows Continue here as on the plan.
+  if(canEdit&&['paused','failed'].includes(f.status))btns.push('<button type="button" class="btn" data-continue-run="'+E(data.document.id)+'" title="'+(f.status==='failed'?'Try the step that failed again':'Pick the run up where it stopped')+'">'+icon('play')+' Continue</button>')
+  // Approval is the owner's click on the final version; open comments do not prevent it (RUN-2).
+  const approvable=role==='owner'&&latest&&isLast&&!busy&&!(f.status==='approved'&&f.version===v.n)
+  // Revise and continue asks for a new run of the whole document from the final version (VER-1): its comments and
+  // replies go with it. The request is kept on the server, so "Revision requested" holds in any view.
+  if(canEdit&&v&&latest&&isLast&&!supplyStep()&&!busy){
     const who=host==='browser'?'Claude or ChatGPT':window.ctisHost?.name??'the assistant'
     btns.push(data.revision?.n===v.n
       ?'<span class="tag good" title="'+E(who)+' revises this first when it next runs the plan">'+icon('check')+' Revision requested</span>'
-      :'<button type="button" class="btn'+(approvable?'':' primary')+'" data-revise title="Ask '+E(who)+' for version '+(v.n+1)+' from your comments, replies and any changed sources, then continue the plan">'+icon('send')+' Revise and continue</button>')
+      :'<button type="button" class="btn'+(approvable?'':' primary')+'" data-revise title="Ask '+E(who)+' for version '+(run+1)+' from your comments, replies and any changed sources, then continue the plan">'+icon('send')+' Revise and continue</button>')
   }
-  if(approvable)btns.push('<button type="button" class="btn primary" data-approve="'+v.n+'" title="Approve v'+v.n+' as the final document">'+icon('check')+' Approve final document</button>')
-  if(isLast&&data.final.status==='approved')btns.unshift('<span class="tag good">Approved v'+data.final.version+'</span>')
+  if(approvable)btns.push('<button type="button" class="btn primary" data-approve="'+v.n+'" title="Approve v'+run+' as the final document'+(f.blocking?' ('+plural(f.blocking,'blocking comment')+' still open)':'')+'">'+icon('check')+' Approve final document</button>')
+  if(isLast&&f.status==='approved')btns.unshift('<span class="tag good">Approved v'+(f.run??f.version)+'</span>')
+  if(busy&&isLast)btns.unshift('<span class="tag">'+E({running:'Running',revision_running:'Revision running',paused:'Paused',failed:'Failed'}[f.status])+(f.running?': v'+f.running.run:'')+'</span>')
   // Flagged items never block approval; they are named so nobody approves without knowing they are there.
   const carried=isLast&&data.flagged?.document?'<span class="flagnote">'+icon('flag')+plural(data.flagged.document,'flagged item')+' carried into the final document</span>':''
-  return '<div class="readerBottom"><span>'+E(supplyStep()?'Supplied file':stepOutput[data.step.type]??'')+'</span>'+carried+'<div class="actions">'+btns.join('')+'</div></div>'
+  return '<div class="readerBottom"><span>'+E(supplyStep()?'Supplied file':isLast?stepOutput[data.step.type]??'':'Checkpoint '+versionLabel()+' · read-only')+'</span>'+carried+'<div class="actions">'+btns.join('')+'</div></div>'
 }
 
 const resourcesLabel=res=>res?plural(res.filter(r=>r.category==='source').length,'source')+' · '+plural(res.filter(r=>r.category==='template').length,'template'):'Sources and templates'
@@ -377,10 +382,10 @@ function draw(){
   const {data}=ctx,v=data.version,doc=data.document,s=data.status
   const label=resourcesLabel(data.resources)
   modal('<div class="modalhead"><div><h2 id="overlaytitle">'+E(doc.name)+' <span class="titlecode" title="Deliverable code. Quote it to the assistant.">'+E(ctx.code)+'</span></h2></div><button type="button" class="iconbtn" data-close-reader aria-label="Close window">'+icon('close')+'</button></div>'
-    +'<div class="modalbody"><div class="readerToolbar"><div class="readertitle"><span class="state '+(s.continued&&s.status==='action_required'?'ignored':statusClass[s.status])+'">'+(s.continued&&s.status==='action_required'?'Continued':statusLabel[s.status])+'</span> <span>'+E(data.step.name)+' · '+E(languageName(doc.language))+(v?' · v'+v.n:'')+'</span>'
+    +'<div class="modalbody"><div class="readerToolbar"><div class="readertitle"><span class="state '+statusClass[s.status]+'">'+statusLabel[s.status]+'</span> <span>'+E(data.step.name)+' · '+E(languageName(doc.language))+(v?' · '+versionLabel():'')+'</span>'
     +(data.can_see_resources?'<span class="sepdot">·</span><button type="button" class="reflink" data-doc-sources title="Sources and templates for this document">'+label+'</button>':'')+'</div>'
     +'<div class="actions">'+(v?.file_id?'<a class="btn sm" href="'+downloadUrl(ctx.project,ctx.code,v.n)+'" title="Download this version">'+icon('download')+' Download</a>':'')
-    +(data.versions.length?'<button type="button" class="btn sm" data-versions title="All versions of this deliverable">'+icon('clock')+' Versions</button>':'')
+    +(data.versions.length?'<button type="button" class="btn sm" data-history-panel title="Every version of this document and the checkpoints of each run">'+icon('clock')+' History</button>':'')
     +(data.role==='owner'?'<button type="button" class="btn sm" data-invite title="Share this deliverable, its document or the project">'+icon('team')+' Invite</button>':'')+'</div></div>'
     +'<div class="reviewLayout"><div class="readingSurface">'+paper()+'</div><aside id="review-sidebar" class="reviewSidebar" aria-label="Review">'+sidebar()+'</aside></div>'
     +'<button type="button" class="selectionAction" id="selection-toolbar" hidden aria-label="Comment on the selected text">'+icon('message')+' Comment</button><div class="facttip" id="facttip" hidden role="tooltip"></div>'
@@ -440,7 +445,7 @@ function findText(root,text){
   r.setStart(a.n,a.k);r.setEnd(b.n,b.k+1);return r
 }
 const changed=async(msg)=>{if(msg)toast(msg);ctx.n=undefined;await load();ctx.onChange?.()}
-// After Ignore and continue, Revise and continue or Approve: close the document and show the plan, refreshed.
+// After Continue, Revise and continue or Approve: close the document and show the plan, refreshed.
 function backToPlan(msg){const refresh=ctx?.onChange;if(msg)toast(msg);closeModal();refresh?.()}
 // A thread change answers with the deliverable's threads and status: no second request, and the plan refreshes behind.
 // The plan behind shows only each step's status: it is refreshed only when this change moved it (a new comment, the
@@ -471,13 +476,23 @@ function optimistic(apply,request,msg){
 async function settled(){while(saving.size)await Promise.allSettled([...saving])}
 
 // ---------- dialogs ----------
-function versionsDrawer(){
-  const {data}=ctx,role=data.role,current=data.versions.at(-1)?.n
-  drawer('<div class="line"><h2>Versions of '+E(ctx.code)+'</h2><button type="button" data-close-drawer aria-label="Close">✕</button></div><ul class="versionlist">'
-    +[...data.versions].reverse().map(x=>'<li><div><strong>v'+x.n+(x.n===current?' · current':'')+'</strong><small>'+E(x.actor_name)+' · '+E(x.source)+' · '+fmtTime(x.created_at)+'</small>'+(x.note?'<p>'+E(x.note)+'</p>':'')+'</div><div class="rowbtns">'
-      +'<button type="button" class="sm" data-view-version="'+x.n+'">View</button>'+(x.n!==current&&(role==='owner'||role==='editor')?'<button type="button" class="sm" data-restore="'+x.n+'" title="Make a new version from this one">Restore</button>':'')+'</div></li>').join('')+'</ul>')
+// VER-2: History lists every version of the document (one per run) with its checkpoints (v2·draft, v2·checklist, …),
+// read-only and visible to everyone who can read the document. A final version can be restored as a new version.
+async function historyDrawer(){
+  const {data}=ctx,role=data.role,doc=data.document.id
+  const head='<div class="line"><h2>History</h2><button type="button" data-close-drawer aria-label="Close">✕</button></div><p class="drawersub">'+E(data.document.name)+' <span class="titlecode">'+E(docNo(doc))+'</span></p>'
+  drawer('<div class="drawerbody">'+head+'<p class="muted">Loading…</p></div>')
+  const h=await call('document.history',{project:ctx.project,input:{document:doc}})
+  if(!ctx||ctx.data.document.id!==doc)return
+  const canRestore=role==='owner'||role==='editor'
+  drawer('<div class="drawerbody">'+head
+    +'<p class="note">Each version is one run through the steps; its checkpoints are read-only.</p><ul class="versionlist historylist">'
+    +h.runs.map(r=>{const fin=r.complete&&r.checkpoints.at(-1)
+      return '<li class="historyrun"><div><strong>'+E(r.version)+(r.version===h.current?' · current':'')+(h.running===r.version?' · running':'')+(r.complete?'':' · not finished')+'</strong>'
+        +'<ul class="checkpoints">'+r.checkpoints.map(c=>'<li><button type="button" class="link" data-goto="'+E(c.deliverable)+'" data-goto-n="'+c.n+'">'+E(c.label)+'</button><small>'+E(c.by)+' · '+E(c.source)+' · '+fmtTime(c.at)+'</small>'+(c.note?'<p>'+E(c.note)+'</p>':'')+'</li>').join('')+'</ul></div>'
+        +(fin&&canRestore&&r.version!==h.current&&!h.running?'<div class="rowbtns"><button type="button" class="sm" data-restore="'+fin.n+'" data-restore-deliverable="'+E(fin.deliverable)+'" title="Make a new version from '+E(r.version)+'">Restore</button></div>':'')+'</li>'}).join('')+'</ul></div>')
 }
-// Sources and templates of this document: a side panel over the document (as Versions), not a page in its place.
+// Sources and templates of this document: a side panel over the document (as History), not a page in its place.
 // It opens at once; the three lists load together.
 async function sourcesDialog(){
   const c=ctx,{data}=c,v=data.version,owner=data.role==='owner'
@@ -512,7 +527,7 @@ function reviseMessage(){
   const {data}=ctx,doc=data.document,v=data.version,plan=nav.state?.plan?.project,wc=window.ctisHost?.workspaceContext
   return 'Revise '+docNo(doc.id)+' '+doc.name+' ('+data.step.name+', '+ctx.code+') in TrialAgents CTIS'+(plan?' project '+plan.name:'')+' from my comments and replies, then continue the plan. '
     +'Call get_ctis_step with project '+ctx.project+', deliverable '+ctx.code+' and revise: true'+(wc?', workspace_context '+wc:'')
-    +'. Save version '+(v.n+1)+' with only the changed sections and a one-line answer to each open comment, then follow the returned next.'
+    +'. Start the new version (v'+((v.run??v.n)+1)+') at the first step with only the changed sections and a one-line answer to each open comment, then follow the returned next.'
     +' Comments I resolved are ignored: do not raise them again; keep the default wording and leave details only I can give blank.'
     +reopenLine({deliverable:ctx.code})
 }
@@ -534,10 +549,9 @@ async function openClaim(i){
   try{await loadPassage(c)}catch{/* the quote is shown instead */}
   if(ctx?.code===code&&ctx.claim===i)redrawSidebar()
 }
-function continueMessage(){
-  const {data}=ctx,doc=data.document,plan=nav.state?.plan?.project,wc=window.ctisHost?.workspaceContext
-  return 'I moved on past the open comments on '+docNo(doc.id)+' '+doc.name+' ('+data.step.name+', '+ctx.code+') in TrialAgents CTIS'+(plan?' project '+plan.name:'')+'; they stay open. '
-    +'Continue the plan: call get_ctis_step with project '+ctx.project+(wc?' and workspace_context '+wc:'')+', without a deliverable, and generate the next document it returns.'
+function continueMessage(document){
+  const plan=nav.state?.plan?.project,wc=window.ctisHost?.workspaceContext
+  return 'Continue '+docNo(document)+' in TrialAgents CTIS'+(plan?' project '+plan.name:'')+': call get_ctis_step with project '+ctx.project+(wc?' and workspace_context '+wc:'')+', without a deliverable, and follow next until it says to stop.'
     +reopenLine()
 }
 document.addEventListener('click',async e=>{
@@ -570,7 +584,7 @@ document.addEventListener('click',async e=>{
     }
     if(d.closeReader!==undefined)return closeModal()
     if(d.backReader!==undefined)return draw()
-    if(d.goto){ctx.code=d.goto;ctx.n=undefined;history.replaceState(null,'','/?project='+ctx.project+'&deliverable='+d.goto);return load()}
+    if(d.goto){closeDrawer();ctx.code=d.goto;ctx.n=d.gotoN?+d.gotoN:undefined;history.replaceState(null,'','/?project='+ctx.project+'&deliverable='+d.goto);return load()}
     if(d.focusThread){const t=ctx.data.threads.find(x=>x.number===+d.focusThread);ctx.focus=t.number;if(!['all',threadLabel(t)].includes(ctx.reviewFilter??'all'))ctx.reviewFilter='all';ctx.section=t.anchor?.section??ctx.section;redrawSidebar()
       document.querySelectorAll('#overlay .para.activePara').forEach(x=>x.classList.remove('activePara'))
       const sec=$('.para[data-section="'+CSS.escape(ctx.section??'')+'"]');sec?.classList.add('activePara');sec?.scrollIntoView({block:'nearest'})
@@ -586,20 +600,17 @@ document.addEventListener('click',async e=>{
       return await optimistic(ts=>{const t=ts.find(x=>x.number===number);t.status='resolved'},()=>write('thread.resolve',{project:ctx.project,input:{deliverable:ctx.code,number}}),'Resolved #'+number)}
     if(d.reopen){const number=+d.reopen
       return await optimistic(ts=>{const t=ts.find(x=>x.number===number);t.status='open'},()=>write('thread.reopen',{project:ctx.project,input:{deliverable:ctx.code,number}}),'Reopened #'+number)}
-    if(d.continue!==undefined){
-      const msg=host!=='browser'?continueMessage():null
-      await write('continue.set',{project:ctx.project,input:{deliverable:ctx.code,n:ctx.data.version.n}})
-      // The document closes and the plan shows where the run goes next; inside an assistant, moving on also asks it for
-      // the next document of the plan.
-      backToPlan(msg?null:'The next step can run. The issues here stay open.')
+    if(d.continueRun){
+      const r=await write('run.continue',{project:ctx.project,input:{document:d.continueRun}})
+      const msg=host!=='browser'?continueMessage(d.continueRun):null
+      backToPlan(msg?null:'Ask Claude or ChatGPT to continue the plan: it picks '+docNo(d.continueRun)+' up at '+r.next+'.')
       if(msg)await askAssistant(msg)
       return
     }
-    if(d.undoContinue!==undefined)return write('continue.undo',{project:ctx.project,input:{deliverable:ctx.code}}).then(()=>changed('Continue undone'))
     if(d.approve){await write('approval.create',{project:ctx.project,input:{deliverable:ctx.code,n:+d.approve}});return backToPlan('Final document approved')}
-    if(d.versions!==undefined)return versionsDrawer()
-    if(d.viewVersion){closeDrawer();ctx.n=+d.viewVersion;return load()}
-    if(d.restore){closeDrawer();return write('version.restore',{project:ctx.project,input:{deliverable:ctx.code,n:+d.restore,base:ctx.data.versions.at(-1).n}}).then(()=>changed('Restored as a new version'))}
+    if(d.historyPanel!==undefined)return historyDrawer()
+    if(d.restore){closeDrawer();const code=d.restoreDeliverable??ctx.code
+      return write('version.restore',{project:ctx.project,input:{deliverable:code,n:+d.restore}}).then(r=>{ctx.code=code;ctx.n=undefined;changed('Restored as '+('v'+r.run))})}
     if(d.docSources!==undefined)return sourcesDialog()
     if(d.docResRemove||d.docResAdd!==undefined){
       const change=d.docResRemove?{remove:[d.docResRemove]}:{add:[$('#docresadd').value]}

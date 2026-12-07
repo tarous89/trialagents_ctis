@@ -1,5 +1,6 @@
 // The bundle get_ctis_step returns (docs/MCP.md §4): everything one step needs, from the server, never from chat history.
-import {cell,documentStatuses,nextStep,referenceOf,referenceDecided,applicableSteps,needsRedaction} from './status.mjs'
+import {createHash} from 'node:crypto'
+import {cell,documentStatuses,nextStep,referenceOf,referenceDecided,applicableSteps,needsRedaction,runInfo,openRevision} from './status.mjs'
 import {effectiveResources} from './board.mjs'
 import {sourceStates} from './sources.mjs'
 
@@ -28,104 +29,135 @@ export const resolvedRule='Each item in resolved_by_people was resolved by a per
 
 const itemText=i=>i&&{id:i.id,name:i.name,version:i.version,text:i.body}
 
-export async function stepContext({q,project,board,catalog,deliverable,revise=false,canRun}){
+const digest=x=>createHash('sha256').update(typeof x==='string'?x:JSON.stringify(x)).digest('hex').slice(0,16)
+
+// The stop summary as the assistant reports it (RUN-2, RUN-12): nothing waits for a person, so it lists what a person can now do.
+function stopText(s){
+  const list=(label,xs)=>xs.length?label+' ('+xs.join(', ')+')':null
+  const parts=[list('ready for review: the user reviews and approves them in TrialAgents CTIS, or asks for a revision',s.readyForReview),
+    list('revision requested',s.revisionRequested),
+    s.failed.length?'failed after three refused saves ('+s.failed.map(f=>f.deliverable+(f.reason?': '+f.reason:'')).join('; ')+'; the user clicks Continue to retry)':null,
+    s.needsSource.length?'waiting for a supplied source ('+s.needsSource.map(n=>n.document+' needs '+n.source).join(', ')+')':null,
+    list('supplied documents still to be supplied: the user uploads the file in the workspace, gives it to you, or confirms it is held outside TrialAgents CTIS',s.toBeSupplied),
+    list('outdated, because a document they were compared with has a newer version',s.outdated),
+    list('approved documents that can now get a redacted version for publication; redact only when the user asks or clicks Redact',s.toRedact)].filter(Boolean)
+  return 'Nothing left to run. Tell the user in a few lines: '+(parts.length?parts.join('; '):'every document is approved')+'. Name the open comments on each version only by count; they are in the workspace.'
+}
+
+export async function stepContext({q,project,board,catalog,deliverable,revise=false,canRun,full=false,answers=[],factSheets=async()=>[]}){
   let code=deliverable
   if(!code){
     const n=nextStep(board)
-    if(n.stop)return {stop:true,summary:n.summary,next:'Nothing left to run. Tell the user the summary: which documents await approval (they approve in TrialAgents CTIS), which are blocked, with what needs a person'
-      +(n.summary.awaitingFile.length?', which supplied documents still need their file ('+n.summary.awaitingFile.join(', ')+': the user uploads it in the workspace, gives it to you, or confirms it is held outside TrialAgents CTIS)':'')
-      +(n.summary.toRedact.length?', and which approved documents can now get a redacted version for publication ('+n.summary.toRedact.join(', ')+'; redact only when the user asks or clicks Redact)':'')+'.'}
+    if(n.stop)return {stop:true,summary:n.summary,next:stopText(n.summary)}
     code=n.deliverable
     // A revision the user asked for in the workspace: the context of a revision.
     if(n.revise)revise=true
   }
-  const [docId,stepId]=code.split('-')
-  const doc=board.documents.find(d=>d.id===docId),step=board.steps.find(s=>s.id===stepId)
-  if(!doc||!step)throw Object.assign(new Error('Deliverable '+code+' is not in the plan'),{status:404})
+  let [docId,stepId]=code.split('-')
+  const doc=board.documents.find(d=>d.id===docId)
+  if(!doc||!board.steps.some(s=>s.id===stepId))throw Object.assign(new Error('Deliverable '+code+' is not in the plan'),{status:404})
+  const info=runInfo(board,docId)
+  // A revision is a whole new run from the document's first step (REV-4): asked for on any step, it starts there.
+  if(revise&&info.steps[0]&&stepId!==info.steps[0]&&!info.inProgress){stepId=info.steps[0];code=docId+'-'+stepId}
+  const step=board.steps.find(s=>s.id===stepId)
   const statuses=documentStatuses(board,docId),status=statuses.find(s=>s.step===stepId)
   if(status.status==='not_applicable')throw Object.assign(new Error(code+' is not part of the plan for this document'),{status:409})
-  const applicable=statuses.filter(s=>s.status!=='not_applicable'),idx=applicable.findIndex(s=>s.step===stepId),prev=applicable[idx-1]
-  const versionOf=async(stepCode,n)=>n?(await q('SELECT n,content,claims,fill,note,created_at FROM ctis.version WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND n=$4',[project.id,docId,stepCode,n]))[0]:null
+  const idx=info.steps.indexOf(stepId),prevStep=info.steps[idx-1],firstStep=idx===0
+  // The run this step belongs to: the first step starts the next run unless the run in progress has already saved it.
+  const run=firstStep&&!(info.inProgress&&info.inRun.has(stepId))?info.latest+1:Math.max(info.latest,1)
+  const versionOf=async(stepCode,n)=>n?(await q('SELECT n,run,content,claims,fill,note,facts,created_at FROM ctis.version WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND n=$4',[project.id,docId,stepCode,n]))[0]:null
   const current=await versionOf(stepId,board.current.get(cell(docId,stepId))?.n)
-  const input=prev?await versionOf(prev.step,prev.version):null
+  // The input: the step before this one in the same run; a revision's first step works on the version under revision.
+  const final=info.complete?await versionOf(info.last,board.current.get(cell(docId,info.last))?.n):null
+  const input=prevStep?await versionOf(prevStep,info.inRun.get(prevStep)):null
+  if(revise&&!final)throw Object.assign(new Error(docId+' has no finished version to revise yet'),{status:409})
   const cat=catalog.forDeliverable(doc,step.type,{submission_type:project.submission_type})
-  const threads=await q(threadSql,[project.id,docId,stepId])
-  const resolvedRows=await q(resolvedSql,[project.id,docId,applicable.slice(0,Math.max(idx,0)+1).map(s=>s.step)])
+  // Comments belong to the document's version (VER-3): a revision answers all the open ones; another step sees its own
+  // and, as earlier_issues, the open ones on the steps before it in this run.
+  const stepThreads=async s=>(await q(threadSql,[project.id,docId,s])).map(t=>({deliverable:docId+'-'+s,...t}))
+  const threads=revise?(await Promise.all(info.steps.map(stepThreads))).flat():await stepThreads(stepId)
+  const resolvedRows=await q(resolvedSql,[project.id,docId,revise?info.steps:info.steps.slice(0,Math.max(idx,0)+1)])
+  const since=final?.created_at??current?.created_at
   const resolved=resolvedRows.map(t=>({deliverable:docId+'-'+t.step_id,number:t.number,kind:t.kind,category:t.category,text:t.text,
     ...(t.anchor?.section?{section:t.anchor.section}:{}),...(t.anchor?.quote?{quote:t.anchor.quote}:{}),...(t.key?{key:t.key}:{}),...(t.last_reply?{last_reply:t.last_reply}:{}),
-    ...(t.step_id===stepId&&current&&t.resolved_at&&new Date(t.resolved_at)>new Date(current.created_at)?{since_current_version:true}:{})}))
+    ...(since&&t.resolved_at&&new Date(t.resolved_at)>new Date(since)?{since_current_version:true}:{})}))
   const resources=await effectiveResources(q,project.id,docId),states=await sourceStates(q,resources.map(r=>r.id))
-  // Earlier steps the user moved past keep their open issues visible here, and flagged items (completed later) too.
   const earlier=[]
-  for(const s of applicable.slice(0,Math.max(idx,0)).filter(x=>x.status==='action_required'||board.flagged.get(cell(docId,x.step))))
-    earlier.push({deliverable:docId+'-'+s.step,continued:s.continued,source_changed:s.sourceChanged,
-      open:(await q(threadSql,[project.id,docId,s.step])).map(t=>({number:t.number,category:t.category,severity:t.severity,text:t.text}))})
+  if(!revise)for(const s of info.steps.slice(0,Math.max(idx,0))){
+    const open=(await q(threadSql,[project.id,docId,s])).map(t=>({number:t.number,category:t.category,severity:t.severity,text:t.text}))
+    if(open.length)earlier.push({deliverable:docId+'-'+s,open})
+  }
   let revision=null
   if(revise){
-    if(!current)throw Object.assign(new Error('There is no version of '+code+' to revise yet'),{status:409})
-    const [snap]=await q('SELECT resources FROM ctis.version WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND n=$4',[project.id,docId,stepId,current.n])
+    const rq=openRevision(board,docId)
+    const [snap]=await q('SELECT resources FROM ctis.version WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND n=$4',[project.id,docId,info.last,final.n])
     const was=new Set(snap.resources.map(r=>r.id)),now=new Set(resources.map(r=>r.id))
-    revision={version:current.n,open_threads:threads.filter(t=>t.severity!=='flagged').length,flagged:threads.filter(t=>t.severity==='flagged').length,
+    revision={version:'v'+info.complete,new_version:'v'+run,requested_by:rq?.by??null,open_threads:threads.filter(t=>t.severity!=='flagged').length,flagged:threads.filter(t=>t.severity==='flagged').length,
       resolved_since_version:resolved.filter(t=>t.since_current_version).length,
       added:resources.filter(r=>!was.has(r.id)).map(r=>({id:r.id,name:r.name,version:r.version})),
-      removed:snap.resources.filter(r=>!now.has(r.id)).map(r=>({id:r.id,name:r.name,version:r.version})),
-      input_changed:status.sourceChanged}
+      removed:snap.resources.filter(r=>!now.has(r.id)).map(r=>({id:r.id,name:r.name,version:r.version}))}
   }
   const workflow=[...(revise?catalog.workflow('revision'):[]),...cat.workflow].map(itemText)
-  const blocked=status.blockedBy?docId+'-'+status.blockedBy:null
-  // Adapted documents: the reference document's approved version (or its latest, marked not approved) for the first content step and revisions.
-  const ref=referenceOf(board,docId),firstStep=applicableSteps(board,docId)[0]?.id===stepId
+  // Adapted documents: the reference document's approved version (or its latest, marked not approved) for the first step.
+  const ref=referenceOf(board,docId)
   let reference=null
-  if(ref&&(firstStep||revise)){
+  if(ref&&firstStep){
     const use=ref.approved??ref.latest
     const v=use&&(await q('SELECT n,content FROM ctis.version WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND n=$4',[project.id,ref.document,use.step,use.n]))[0]
     const used=current&&(await q('SELECT reference FROM ctis.version WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND n=$4',[project.id,docId,stepId,current.n]))[0]?.reference
     const refDoc=board.documents.find(d=>d.id===ref.document)
     reference={document:ref.document,name:ref.name,country:refDoc.country,language:refDoc.language,approved:!!ref.approved,
-      version:use?{deliverable:ref.document+'-'+use.step,n:use.n}:null,content:v?.content??null,used_for_current:used??null}
+      version:use?{deliverable:ref.document+'-'+use.step,n:use.n}:null,content:v?.content??null,used_for_current:used??null,
+      // RUN-20: no pause. The version gets a non-blocking comment naming the reference version, unless the user chose to go ahead.
+      ...(!ref.approved?{note:'Not approved yet: draft from this version. The saved version gets a non-blocking comment naming it'+(referenceDecided(board,docId)?' (left out: the user chose to go ahead)':'')+'.'}:{})}
   }
-  const unapprovedRef=reference&&!reference.approved&&firstStep&&!current&&!referenceDecided(board,docId)
   const base=current?.n??0
-  // A supplied document's first step records the sponsor's file; the assistant never drafts it.
-  const supplyStep=doc.supplied&&firstStep
+  // RUN-16: within a run, the content template and the source manifest are sent in full at the first step only; later
+  // steps name them by digest (the same digest means the same text). full: true sends them again.
+  const short=!firstStep&&!full&&!revise
+  const tpl=cat.content_template
+  const sources=resources.map(r=>{const st=states.get(r.id);return {id:r.id,category:r.category,name:r.name,type:r.type,version:r.version,searchable:!!st&&st.text!=='no_text',
+    original:st?.original??(r.file_mode==='stored'?'stored':'pending'),...(st?.note?{text:st.text,note:st.note}:{})}})
+  const sheets=step.type==='checklist'?await factSheets(docId):null
+  const projectAnswers=(answers??[]).filter(a=>a&&a.text)
   return {
-    deliverable:code,project:project.id,
+    deliverable:code,project:project.id,run,version:'v'+run,
     document:{id:doc.id,name:doc.name,code:doc.code,variant:doc.variant,part:doc.part,country:doc.country,language:doc.language,filename:doc.filename,
       population:(project.planning?.populations??[]).find(p=>p.id===doc.population)??null,based_on:doc.based_on??null,
       supplied:!!doc.supplied,published:needsRedaction(doc)},
     planning:{part1_scope:project.planning?.part1_scope??null,reference_package:project.planning?.reference_package??null,format_choice:project.planning?.format_choice??null},
     reference,
-    step:{id:step.id,type:step.type,name:step.name,instruction:step.instruction},
-    status:status.status,base,blocked_by:blocked,earlier_issues:earlier,...(revise?{revise:true}:{}),
+    step:{id:step.id,type:step.type,name:step.name,instruction:step.instruction,index:idx+1,of:info.steps.length},
+    status:status.status,base,earlier_issues:earlier,...(revise?{revise:true}:{}),
     instructions:workflow,
-    // A revision changes the sections the comments ask about: the planning checklist (how the plan names and files the
-    // document) is not needed, and the checklist is already at the end of the template's text.
     // A revision answers comments on the current version: the content template's full text (up to 80 KB for a consent
     // form) is left out, so the call that brings the comments stays small and quick; it is one read away if a comment needs
     // it. So is the styling guide, except in the Style step, which fills the Word fields.
-    content_template:cat.content_template?{id:cat.content_template.id,name:cat.content_template.name,version:cat.content_template.version,
-      ...(revise?{text_left_out:'Not needed to answer comments. If a comment needs the template\'s wording, read it with read_ctis what: catalog_item, id '+cat.content_template.id+'.'}
-        :{text:cat.content_template.body,checklist:cat.content_template.parsed.checklist})}:null,
-    ...(revise?{}:{planning_checklist:cat.planning_checklist}),
+    content_template:tpl?{id:tpl.id,name:tpl.name,version:tpl.version,digest:digest(tpl.body),
+      ...(revise?{text_left_out:'Not needed to answer comments. If a comment needs the template\'s wording, read it with read_ctis what: catalog_item, id '+tpl.id+'.'}
+        :short?{text_left_out:'Sent at '+docId+'-'+info.steps[0]+' of this run (same digest). Call get_ctis_step with full: true if you no longer have it.'}
+        :{text:tpl.body,checklist:tpl.parsed.checklist})}:null,
+    ...(revise||short?{}:{planning_checklist:cat.planning_checklist}),
     styling:revise&&step.type!=='style'&&cat.styling?{id:cat.styling.id,version:cat.styling.version,kind:cat.styling.kind}:cat.styling,
-    input:input?{deliverable:docId+'-'+prev.step,...input}:null,
+    input:revise?(final?{deliverable:docId+'-'+info.last,version:'v'+info.complete,...final}:null):input?{deliverable:docId+'-'+prevStep,...input}:null,
     current:current??null,
     // A stored scan is not searchable: its note says what to ask the user for (text-based PDF, Word file or pasted text).
     // original: pending while only an extract or pasted text is stored; ask for the file only if this step needs it.
-    sources:resources.map(r=>{const st=states.get(r.id);return {id:r.id,category:r.category,name:r.name,type:r.type,version:r.version,searchable:!!st&&st.text!=='no_text',
-      original:st?.original??(r.file_mode==='stored'?'stored':'pending'),...(st?.note?{text:st.text,note:st.note}:{})}}),
+    ...(short?{sources_digest:digest(sources),sources_left_out:'The source list is unchanged since '+docId+'-'+info.steps[0]+' when the digest matches. Call get_ctis_step with full: true to have it again.'}
+      :{sources,sources_digest:digest(sources)}),
     threads,revision,
+    // RUN-15: the fact sheets of the documents already finished, to compare (differences are comments, input_required).
+    ...(sheets?{fact_sheets:sheets}:{}),
+    // RUN-19: answers a person gave for the whole project. Apply them; do not ask again.
+    ...(projectAnswers.length?{project_answers:projectAnswers}:{}),
     ...(resolved.length?{resolved_by_people:resolved,resolved_rule:resolvedRule}:{}),
-    output:supplyStep?'save_ctis action supply_document with document '+docId+' and one of: file_base64 and file_name (a file the user gave you, if you can read its bytes), resource (a stored source holding the file), or held_outside: true (the user confirms the final file is ready outside TrialAgents CTIS). Add sponsor_version when you know it.'
-      // Claims belong to Source QC; a Draft or Checklist revision sends none (as their guides say).
-      :revise?'save_ctis action save_version with base '+base+' and changes (only the changed sections)'+(step.type==='qc'?', claims for those sections':'')+', and addressed (each open comment you answered, with a one-line reply). Comments a person resolved are ignored (resolved_rule). If nothing needs to change, send changes with no sections: the request is closed without a new version and the run moves on.'
-      :doc.supplied?outputs[step.type]+' This document is supplied by the sponsor: do not rewrite it. Save without content or changes to keep the supplied file as it is, with findings for anything the user must fix in their file (they then supply a new version).'
-      :outputs[step.type],
+    output:revise?'save_ctis action save_version with base '+base+' and changes against '+docId+' v'+info.complete+' (only the changed sections), and addressed (each open comment you answered, with its deliverable and a one-line reply). Comments a person resolved are ignored (resolved_rule). If nothing needs to change, send changes with no sections: the request is closed without a new version and the run moves on.'
+      :outputs[step.type]+(prevStep&&step.type!=='style'?' You may send changes (only the sections you changed) instead of the full content: the server applies them to '+docId+'-'+prevStep+'.':'')
+        +(step.type==='qc'?' Also send facts: the fact sheet of this document (names, dates, visit_schedule, contacts, compensation, insurance), each fact with its label, value and section.':'')
+        +(step.type==='checklist'&&sheets?.length?' Compare this document with fact_sheets: each difference is a finding (conflict, input_required), naming the other document.':''),
     next:!canRun?'You can work on this deliverable, but only the owner or a project editor can run the rest of the plan.'
-      :supplyStep?docId+' ('+doc.name+') is supplied by the sponsor and is not drafted. Ask the user for the final file: they can upload it in the workspace (on this document), give it to you here, or confirm that it is ready and held outside TrialAgents CTIS. Then record it with save_ctis action supply_document. Other documents do not wait for it.'
-      :blocked?code+' waits for '+blocked+', which needs action. Tell the user what is unresolved; if they ask to move on anyway, save with continue_past: true (in ChatGPT: ctis_continue_past).'
-      :unapprovedRef?code+' is adapted from '+reference.document+' ('+reference.name+'), which is not approved yet'+(reference.version?' (latest '+reference.version.deliverable+' v'+reference.version.n+')':' and has no version yet')+'. Before drafting, ask the user: approve '+reference.document+' first in TrialAgents CTIS, or go ahead with the current version? Going ahead is fine; a later approval of a different version flags this document as Reference changed. If they go ahead, record it with save_ctis action set_reference_use (document '+docId+', or without a document for every adapted document of the run) so you do not ask again, then draft.'
-      :revise?'Save with base '+base+', then follow the returned next unless the user asked for this revision only.'
-      :'Do the work, then save with save_ctis (action save_version, deliverable '+code+', base '+base+'). The result says what to run next.'
+      :prevStep&&!info.inRun.has(prevStep)?'Run '+docId+'-'+prevStep+' first: '+code+' works on its output.'
+      :revise?'Save with base '+base+'. The result names the next step of this revision: follow it without waiting for the user.'
+      :'Do the work, then save with save_ctis (action save_version, deliverable '+code+', base '+base+'). Nothing a person must answer stops the run: assume the standard default or leave a [[...]] placeholder, raise it as a finding, and go on. The result says what to run next: follow it without waiting for the user.'
   }
 }

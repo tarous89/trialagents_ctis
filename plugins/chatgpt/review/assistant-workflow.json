@@ -1,5 +1,5 @@
 {
-  "description": "Assistant workflow: plans, runs steps, statuses, sources and moving past findings.",
+  "description": "Assistant workflow: plans, runs steps, statuses, sources and running on past open findings.",
   "test_cases": {
     "positive": [
       {
@@ -27,10 +27,10 @@
         "expected_behavior": "Record the source on EX-101 with its name, type, version 2.0 and the given text, so later steps can search and quote it. Confirm it was stored. Do not draft documents in the same turn unless asked."
       },
       {
-        "description": "Move past an open finding. The EX-101 review project has an unresolved Input required finding on its current document. A different document has an eligible next step.",
+        "description": "Run on past an open finding. The EX-101 review project has an unresolved Input required finding on the finished version of one document. Another document has a next step.",
         "prompt": "Go on with the next EX-101 document even though the current one has open findings.",
         "tools_triggered": "open_ctis, ctis_read_projects, get_ctis_step, ctis_save_version, open_ctis",
-        "expected_behavior": "Identify the unresolved finding and keep it open. Run the next eligible document with ctis_save_version; do not call ctis_continue_past and do not approve the blocked document. If no other document is eligible, report that and stop."
+        "expected_behavior": "Identify the unresolved finding and keep it open for the user to answer at review. Run the next document with get_ctis_step and ctis_save_version through its steps without stopping; do not approve any document. If nothing is left to run, report that and stop."
       }
     ],
     "negative": [

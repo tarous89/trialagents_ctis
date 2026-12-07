@@ -33,6 +33,12 @@ test(assistant+' shows the workspace, runs app-only requests and sends workflow 
   const checkoutUrl='https://checkout.stripe.com/c/test'
   const store=ctis(db,{billing:{checkout:async()=>({url:checkoutUrl})}}),ids=await seedExamples(store,{db}),user=people.alex
   if(assistant==='ChatGPT')await db.transaction(q=>q("UPDATE ctis.account SET plan='individual' WHERE user_id=$1",[user.id]))
+  // Changed by design (VER-1, RUN-7): Revise acts on a document's final version, so the assistant finishes #4's run
+  // (Style, with one finding); #7's run has not moved for 20 minutes, so it is Paused with Continue (RUN-8).
+  const qc=(await store(user,{op:'deliverable.read',project:ids.ex101,input:{deliverable:'D04-QC'}})).version.content
+  await store(user,{op:'version.save',project:ids.ex101,requestId:randomUUID(),input:{deliverable:'D04-ST',base:0,content:qc,
+    findings:[{category:'missing',severity:'input_required',text:'The investigator’s name is still blank.',section:'S00'}]}},'Claude')
+  await db.transaction(q=>q("UPDATE ctis.run_state SET at=now()-interval '20 minutes' WHERE document_id='D07'"))
   const serve=ctisHttp({audience,authorize:async()=>user,run:store,readWidget:()=>read('ctis-'+assistant.toLowerCase()+'.html')})
   async function mcp(method,params){
     const res=await serve(new Request(audience,{method:'POST',headers:{authorization:'Bearer x','content-type':'application/json',accept:'application/json, text/event-stream'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})}))
@@ -62,10 +68,10 @@ test(assistant+' shows the workspace, runs app-only requests and sends workflow 
   const browser=await chromium.launch();t.after(()=>browser.close())
   const page=await browser.newPage({viewport:{width:1200,height:860}}),links=[],messages=[],calls=[],errors=[],appOrigin=[]
   page.on('pageerror',e=>errors.push(e.message))
-  // What the assistant would read when the message arrives: the replies saved on D04-QC at that moment.
+  // What the assistant would read when the message arrives: the replies saved on D04-ST at that moment.
   const savedAtSend=[]
   await page.exposeFunction('sent',async p=>{messages.push(p.content?.[0]?.text)
-    savedAtSend.push((await store(people.alex,{op:'deliverable.read',project:ids.ex101,input:{deliverable:'D04-QC'}})).threads.flatMap(t=>t.replies.map(r=>r.text)))})
+    savedAtSend.push((await store(people.alex,{op:'deliverable.read',project:ids.ex101,input:{deliverable:'D04-ST'}})).threads.flatMap(t=>t.replies.map(r=>r.text)))})
   const modes=[];await page.exposeFunction('display',m=>modes.push(m))
   let receivedLink
   await page.exposeFunction('opened',u=>{links.push(u);receivedLink?.(u)})
@@ -99,15 +105,17 @@ test(assistant+' shows the workspace, runs app-only requests and sends workflow 
   assert.equal(links.at(-1),'https://ctis.trialagents.com/?project='+ids.ex101)
   // The first screen came from the tool result: no request through the assistant for it.
   assert.ok(!calls.includes('project.read')&&!calls.includes('account.read'),JSON.stringify(calls))
-  // No Continue button: the assistant is asked in the chat. A waiting step opens nothing and says what starts it.
-  assert.equal(await frame.locator('[data-continue-plan]').count(),0)
-  const waiting=frame.locator('.waitcell').first()
+  // BOARD-3: a step cell opens nothing and says where it stands; one not started says what starts it.
+  const waiting=frame.locator('.stepcell:has(.state.waiting)').first()
   assert.equal(await waiting.locator('button').count(),0)
-  const tips=await frame.locator('.waitcell').evaluateAll(els=>els.map(e=>e.dataset.tip))
-  assert.ok(tips.some(t=>t==='Ask '+assistant+' to generate this document.'||t.startsWith('Ask '+assistant+' to run ')),tips.join(' | '))
+  const tips=await frame.locator('.stepcell:has(.state.waiting)').evaluateAll(els=>els.map(e=>e.dataset.tip))
+  assert.ok(tips.some(t=>t==='Ask '+assistant+' to generate this document.'),tips.join(' | '))
   await waiting.hover();assert.equal(await waiting.evaluate(e=>getComputedStyle(e,'::after').display),'block')
+  // BOARD-2: #7 has not moved for 20 minutes: Paused, with Continue.
+  assert.match(await frame.locator('.progressline').innerText(),/^Paused: #7 .+ — Source QC \(step 2 of 3\)/)
   // Review: reply in place, comment on selected words, edit your own comment, resolve; each without reloading.
-  await frame.locator('[data-cell="D04-QC"]').click();await frame.locator('.threadcard').first().waitFor()
+  // BOARD-3: the row opens #4's latest version, its final Style version.
+  await frame.locator('tr[data-row="D04-ST"] td.numcell').click();await frame.locator('.threadcard').first().waitFor()
   const before=calls.length
   // The reply box opens from the Reply icon (scope 0.1.22 §4).
   assert.equal(await frame.locator('[data-reply-form]').count(),0)
@@ -129,7 +137,7 @@ test(assistant+' shows the workspace, runs app-only requests and sends workflow 
   await frame.locator('#thread-text').fill('Use the participant’s wording here.');await frame.locator('#threadform button.primary').click()
   await frame.locator('.threadcard.usercomment:has-text("participant’s wording")').waitFor()
   await frame.locator('.threadcard.pending').waitFor({state:'detached'})
-  const after=await store(user,{op:'deliverable.read',project:ids.ex101,input:{deliverable:'D04-QC'}})
+  const after=await store(user,{op:'deliverable.read',project:ids.ex101,input:{deliverable:'D04-ST'}})
   const mine=after.threads.find(t=>t.text==='Use the participant’s wording here.')
   assert.equal(mine.anchor.quote,word);assert.ok(mine.anchor.section,'saved with its section')
   assert.ok(after.threads.some(t=>t.replies.some(r=>r.text==='The manual caps it at €50; use that.')))
@@ -140,14 +148,14 @@ test(assistant+' shows the workspace, runs app-only requests and sends workflow 
   const ownCard=frame.locator('.threadcard.usercomment:has-text("own wording")')
   await ownCard.locator('[data-resolve]').click();await ownCard.waitFor({state:'detached'})
   await new Promise(r=>setTimeout(r,300))
-  assert.equal((await store(user,{op:'deliverable.read',project:ids.ex101,input:{deliverable:'D04-QC'}})).threads.find(t=>t.number===mine.number).status,'resolved')
+  assert.equal((await store(user,{op:'deliverable.read',project:ids.ex101,input:{deliverable:'D04-ST'}})).threads.find(t=>t.number===mine.number).status,'resolved')
   // Each change is one request; the document is never read again. The plan behind is refreshed only when a step's
   // status moves, and none did here (the step still has open findings).
   // The change check (workspace.stamp) sees only this view's own changes: it reads nothing again.
   const ops=calls.slice(before).filter(op=>op!=='workspace.stamp')
   assert.deepEqual(ops,['thread.reply','comment.create','comment.edit','thread.resolve'])
   // What to do, above the comments; Revise is "Revise and continue" and says exactly what to call.
-  if(assistant==='ChatGPT')assert.equal(await clickLink(frame.locator('[data-invite]')),'https://ctis.trialagents.com/?project='+ids.ex101+'&deliverable=D04-QC&action=invite')
+  if(assistant==='ChatGPT')assert.equal(await clickLink(frame.locator('[data-invite]')),'https://ctis.trialagents.com/?project='+ids.ex101+'&deliverable=D04-ST&action=invite')
   const revise=frame.locator('[data-revise]')
   assert.ok(!(await revise.isDisabled()))
   assert.match(await frame.locator('.reviewGuide').innerText(),/open comment.*Revise and continue/s)
@@ -166,18 +174,18 @@ test(assistant+' shows the workspace, runs app-only requests and sends workflow 
   // Revise and continue closes the document and returns to the plan (scope 0.1.22 §10).
   await frame.locator('#matrix').waitFor();await frame.locator('#review-sidebar').waitFor({state:'detached'})
   // The request is on the server: any later turn sees it, and the view shows it after a reload.
-  assert.equal((await store(user,{op:'deliverable.read',project:ids.ex101,input:{deliverable:'D04-QC'}})).revision.n,1)
+  assert.equal((await store(user,{op:'deliverable.read',project:ids.ex101,input:{deliverable:'D04-ST'}})).revision.n,1)
   assert.equal(messages.length,sentBefore+1)
   assert.ok(savedAtSend.at(-1).includes('Keep the visit schedule as it is.'),'the reply was saved before the assistant was asked')
-  assert.match(messages.at(-1),/^Revise #4 .+ \(Source QC, D04-QC\) in TrialAgents CTIS project .* then continue the plan\. Call get_ctis_step with project [0-9a-f-]{36}, deliverable D04-QC and revise: true, workspace_context [\w-]{24}\..* If a call says to open the workspace first, call open_ctis with project [0-9a-f-]{36} and deliverable D04-QC and repeat the call yourself\. If a call fails with a connector, network or session error or times out, call it again yourself.*never ask me to click again\.$/)
+  assert.match(messages.at(-1),/^Revise #4 .+ \(Style, D04-ST\) in TrialAgents CTIS project .* then continue the plan\. Call get_ctis_step with project [0-9a-f-]{36}, deliverable D04-ST and revise: true, workspace_context [\w-]{24}\..* If a call says to open the workspace first, call open_ctis with project [0-9a-f-]{36} and deliverable D04-ST and repeat the call yourself\. If a call fails with a connector, network or session error or times out, call it again yourself.*never ask me to click again\.$/)
   // People's actions run through the app-only tool and are recorded as the workspace in Claude.
-  await frame.locator('[data-cell="D04-QC"]').click();await frame.locator('.readerBottom .tag:has-text("Revision requested")').waitFor()
-  await frame.locator('[data-continue]').click();await frame.locator('#review-sidebar').waitFor({state:'detached'})
-  await new Promise(r=>setTimeout(r,200))
-  // Ignore and continue also asks the assistant for the next document.
-  assert.match(messages.at(-1),/^I moved on past the open comments on #4 .+ Continue the plan: call get_ctis_step with project [0-9a-f-]{36} and workspace_context [\w-]{24}, without a deliverable, and generate the next document it returns\. If a call says to open the workspace first, call open_ctis with project [0-9a-f-]{36} and repeat the call yourself\. If a call fails with a connector, network or session error or times out, call it again yourself.*never ask me to click again\.$/)
+  await frame.locator('tr[data-row="D04-ST"] td.numcell').click();await frame.locator('.readerBottom .tag:has-text("Revision requested")').waitFor()
+  await frame.locator('[data-close-reader]').click();await frame.locator('#review-sidebar').waitFor({state:'detached'})
+  // RUN-8: Continue on the paused run asks the assistant to pick it up (Ignore and continue is gone: RUN-2).
+  await frame.locator('.progressline [data-continue-run="D07"]').click();await new Promise(r=>setTimeout(r,300))
+  assert.match(messages.at(-1),/^Continue #7 in TrialAgents CTIS project .+: call get_ctis_step with project [0-9a-f-]{36} and workspace_context [\w-]{24}, without a deliverable, and follow next until it says to stop\. If a call says to open the workspace first, call open_ctis with project [0-9a-f-]{36} and repeat the call yourself\.$/)
   const {entries}=await store(user,{op:'logs',project:ids.ex101,input:{limit:5}})
-  assert.ok(entries.some(e=>e.action==='continue.set'&&e.source===assistant+' workspace'))
+  assert.ok(entries.some(e=>e.action==='run.continued'&&e.source===assistant+' workspace'))
   assert.ok(calls.every(c=>c==='ctis_workspace_request'||typeof c==='string'))
   // Links open through Claude; nothing is fetched from the app origin.
   await frame.locator('a:has-text("Download all")').click();await new Promise(r=>setTimeout(r,200))

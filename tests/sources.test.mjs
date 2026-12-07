@@ -86,7 +86,9 @@ test('a Style step fills the default layout and reports required fields left emp
   assert.match(text,/Patienteninformation und Einwilligungserklärung/);assert.match(text,/Erwachsene/);assert.match(text,/Einleitung/)
   const v=(await run(owner,r('deliverable.read',{deliverable:'D04-ST'}))).version
   assert.deepEqual(v.catalog.map(x=>x.id),['L1_SIS-ICF','default'],'the styling used and the base it took its Word file from')
-  // The footer arrives in a revision: the Word finding is closed and the file is rebuilt.
+  // The footer arrives in a revision, a new run (changed by design, RUN-3: Style saves once per run): the Word finding is
+  // closed and the file of v2 is built.
+  await run(owner,w('version.save',{deliverable:'D04-DR',base:1,content}),'Claude')
   const fixed=await run(owner,w('version.save',{deliverable:'D04-ST',base:1,content,fill:{subtitle:'Erwachsene',footer:'Patienteninformation - v1.0'}}),'Claude')
   assert.equal(fixed.status.status,'done');assert.equal(fixed.file,'L1_SIS-ICF_adults_DE_de_v2.docx')
 })

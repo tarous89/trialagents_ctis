@@ -24,9 +24,8 @@ write('record_resource','Record a study-level source or template with its text, 
 write('complete_resource','Add the file or text (in parts) to a source already recorded: the original it lacks, a newer file, or your extract. Exclude identifiable patient data.', ['resource'], ['project','notes',...sourceContent])
 // The most frequent save adds a new version (history kept) and is not destructive. Moving past open Input required
 // findings on an earlier step is its own operation, so only that one needs the user's approval each time.
-const versionFields = ['content','changes','claims','findings','addressed','fill','note','checks']
+const versionFields = ['content','changes','claims','findings','addressed','fill','note','facts','checks']
 write('save_version','Save a new version of a deliverable and its findings; earlier versions are kept. Addressed findings can change review state.', ['project','deliverable','base'], versionFields)
-define('ctis_continue_past', 'save_ctis', {action:'save_version', continue_past:true}, 'Save a later step of a document although an earlier step of it still has open Input required findings or comments. Only when the user explicitly asked to move on; the findings stay open.', ['request_id','project','deliverable','base'], versionFields, true)
 write('reply','Post a reply to the selected comment or finding; earlier replies are kept. Recipients may be notified.', ['project','deliverable','thread','text'], [])
 write('supply_document','Record the supplied file, or that it is held outside, as a new version of the document; earlier versions are kept.', ['project','document'], ['resource','file','file_base64','file_name','held_outside','redacted_resource','redacted_file','redacted_file_base64','redacted_file_name','sponsor_version','note'])
 write('set_reference_use','Remember that the user chose to go ahead with the current version of an unapproved reference document, for one adapted document or (without document) all of them, so the run does not ask again. use ask forgets the choice.', ['project'], ['document','use'])
@@ -43,7 +42,7 @@ read('planning','Read planning checklists and naming guidance.', [], ['countries
 read('catalog_item','Read a specified catalog item.', ['id'])
 read('catalog_search','Search the CTIS template and checklist catalog.', [], ['query','category','country','language','code'])
 read('sources','Find or read passages in stored project sources.', ['project'], ['resource','document','query','from','count','limit'])
-define('get_ctis_step','get_ctis_step',{},'Read the context for running or revising one deliverable.', ['project'], ['deliverable','revise'])
+define('get_ctis_step','get_ctis_step',{},'Read the context for running or revising one deliverable.', ['project'], ['deliverable','revise','full'])
 define('ctis_redaction_context','get_ctis_step',{},'Read the approved document and instructions for making a redacted copy.', ['project','redaction'])
 define('ctis_deviation_context','get_ctis_step',{},'Read the approved document and national template for a deviation statement.', ['project','deviation'])
 

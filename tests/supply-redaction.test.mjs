@@ -70,7 +70,9 @@ test('PDF: pages with a match become images with black boxes; other pages keep t
   await d.destroy()
 })
 
-test('a supplied document is not drafted and does not hold up the plan; its file is recorded and kept through the Checklist',async()=>{
+// Changed by design (BOARD-1, BOARD-5): "Awaiting file" is "To be supplied", and no step runs on a supplied document:
+// its file is recorded on its first step and approved there.
+test('a supplied document is not drafted and does not hold up the plan; its file is recorded; no step runs on it',async()=>{
   project=(await run(owner,{op:'project.create',requestId:randomUUID(),input:{code:'EX-1',name:'EX-1',countries:['DE']}},'Claude')).project.id;revision=0
   const saved=await run(owner,w('plan.save',{documents:[
       {id:'D01',name:'Protocol',part:'I',country:'EU',language:'en',code:'D1_protocol',filename:'EX1_D1_protocol_EU_en',supplied:true},
@@ -78,9 +80,10 @@ test('a supplied document is not drafted and does not hold up the plan; its file
       {id:'D03',name:'SIS and ICF',part:'II',country:'DE',language:'de',code:'L1_SIS-ICF',variant:'adults',filename:'EX1_L1_SIS-ICF_adults_DE_de'}],
     steps:[{type:'draft'},{type:'checklist'}]}),'Claude')
   revision=saved.project.revision
-  assert.deepEqual(saved.documents.map(d=>[d.id,d.published,d.awaiting_file??false,d.redaction.status]),
+  assert.deepEqual(saved.documents.map(d=>[d.id,d.published,d.to_be_supplied??false,d.redaction.status]),
     [['D01',true,true,'after_approval'],['D02',false,true,'not_published'],['D03',true,false,'after_approval']])
-  assert.deepEqual(saved.next,{deliverable:'D03-DR',document:'D03',step:'DR',awaiting_file:['D01','D02']},'Part I supplied documents do not block Part II')
+  assert.deepEqual(saved.next,{deliverable:'D03-DR',document:'D03',step:'DR',run:1},'Part I supplied documents do not block Part II')
+  assert.deepEqual(saved.documents.slice(0,2).map(d=>[d.final.status,d.cells.map(c=>c.status)]),[['to_be_supplied',['not_started','not_applicable']],['to_be_supplied',['not_started','not_applicable']]],'never Waiting')
   await assert.rejects(run(owner,w('version.save',{deliverable:'D01-DR',base:0,content:doc('x')}),'Claude'),err(409,/supplied by the sponsor/))
   await assert.rejects(run(owner,w('document.supply',{document:'D03',held_outside:true}),'Claude'),err(409,/not marked as supplied/))
 
@@ -90,14 +93,11 @@ test('a supplied document is not drafted and does not hold up the plan; its file
   const plan=await run(owner,r('project.read'))
   const d1=plan.documents.find(d=>d.id==='D01')
   assert.deepEqual(d1.cells[0].supplied,{held_outside:false,name:'EX-1 protocol v3.0.pdf'})
-  assert.equal(d1.awaiting_file,undefined)
-  const ctx=await run(owner,r('step.context',{deliverable:'D01-CL'}))
-  assert.match(JSON.stringify(ctx.input.content),/Study population/)
-  assert.match(ctx.output,/do not rewrite it/)
-  // The Checklist keeps the supplied file: no content, findings only.
-  const cl=await run(owner,w('version.save',{deliverable:'D01-CL',base:0,note:'S01–S07 passed'}),'Claude')
-  assert.equal(cl.file,'EX-1 protocol v3.0.pdf')
-  const read=await run(owner,r('deliverable.read',{deliverable:'D01-CL'}))
+  assert.equal(d1.to_be_supplied,undefined);assert.equal(d1.final.status,'supplied')
+  await assert.rejects(run(owner,r('step.context',{deliverable:'D01-CL'})),err(409,/not part of the plan/))
+  await assert.rejects(run(owner,w('version.save',{deliverable:'D01-CL',base:0,note:'S01–S07 passed'}),'Claude'),err(409,/no step runs on it/))
+  const read=await run(owner,r('deliverable.read',{deliverable:'D01-DR'}))
+  assert.match(JSON.stringify(read.version.content),/Study population/)
   assert.ok(read.version.file_id);assert.equal(read.version.supplied.sponsor_version,'3.0')
   // Held outside: recorded without a file.
   const h=await run(owner,w('document.supply',{document:'D02',held_outside:true,sponsor_version:'7.0'}),'Claude')
@@ -108,7 +108,7 @@ test('a supplied document is not drafted and does not hold up the plan; its file
 
 test('redacted versions: only from the approved final; PDFs need the user’s choice; a new approval makes it out of date; Download all has both',async()=>{
   await assert.rejects(run(owner,r('redaction.context',{document:'D01'})),err(409,/Approve the final document/))
-  await run(owner,w('approval.create',{deliverable:'D01-CL',n:1}),'web')
+  await run(owner,w('approval.create',{deliverable:'D01-DR',n:1}),'web')
   let plan=await run(owner,r('project.read'))
   assert.deepEqual(plan.documents.find(d=>d.id==='D01').redaction,{status:'ready',version:1})
   assert.equal(plan.documents.find(d=>d.id==='D01').final.ext,'.pdf')
@@ -135,8 +135,7 @@ test('redacted versions: only from the approved final; PDFs need the user’s ch
   assert.ok(!Buffer.from(pkg.files.find(f=>f.name.includes('SIS-ICF')&&f.name.includes('redacted')).content_base64,'base64').toString().includes('Jane'))
   // A new supplied version, checked and approved: the redacted version is out of date.
   await run(owner,w('document.supply',{document:'D01',file:{name:'EX-1 protocol v3.1.docx',mime:'',content_base64:(await wordFile(['<w:p>'+run_('Approved by Jane Doe.')+'</w:p>'])).toString('base64')}}),'Claude')
-  await run(owner,w('version.save',{deliverable:'D01-CL',base:1}),'Claude')
-  await run(owner,w('approval.create',{deliverable:'D01-CL',n:2}),'web')
+  await run(owner,w('approval.create',{deliverable:'D01-DR',n:2}),'web')
   plan=await run(owner,r('project.read'))
   assert.deepEqual(plan.documents.find(d=>d.id==='D01').redaction,{status:'outdated',n:1,version:1,file:'D1_protocol_EU_en_redacted_v1.pdf',mime:'application/pdf',final:2})
   const again=await run(owner,w('redaction.save',{document:'D01',terms:[{text:'Jane Doe',category:'name'}]}),'Claude')
@@ -154,8 +153,7 @@ test('through the MCP tools: supply_document, get_ctis_step with redaction, save
   const s=await call('save_ctis',{action:'supply_document',request_id:randomUUID(),project:p,document:'D01',file_name:'synopsis.docx',
     file_base64:(await wordFile(['<w:p>'+run_('Medical monitor: Jane Doe.')+'</w:p>'])).toString('base64')})
   assert.deepEqual(s.open,{view:'plan',project:p,deliverable:'D01-DR'})
-  await call('save_ctis',{action:'save_version',request_id:randomUUID(),project:p,deliverable:'D01-CL',base:0})
-  await run(owner,{op:'approval.create',project:p,input:{deliverable:'D01-CL',n:1},requestId:randomUUID()},'web')
+  await run(owner,{op:'approval.create',project:p,input:{deliverable:'D01-DR',n:1},requestId:randomUUID()},'web')
   // A source the user gave in the chat: recorded with its text, then searchable.
   const src=await call('save_ctis',{action:'record_resource',request_id:randomUUID(),project:p,category:'source',name:'EX-2 protocol',type:'Protocol',version:'1.0',
     text:'# Eligibility\nAdults aged 18 years or older with condition Y.\n# Visits\nFollow-up at week 12.'})
@@ -184,13 +182,13 @@ test('a shared file that is a plan document is recognised: the full file and the
   assert.doesNotMatch(plan.next_hint,/D02 \(Investigator/,'nothing matches the IB')
   let read=await run(owner,{op:'project.read',project:p,input:{}})
   const d1=read.documents.find(d=>d.id==='D01')
-  assert.equal(d1.awaiting_file,true);assert.equal(d1.suggested_source.redacted,true)
+  assert.equal(d1.to_be_supplied,true);assert.equal(d1.suggested_source.redacted,true)
   // Supplied as the redacted version, the full version held by the sponsor: no longer waiting, no redaction needed.
   const s=await call('save_ctis',{action:'supply_document',request_id:randomUUID(),project:p,document:'D01',held_outside:true,redacted_resource:d1.suggested_source.resource})
   assert.equal(s.redacted.file,'D1_Protocol_2025-521792-31_EX3_redacted.txt')
   read=await run(owner,{op:'project.read',project:p,input:{}})
   const after=read.documents.find(d=>d.id==='D01')
-  assert.ok(!after.awaiting_file,'no longer waiting for its file');assert.ok(!after.suggested_source)
+  assert.ok(!after.to_be_supplied,'no longer to be supplied');assert.ok(!after.suggested_source)
   assert.equal(after.redaction.status,'done');assert.equal(after.redaction.supplied,true)
   const file=await run(owner,{op:'redaction.file',project:p,input:{document:'D01'}})
   assert.match(Buffer.from(file.content_base64,'base64').toString(),/\[redacted\]/)
@@ -200,7 +198,7 @@ test('a shared file that is a plan document is recognised: the full file and the
   assert.match(ib.next_hint,/D02 \(Investigator’s brochure\) ← source/)
   await call('save_ctis',{action:'supply_document',request_id:randomUUID(),project:p,document:'D02',resource:ib.resource})
   read=await run(owner,{op:'project.read',project:p,input:{}})
-  assert.ok(!read.documents.find(d=>d.id==='D02').awaiting_file)
+  assert.ok(!read.documents.find(d=>d.id==='D02').to_be_supplied)
   // A redacted version for a document CTIS does not publish is refused.
   const r=await invoke('save_ctis',{action:'supply_document',request_id:randomUUID(),project:p,document:'D02',redacted_resource:d1.suggested_source.resource},req=>run(owner,req,'Claude'))
   assert.ok(r.isError);assert.match(r.content[0].text,/not published/)

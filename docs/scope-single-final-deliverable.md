@@ -244,17 +244,17 @@ two token renewals, including an idle tab; a connection made before the release 
 
 RUN-1 to RUN-20, VER-1 to VER-3, VER-6, VER-7, BOARD-1 to BOARD-6.
 
-- [ ] A document with blocking findings at Draft runs to Style without a person; the findings are comments on `v1`. (RUN-2)
-- [ ] A run cut off after Checklist resumes at Source QC through `get_ctis_step` and saves each step once. (RUN-5)
-- [ ] A save repeated with its `request_id` returns the first result; the same id with another payload is refused. (RUN-4)
-- [ ] A save on a stale `base` is refused and returns the latest checkpoint and the next step. A Style save in a run with no Source QC checkpoint is refused. (RUN-3)
-- [ ] A Source QC save quoting text that is not in the stored source is refused; one citing a name-only source is accepted and counted. (RUN-9)
-- [ ] A Style save that changes a verified fact is refused. (RUN-10)
-- [ ] A run with no save for 10 minutes shows Paused. (RUN-7)
-- [ ] A revision requested while another document is between two steps is returned after that document's last step. (RUN-17)
-- [ ] An answer marked for the whole project is in the next document's step context. (RUN-19)
-- [ ] No supplied row shows Waiting; "To be supplied" replaces "Awaiting file". (BOARD-1)
-- [ ] A database with 0.1.22 data opens after migration with the same approvals, files and threads, and each document's versions grouped into runs. (VER-7)
+- [x] A document with blocking findings at Draft runs to Style without a person; the findings are comments on `v1`. (RUN-2)
+- [x] A run cut off after Checklist resumes at Source QC through `get_ctis_step` and saves each step once. (RUN-5)
+- [x] A save repeated with its `request_id` returns the first result; the same id with another payload is refused. (RUN-4)
+- [x] A save on a stale `base` is refused and returns the latest checkpoint and the next step. A Style save in a run with no Source QC checkpoint is refused. (RUN-3)
+- [x] A Source QC save quoting text that is not in the stored source is refused; one citing a name-only source is accepted and counted. (RUN-9)
+- [x] A Style save that changes a verified fact is refused. (RUN-10)
+- [x] A run with no save for 10 minutes shows Paused. (RUN-7)
+- [x] A revision requested while another document is between two steps is returned after that document's last step. (RUN-17)
+- [x] An answer marked for the whole project is in the next document's step context. (RUN-19)
+- [x] No supplied row shows Waiting; "To be supplied" replaces "Awaiting file". (BOARD-1)
+- [x] A database with 0.1.22 data opens after migration with the same approvals, files and threads, and each document's versions grouped into runs. (VER-7)
 
 ### Release 3: document view and review
 

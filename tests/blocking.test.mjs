@@ -1,5 +1,6 @@
-// Blocking rules (scope 0.1.21 §1.2): a flagged finding is completed later and never stops the run; an Input required
-// finding or a person's comment stops its document until a person acts, and Ignore and continue still lets it run on.
+// Blocking rules (scope 0.1.21 §1.2), changed by RUN-2 (scope-single-final-deliverable): nothing stops a run. A flagged
+// finding is completed later; an Input required finding or a person's comment is a blocking comment on the version, for
+// the user to answer at review. Ignore and continue and ctis_continue_past are removed.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
@@ -32,14 +33,14 @@ test('§5.5: only flagged findings keep the step done and the run moving; they s
     findings:[{category:'missing',severity:'flagged',text:'Add the name of the sponsor contact person.',section:'S01',key:'contact'}]})
   assert.equal(dr.status.status,'done','a flagged item never makes a step action_required')
   assert.deepEqual(dr.findings,[{number:1,category:'missing',severity:'flagged',text:'Add the name of the sponsor contact person.'}])
-  assert.deepEqual(dr.next,{deliverable:'D01-CL',document:'D01',step:'CL'},'the next step runs')
+  assert.deepEqual(dr.next,{deliverable:'D01-CL',document:'D01',step:'CL',run:1},'the next step runs')
   assert.deepEqual(dr.flagged,{step:1,document:1})
   // The assistant hears about it as something to complete later, never as a reason to stop.
   const hint=(await invoke('save_ctis',{action:'save_version',request_id:randomUUID(),project,deliverable:'D01-CL',base:0,content:doc(section('S01','Checked.'))},q=>run(owner,q,'Claude'))).structuredContent.result.next_hint
-  assert.match(hint,/One flagged item in this document, to complete later \(not blocking\)\. Continue with get_ctis_step \(next is D02-DR\)/)
+  assert.match(hint,/One flagged item in this document, to complete later \(not blocking\)\. Continue now with get_ctis_step \(next is D02-DR\)/)
   // Listed on the deliverable and in the plan cell; carried into approval, which it does not block.
   const read=await r('deliverable.read',{deliverable:'D01-CL'})
-  assert.deepEqual(read.flagged,{step:0,document:1});assert.equal(read.final.status,'awaiting_approval')
+  assert.deepEqual(read.flagged,{step:0,document:1});assert.equal(read.final.status,'ready_for_review')
   const first=await r('deliverable.read',{deliverable:'D01-DR'})
   assert.equal(first.threads.find(x=>x.number===1).severity,'flagged')
   const cell=(await r('project.read')).documents.find(d=>d.id==='D01').cells[0]
@@ -51,35 +52,33 @@ test('§5.5: only flagged findings keep the step done and the run moving; they s
   assert.equal(resolved.status.status,'done')
 })
 
-test('§5.5: an Input required finding or a person\'s comment stops the next step; Ignore and continue still works',async t=>{
+// Changed by design (RUN-2): an Input required finding or a person's comment no longer stops the next step.
+test('RUN-2: an Input required finding or a person\'s comment does not stop the run; it is counted on the version',async t=>{
   const {w,r}=await setup(t)
   const dr=await w('version.save',{deliverable:'D02-DR',base:0,content:doc(section('S01','Patients are recruited from clinic lists.')),
     findings:[{category:'decision',text:'Will you also advertise? It changes the section on advertising.',section:'S01'}]})
-  assert.equal(dr.status.status,'action_required');assert.equal(dr.findings[0].severity,'input_required','the default')
-  assert.notEqual(dr.next.document,'D02','the loop moves on to another document')
-  await w('continue.set',{deliverable:'D02-DR',n:1},'web')
-  const plan0=await r('project.read')
-  assert.ok(!plan0.documents.find(d=>d.id==='D02').cells[1].blockedBy,'Ignore and continue lets the next step run')
-  assert.ok((await w('version.save',{deliverable:'D02-CL',base:0,content:doc(section('S01','Checked.'))})).n)
+  assert.equal(dr.status.status,'done');assert.equal(dr.findings[0].severity,'input_required','the default')
+  assert.equal(dr.next.deliverable,'D02-CL','the run goes on')
+  const cl=await w('version.save',{deliverable:'D02-CL',base:0,content:doc(section('S01','Checked.'))})
+  assert.equal(cl.version,'v1')
+  const d02=(await r('project.read')).documents.find(d=>d.id==='D02')
+  assert.equal(d02.final.status,'ready_for_review');assert.equal(d02.final.blocking,1)
 
-  // A person's comment on an otherwise clean step stops it too.
-  const d3=await w('version.save',{deliverable:'D03-DR',base:0,content:doc(section('S01','Data are processed under GDPR.'))})
-  assert.equal(d3.status.status,'done')
+  // A person's comment on a step of a finished version makes nothing action required either.
+  await w('version.save',{deliverable:'D03-DR',base:0,content:doc(section('S01','Data are processed under GDPR.'))})
   const c=await w('comment.create',{deliverable:'D03-DR',version:1,text:'Name the data protection officer.'},'web')
-  assert.equal(c.status.status,'action_required')
+  assert.equal(c.status.status,'done')
   const plan=await r('project.read')
-  assert.equal(plan.documents.find(d=>d.id==='D03').cells[0].status,'action_required')
-  assert.notEqual(plan.next?.deliverable,'D03-CL')
+  assert.equal(plan.next?.deliverable,'D03-CL')
 })
 
-test('ChatGPT: moving past open Input required findings is ctis_continue_past, not an argument of ctis_save_version',async t=>{
+test('RUN-2: ChatGPT has no ctis_continue_past, and save_version takes no continue_past',async t=>{
   const {w,run,project}=await setup(t)
   await w('version.save',{deliverable:'D02-DR',base:0,content:doc(section('S01','Clinic lists.')),findings:[{category:'decision',text:'Advertise too?'}]})
   const call=(name,args)=>invoke(name,{request_id:randomUUID(),project,...args},q=>run(owner,q,'ChatGPT'),undefined,'ChatGPT')
   const content=doc(section('S01','Checked.'))
-  const refused=await call('ctis_save_version',{deliverable:'D02-CL',base:0,content})
-  assert.ok(refused.isError);assert.match(refused.content[0].text,/ctis_continue_past/)
-  assert.ok((await call('ctis_save_version',{deliverable:'D02-CL',base:0,content,continue_past:true})).isError,'not an argument of the everyday save')
-  const moved=await call('ctis_continue_past',{deliverable:'D02-CL',base:0,content})
-  assert.ok(!moved.isError,moved.content?.[0]?.text);assert.equal(moved.structuredContent.result.n,1)
+  assert.ok((await call('ctis_save_version',{deliverable:'D02-CL',base:0,content,continue_past:true})).isError,'not an argument')
+  assert.ok((await call('ctis_continue_past',{deliverable:'D02-CL',base:0,content})).isError,'no such operation')
+  const saved=await call('ctis_save_version',{deliverable:'D02-CL',base:0,content})
+  assert.ok(!saved.isError,saved.content?.[0]?.text);assert.equal(saved.structuredContent.result.n,1)
 })

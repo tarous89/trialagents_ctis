@@ -86,7 +86,7 @@ test(assistant+': reconnects, retries a failed read, shows Retry, reopens withou
   // AUTH-7: a read that fails once is tried again, and the document opens.
   fail.op='deliverable.read';fail.times=1
   let before=calls.length
-  await frame.locator('[data-cell="D07-DR"]').click()
+  await frame.locator('tr[data-row="D07-DR"] td.numcell').click()
   await frame.locator('#overlaytitle:has-text("D07-DR")').waitFor()
   await frame.locator('#overlay .paper h2').waitFor()
   assert.equal(calls.slice(before).filter(c=>c.op==='deliverable.read').length,2,'one failed read, one retry')
@@ -94,9 +94,10 @@ test(assistant+': reconnects, retries a failed read, shows Retry, reopens withou
 
   // VIEW-7: when the retry fails too, the reader shows the document's name and Retry; nothing stays loading.
   fail.op='deliverable.read';fail.times=2
-  await frame.locator('[data-cell="D04-DR"]').click()
+  // BOARD-3: rows open their latest version (the synopsis: D01-QC); step cells open nothing.
+  await frame.locator('tr[data-row="D01-QC"] td.numcell').click()
   await frame.locator('[data-read-failed]').waitFor()
-  assert.match(await frame.locator('#overlaytitle').innerText(),/Subject information sheet.*D04-DR/s)
+  assert.match(await frame.locator('#overlaytitle').innerText(),/Protocol synopsis.*D01-QC/s)
   assert.equal(await frame.locator('#overlay [aria-busy="true"]').count(),0,'no loading state after the failure')
   assert.match(await frame.locator('[data-read-failed]').innerText(),/could not be loaded/)
   if(assistant==='Claude'&&process.env.CTIS_SCREENSHOT_DIR)await page.screenshot({path:process.env.CTIS_SCREENSHOT_DIR+'/read-failed.png'})
@@ -107,7 +108,7 @@ test(assistant+': reconnects, retries a failed read, shows Retry, reopens withou
 
   // PERF-2, PERF-3: reopening the unchanged D04-QC reads no document (only the change stamp).
   before=calls.length
-  await frame.locator('[data-cell="D04-QC"]').click()
+  await frame.locator('tr[data-row="D04-QC"] td.numcell').click()
   await frame.locator('#overlay .paper h2').waitFor();await frame.locator('#review-sidebar .threadcard').first().waitFor()
   await new Promise(r=>setTimeout(r,500))
   assert.deepEqual(calls.slice(before).map(c=>c.op).filter(op=>op!=='workspace.stamp'),[],'no read on reopen')
@@ -116,7 +117,7 @@ test(assistant+': reconnects, retries a failed read, shows Retry, reopens withou
   const n=(await store(user,{op:'deliverable.read',project:ids.ex101,input:{deliverable:'D04-QC'}})).version.n
   await store(people.sofia,{op:'comment.create',project:ids.ex101,requestId:randomUUID(),input:{deliverable:'D04-QC',version:n,text:'Sofia: the visit window needs a date.',anchor:{section:'S02'}}},'web')
   before=calls.length;const answered=answers.length
-  await frame.locator('[data-cell="D04-QC"]').click()
+  await frame.locator('tr[data-row="D04-QC"] td.numcell').click()
   await frame.locator('.threadcard:has-text("visit window needs a date")').waitFor({timeout:10000})
   const reads=calls.slice(before).filter(c=>c.op==='deliverable.read')
   assert.ok(reads.length>=1&&reads.every(r=>r.input.known===n),JSON.stringify(reads))
@@ -125,7 +126,7 @@ test(assistant+': reconnects, retries a failed read, shows Retry, reopens withou
 
   // PERF-4: the opening's timings travel with the next request and are logged on the ctis:'mcp' line.
   await frame.locator('[data-close-reader]').click()
-  await frame.locator('[data-cell="D07-DR"]').click();await frame.locator('#overlay .paper h2').waitFor()
+  await frame.locator('tr[data-row="D07-DR"] td.numcell').click();await frame.locator('#overlay .paper h2').waitFor()
   await page.waitForFunction(()=>true);await new Promise(r=>setTimeout(r,300))
   const sent=calls.filter(c=>c.timings).map(c=>c.timings)
   assert.ok(sent.length>=3,JSON.stringify(sent))

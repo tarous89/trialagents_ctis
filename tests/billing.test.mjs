@@ -126,13 +126,13 @@ test('notifications: shared with you, first opened, findings, comments and menti
   await w(owner,'thread.resolve',{deliverable:'D04-QC',number:2})
   await w(owner,'version.save',{deliverable:'D04-DR',base:1,content:doc('Draft 2')},{},'Claude')
   await w(owner,'version.save',{deliverable:'D04-QC',base:1,content:doc('Draft 2'),findings:[{category:'missing',text:'Site address missing.',section:'S01'}]},{},'Claude')
+  // Changed by design (RUN-2): the second run is ready for review although its finding is open; a step saves once per run.
   await w(owner,'thread.resolve',{deliverable:'D04-QC',number:3})
-  await w(owner,'version.save',{deliverable:'D04-QC',base:2,content:doc('Draft 3')},{},'Claude')
   await pg.query("UPDATE ctis.mail SET due_at=now()")
   await deliverMail(db,send)
   assert.deepEqual(subjects(),['owner@example.org | Consent form is ready for your approval'])
   // A revoked person gets nothing that was still queued.
-  await w(owner,'comment.create',{deliverable:'D04-QC',version:3,text:'FYI @Sofia',mentions:[reviewer.email]})
+  await w(owner,'comment.create',{deliverable:'D04-QC',version:2,text:'FYI @Sofia',mentions:[reviewer.email]})
   const share=(await run(owner,{op:'share.list',input:{}})).shares[0]
   await w(owner,'share.revoke',{id:share.id})
   sent.length=0;await pg.query("UPDATE ctis.mail SET due_at=now()");await deliverMail(db,send)

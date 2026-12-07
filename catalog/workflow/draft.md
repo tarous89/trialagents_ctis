@@ -1,8 +1,8 @@
 ---
 id: draft
 name: Draft
-version: 1.4
-effective: 2026-12-06
+version: 1.5
+effective: 2026-12-07
 use_when: Running a Draft step.
 applies_to: [draft]
 ---
@@ -22,5 +22,6 @@ Write the document from the content template, the sources and the fill levels. T
 - Participant-facing documents: plain language in the document's language, short sentences, second person.
 - Styling: follow the step's styling instructions (general first, then the specific ones for this document and country, which win). Choose blocks accordingly: tables, timelines, notes and lists, not only paragraphs.
 - Before saving, make sure every section of the content template is there (in order, with its ids) and says what its "Must say" asks, as far as the sources allow. Mark everything missing with [[...]].
-- Report findings for anything the user must supply or decide. Fix what you can from the sources before saving.
+- Use the `project_answers` in the step context: answers a person gave for the whole project. Do not ask again what they answer.
+- Report findings for anything the user must supply or decide. Fix what you can from the sources before saving. Nothing stops the run: write the default you assumed, or a [[...]] placeholder, and say which in the finding; then follow `next` at once.
 - Save the full content with `save_ctis` (`save_version`, `base` = current version number, 0 for the first).

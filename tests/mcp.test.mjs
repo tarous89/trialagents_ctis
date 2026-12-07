@@ -67,7 +67,7 @@ test('Claude runs a submission over MCP: plan, loop, block, resume in a new conv
       assert.equal(x.annotations.destructiveHint,false,x.name)
       assert.equal(x.securitySchemes[0].type,'oauth2')
     }
-    for(const word of ['approv','share','invite','upload','delete','continue.set'])assert.ok(!tools.some(x=>x.name.includes(word)),word)
+    for(const word of ['approv','share','invite','upload','delete','continue'])assert.ok(!tools.some(x=>x.name.includes(word)),word)
   })
 
   await t.test('workspace first: nothing else runs until open_ctis has shown the workspace in this conversation',async()=>{
@@ -125,30 +125,40 @@ test('Claude runs a submission over MCP: plan, loop, block, resume in a new conv
     assert.deepEqual(d04.styling.instructions.map(x=>x.from),['design','default','L1_SIS-ICF'])
     r=await save({action:'save_version',project,deliverable:'D04-DR',base:0,content:doc('Reisekosten bis 50 € pro Besuch.'),
       findings:[{category:'conflict',text:'The manual caps reimbursement at €50 for documented expenses.',section:'S01',key:'reimbursement'}]})
-    assert.equal(r.status.status,'action_required');assert.match(r.next_hint,/next is D05-DR/)
+    // Changed by design (RUN-2): the finding does not stop the document; the run goes on with it.
+    assert.equal(r.status.status,'done');assert.match(r.next_hint,/next is D04-QC/);assert.match(r.next_hint,/Do not wait for the user/)
   })
 
-  await t.test('a new conversation resumes from the server, and moving past issues needs the user',async()=>{
-    // No chat history: a fresh call finds the next step.
+  // Changed by design (RUN-2, RUN-5, RUN-16): a new conversation resumes at the next step of the run; open issues are
+  // listed, never a stop; the template and sources are sent once per run.
+  await t.test('a new conversation resumes from the server; open issues do not stop it; the template is sent once per run',async()=>{
     const next=await call('get_ctis_step',{project})
-    assert.equal(next.deliverable,'D05-DR')
-    const blocked=await call('get_ctis_step',{project,deliverable:'D04-QC'})
-    assert.equal(blocked.blocked_by,'D04-DR');assert.match(blocked.next,/continue_past/)
-    assert.deepEqual(blocked.earlier_issues[0].open.map(o=>o.category),['conflict'])
-    const text=await fails('save_ctis',{action:'save_version',request_id:randomUUID(),project,deliverable:'D04-QC',base:0,content:{title:'',sections:[{id:'S01',heading:'',blocks:[]}]}})
-    assert.match(text,/needs action.*ask whether to move on/)
+    assert.equal(next.deliverable,'D04-QC');assert.equal(next.run,1);assert.equal(next.version,'v1')
+    assert.deepEqual(next.earlier_issues[0].open.map(o=>o.category),['conflict'])
+    assert.ok(!next.sources&&next.sources_digest,'later steps of a run name the source list by digest')
+    const full=await call('get_ctis_step',{project,full:true})
+    assert.equal(full.sources_digest,next.sources_digest);assert.ok(Array.isArray(full.sources))
+    const text=await fails('save_ctis',{action:'save_version',request_id:randomUUID(),project,deliverable:'D04-ST',base:0,content:{title:'',sections:[{id:'S01',heading:'',blocks:[]}]}})
+    assert.match(text,/Run D04-QC first/)
+    await save({action:'save_version',project,deliverable:'D04-QC',base:0})
+    const st=await save({action:'save_version',project,deliverable:'D04-ST',base:0})
+    assert.equal(st.version,'v1');assert.match(st.next_hint,/next is D05-DR/)
   })
 
+  // Changed by design (REV-4): a revision is a new run from Draft against the finished version.
   await t.test('revise: the server sends the comments; only changed sections come back',async()=>{
     await store(user,{op:'comment.create',project,requestId:randomUUID(),input:{deliverable:'D04-DR',version:1,text:'Keep the condition about documented expenses.',anchor:{section:'S01'}}},'web')
-    const ctx=await call('get_ctis_step',{project,deliverable:'D04-DR',revise:true})
-    assert.deepEqual(ctx.threads.map(x=>[x.number,x.kind]),[[1,'finding'],[2,'comment']])
-    assert.equal(ctx.revision.version,1);assert.match(ctx.output,/changes/)
+    await store(user,{op:'revision.request',project,requestId:randomUUID(),input:{deliverable:'D04-ST',n:1}},'web')
+    const ctx=await call('get_ctis_step',{project})
+    assert.equal(ctx.deliverable,'D04-DR');assert.equal(ctx.revise,true);assert.equal(ctx.run,2)
+    assert.deepEqual(ctx.threads.filter(x=>x.severity!=='flagged').map(x=>[x.deliverable,x.number,x.kind]),[['D04-DR',1,'finding'],['D04-DR',2,'comment']])
+    assert.ok(ctx.threads.filter(x=>x.severity==='flagged').every(x=>x.deliverable==='D04-ST'),'flagged Word fields of Style are listed too')
+    assert.equal(ctx.revision.version,'v1');assert.equal(ctx.input.deliverable,'D04-ST');assert.match(ctx.output,/changes/)
     assert.deepEqual(ctx.instructions.map(i=>i.id),['revision','draft','findings'])
     const r=await save({action:'save_version',project,deliverable:'D04-DR',base:1,
       changes:{sections:[{id:'S01',heading:'Reisekosten',blocks:[{type:'paragraph',text:'Dokumentierte Reisekosten werden bis 50 € pro Besuch erstattet.'}]}]},
-      addressed:[{thread:2,reply:'Kept the documented-expenses condition.'}]})
-    assert.equal(r.status.status,'done');assert.equal(r.n,2)
+      addressed:[{thread:2,deliverable:'D04-DR',reply:'Kept the documented-expenses condition.'}]})
+    assert.equal(r.status.status,'done');assert.equal(r.n,2);assert.equal(r.version,'v2');assert.match(r.next_hint,/next is D04-QC/)
     const read=await call('read_ctis',{what:'deliverable',project,deliverable:'D04-DR'})
     assert.equal(read.threads.find(x=>x.number===2).replies[0].source,'Claude')
   })

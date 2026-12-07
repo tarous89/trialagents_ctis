@@ -6,7 +6,7 @@ This file describes what the product does, in plain English. The technical desig
 
 ## How it works in one paragraph
 
-You ask Claude or ChatGPT to prepare a submission. The assistant uses the TrialAgents planning checklists to propose a plan: every document the submission needs, per country and language. The plan opens in the workspace straight away; ask for changes in the chat, then tell it to start. The assistant takes each document through the agreed steps (by default Draft, Source QC, Style), one document at a time, top to bottom. Where a person is needed it leaves that document waiting and moves on to the next. You review the final document, comment where something is wrong, and approve it. Approved documents can be downloaded together.
+You ask Claude or ChatGPT to prepare a submission. The assistant uses the TrialAgents planning checklists to propose a plan: every document the submission needs, per country and language. The plan opens in the workspace straight away; ask for changes in the chat, then tell it to start. The assistant takes each document through the agreed steps (by default Draft, Source QC, Style), one document at a time, top to bottom. Nothing a person must answer stops it: it writes the default it assumed, or leaves a blank, and marks it as a comment for you. Each pass of a document through its steps is one version (v1, v2, …). You review the final document, comment where something is wrong, and approve it. Approved documents can be downloaded together.
 
 ## Where things are
 
@@ -47,46 +47,48 @@ The plan is a table. Each row is a document. Each column is a step. The last col
 
 ### What each step shows
 
-Each cell shows the status of one deliverable, with its version (for example "Done v2"):
+Each step cell shows where the document's current run stands:
 
 | Status | Meaning |
 |---|---|
-| **Done** | The step finished and nothing needs input. A small flag count shows items flagged to complete later. |
-| **Action required** | Something needs a person: missing data, conflicting information or a decision the assistant marked Input required, or an open comment. |
-| **Waiting** | The step has not run yet, or an earlier step needs action first. |
-| **Not applicable** | The step is not part of the plan for this document, for example drafting the protocol, which comes from the team. This is set in the plan, not in a document. |
+| **Not started** | The step has not run in this version yet. Pointing at it says what starts it. |
+| **Running** | The assistant is working on this step now. |
+| **Done v2** | The step finished in version 2. |
+| **Not applicable** | The step is not part of the plan for this document. This is set in the plan, not in a document. |
 
-The final document column shows **Approved v1**, **Awaiting approval** or **Waiting**. When a newer version of the last step exists, the approved version stays in the final column until the new one is approved.
+A document supplied by the sponsor has one cell across the steps: **To be supplied**, **Supplied v1** with the file's name, or **Held outside v1**. No step runs on it. A document decided as not needed shows **Not required** with the reason; the owner or an editor can change it.
 
-Hovering over a status underlines it. Clicking opens that deliverable.
+The final document column says what a person can do: **Ready for review** (with the number of open and blocking comments), **Revision requested**, **Revision running**, **Approved v1**, **Paused** or **Failed** (with **Continue**), **Needs source** (it waits for a document the sponsor has not supplied), **To be supplied**, **Not started**. **Outdated** shows beside it when a document it was compared with has a newer version, and **Reference changed** when it was drafted from a reference version that has since been approved. When a revision is asked for on an approved version, the approval stays until the new version is approved.
+
+While the assistant works, a line above the plan says what is running: "Running: #7 Subject information sheet — Source QC (step 2 of 3)". If nothing moved for 10 minutes it says **Paused**, and **Continue** asks the assistant to pick it up.
+
+Clicking a row opens the document's latest version.
 
 ## Opening a deliverable
 
 A deliverable opens at once with its name and status; the text follows. If it cannot be read, the window says so and offers **Retry**. A document opened before shows at once, and only what changed since is read again.
 
-A deliverable is one document at one step, for example the German consent form after Source QC. Every deliverable has a short code you can quote to the assistant, for example **D04-QC** (document D04, step Source QC). The code is shown next to the document name when the deliverable is open.
+A row opens the document's latest version: the output of its last step. Each step's result within a version is a checkpoint (for example **v2·draft**, **v2·source-qc**), read-only and listed under **History**. Every checkpoint has a short code you can quote to the assistant, for example **D04-QC** (document D04, step Source QC). The code is shown next to the document name when it is open.
 
 **At the top:**
 
 - Status, step, language and version.
 - A link such as "4 sources · 4 templates" that opens the sources and templates for this document in a side panel.
-- **Download**, **Versions**, and **Invite**.
+- **Download**, **History**, and **Invite**.
 
 **In the middle:** the full document on the left and the Review list on the right. In Source QC, pointing at a sentence shows the source passage it relies on. In the Style step, a document made with the TrialAgents layout is shown in the Word file's font and colours, so you see what you will download.
 
 The document's name and status show as soon as you open it, and the text follows; pointing at a cell in the plan starts loading it, so it usually opens at once; a document you opened before shows at once until the plan changes. Its sources load when you open them.
 
-**The Review list** holds everything to look at in one place: checklist results, facts from Source QC that need a look, the assistant's findings and people's comments. Each item is labelled **Input required** (stops the document until a person acts), **Comment**, **Flagged** (to complete later; never stops the run), **Passed** or **Other** (not applicable, checked in Source QC). Filters show one kind at a time. You can reply to any item, including a passed checklist item or a fact; that opens a flagged thread, so it never stops the document.
+**The Review list** holds everything to look at in one place: checklist results, facts from Source QC that need a look, the assistant's findings and people's comments. Each item is labelled **Input required** (a blocking comment for a person; the run goes on), **Comment**, **Flagged** (to complete later; never stops the run), **Passed** or **Other** (not applicable, checked in Source QC). Filters show one kind at a time. You can reply to any item, including a passed checklist item or a fact; that opens a flagged thread, so it never stops the document.
 
 **At the bottom:**
 
-Each of the three actions below closes the document and returns to the plan.
+Each action below closes the document and returns to the plan.
 
-- **Ignore and continue** (only when action is required): lets the next step run. The issues stay open and the status stays "Action required". It applies to this version only, and **Undo** reverses it.
-- **Revise and continue:** asks for a new version and then lets the plan carry on. The request is kept in TrialAgents CTIS ("Revision requested"), so the next run in Claude or ChatGPT picks it up first, in this chat or a new one; inside an assistant it also asks the assistant to start. The revision uses your open comments, any changes to the document's sources and templates, and the version being revised. Without comments or changes, the assistant asks what you want changed.
-- **Approve final document** (only on the last step, only for the owner). Items still flagged are carried into the final document and listed when you approve.
-
-A step that has not run yet shows no content, only what it is waiting for and a link to the step that blocks it.
+- **Continue** (when the run is Paused or Failed): asks the assistant to pick the run up where it stopped.
+- **Revise and continue** (on the final version): asks for a new version, a new run of the whole document from its first step, and then lets the plan carry on. The request is kept in TrialAgents CTIS ("Revision requested"), so the next run in Claude or ChatGPT picks it up first, in this chat or a new one; inside an assistant it also asks the assistant to start. The revision uses your open comments, any changes to the document's sources and templates, and the version being revised. Without comments or changes, the assistant asks what you want changed.
+- **Approve final document** (only on the final version, only for the owner). Open comments do not prevent it. Items still flagged are carried into the final document and listed when you approve.
 
 ### Comments
 
@@ -94,11 +96,12 @@ A step that has not run yet shows no content, only what it is waiting for and a 
 - Findings from the assistant and comments from people share one numbered list per deliverable (#1, #2 …).
 - You can reply (press the Reply icon to open the reply box), mention someone with @, resolve and reopen. When mentioning, you can also invite someone new. Edit, Save and Cancel sit at the right under the text.
 - **Resolving means ignore it.** The assistant does not raise a comment or finding you resolved again, does not ask about it, keeps the template's default wording and leaves any detail only you can give blank. If every comment of a requested revision was resolved, the revision closes without a new version.
-- An open comment makes the deliverable "Action required". The assistant's findings are either Input required (they stop the document) or Flagged (completed later; the run goes on).
+- Open comments are counted on the plan's final column. The assistant's findings are either Input required (blocking, for a person to answer) or Flagged (completed later). Neither stops the run.
+- An owner or editor can mark an answer to a blocking comment as applying to the whole project: the assistant then uses it for every later document.
 
-### Versions
+### History
 
-**Versions** lists every version with who made it, through which assistant, and when. You can restore any earlier version. Restoring creates a new version, so nothing is lost.
+**History** lists every version of the document (v1, v2, …), each with its checkpoints (v2·draft, v2·checklist, v2·source-qc, v2·style), who made them, through which assistant, and when. Checkpoints open read-only. You can restore an earlier final version: restoring creates a new version, so nothing is lost.
 
 ### Sources and templates of a document
 
@@ -135,7 +138,7 @@ Using the app for your own projects is free. Sharing with other people is part o
 - The project appears under **Shared with you**.
 - They see only what is shared: one document's row, or one deliverable, or the whole project.
 - They see sources and templates only when the whole project is shared.
-- With **Can comment** they can read and comment. With **Can edit** they can also use Revise and Ignore and continue.
+- With **Can comment** they can read and comment. With **Can edit** they can also use Revise, Continue and the not-required decision.
 - Only the owner can share further and approve final documents.
 
 ## Settings
@@ -154,6 +157,7 @@ Using the app for your own projects is free. Sharing with other people is part o
 - Proposes the plan from the TrialAgents country rules and your answers.
 - Runs each document through its steps, document by document, Part I first.
 - Records every source and template it uses, by name and version. When a file cannot be read, it keeps the name, version and any text and says the original is pending; you add the file later.
-- Stops only when a person is needed (Input required or a comment) and continues when the issue is resolved or set aside. Items flagged to complete later do not stop it.
-- When you choose to go ahead with an adapted document before its reference is approved, remembers the choice and does not ask again for the next ones.
+- Never stops for a question: it assumes the default, leaves a blank where only you can answer, and raises a comment. It goes through every step of a document and on to the next until the plan is done, then says what needs you.
+- Drafts an adapted document from its reference even before the reference is approved, and says which version it used in a comment.
+- Checks every quoted source passage, keeps every verified fact unchanged in Style, and compares the key facts across documents.
 - Revises on request, using the comments and the current sources and templates, then continues the plan.

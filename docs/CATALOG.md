@@ -209,11 +209,11 @@ Every field is declared as a slot with a description, so the assistant knows wha
 |---|---|
 | `planning` | Reading the protocol, planning checklists, populations and variants, naming, default steps |
 | `draft` | Using the content template, sources and fill levels; the template checklist; choosing blocks by the styling instructions |
-| `checklist` | The Checklist step, including the readiness checks of supplied documents (S01–S07) |
-| `source-qc` | Fact-level evidence; standard wording checked for contradiction; quoting and locating passages |
+| `checklist` | The Checklist step on a checkpoint's input, with `changes` and the fact sheets of finished documents; the S01–S07 readiness items of supplied documents for a person's review |
+| `source-qc` | Fact-level evidence; standard wording checked for contradiction; quoting word for word (checked by the server); the fact sheet |
 | `fill-word` | Filling forms and layouts |
-| `revision` | Using comments, source changes and the previous version; changing only what is needed |
-| `findings` | The finding types and when each blocks |
+| `revision` | A new run from the first step on the final version: comments, source changes, changing only what is needed |
+| `findings` | The finding types; Input required is a blocking comment, and nothing stops the run |
 | `design` | General styling instructions for documents that are not authority forms |
 | `deviation` | Deviation statements for documents that use a required national template (applies_to `deviation`) |
 | `redaction` | Redacted versions for publication: when, which documents, what to redact and keep by category, PDF choice (applies_to `redaction`) |
