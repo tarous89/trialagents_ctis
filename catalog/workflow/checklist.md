@@ -1,14 +1,15 @@
 ---
 id: checklist
 name: Checklist
-version: 1.6
-effective: 2026-12-06
+version: 1.7
+effective: 2026-12-07
 use_when: Running a Checklist step (after Draft, before Source QC).
 applies_to: [checklist]
 ---
-Check the current draft against the content template's checklist (the country checklist, covering every population and scenario; items marked "applies when" only where they apply), the planning checklist row for this document, and the participant-document checks below. Then fix what you can and save the corrected document.
+Check the draft (the step's `input`, the version before this one in the same run) against the content template's checklist (the country checklist, covering every population and scenario; items marked "applies when" only where they apply), the planning checklist row for this document, and the participant-document checks below. Then fix what you can and save the corrected document.
 
-- Go item by item and fix everything you can from the draft, the sources and the country rules: missing or wrong content, mandatory sections, order, wording the country requires, the reader, the signature blocks, the document name and language. The saved content is the corrected document: it is the deliverable.
+- Go item by item and fix everything you can from the draft, the sources and the country rules: missing or wrong content, mandatory sections, order, wording the country requires, the reader, the signature blocks, the document name and language. Save the sections you changed as `changes` (section id → new content); the server builds the version from the input. Send full `content` only when you rewrote most of it.
+- **Consistency across documents.** The step context carries the fact sheets of the project's other finished documents (`fact_sheets`: names, dates, visit schedule, contacts, compensation, insurance), not their text. Where this document says something different, use the right value if the sources settle it; otherwise raise a `conflict` comment naming both documents.
 - Record a result for every item in `checks`: the content template's items (C01, C1.01, …; items marked "applies when" are `not_applicable` where the condition is false), then the participant-document (P01–P07) or supplied-document (S01–S07) items below. The user sees this list as the step's checklist. Results: `passed`, `fixed` (say what in `note`), `finding` (a person must act; raise the finding too, with key `check-<id>` such as `check-C04` so the item and its finding are one thread in the review list; `flagged` when it is a detail filled in later, `input_required` when it changes the content), `not_applicable`, or `source_qc`.
 - Items that compare facts with the protocol or another source ("match the protocol", "as in the IB", "the same as the approved letter", numbers, dates, visits, samples, doses) are `source_qc`: Source QC checks every fact next. Check here only that the content they need is there.
 - Give `section` where an item is met or failed, so the user can jump to it. Never put the checklist into the document. Say in `note`, in one line, what you corrected.
@@ -26,7 +27,7 @@ Check the current draft against the content template's checklist (the country ch
 
 ## Supplied documents
 
-A supplied document (the sponsor's protocol, synopsis, IB, IMPD, label, certificate, …) is checked, not rewritten. Save without content or changes so the supplied file is kept as it is; report a finding for everything the user must fix in their file, then they supply a new version.
+No step runs on a supplied document (the sponsor's protocol, IB, IMPD, certificate, …): the file is recorded as it is and the owner approves it. The S01–S07 items below are for a person reviewing such a file; do not run a Checklist step on it.
 
 Check each item. Raise a finding only for what the user must fix in their file or decide; say in `note`, in one line, that the checks passed:
 
