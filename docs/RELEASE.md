@@ -105,3 +105,26 @@ Since the token renewal change (branch `claude/ctis-token-renewal` in `tarous89/
 Checked by a person after deploy: a ChatGPT session and a Claude session each survive two renewals, including a tab left
 idle overnight; a connection made before the release survives a renewal (search the logs for `"oauth":"token"` with
 `"outcome":"refused"` if one does not).
+
+## 6. Runs migration (single final deliverable, release 2)
+
+Release 2 groups each document's step versions into runs (`ctis.version.run`, VER-7). The worker runs the migration at
+start-up, after `app/server/schema.sql` and under the same advisory lock: for each document it follows `basis` back from
+each version of the last applicable step (one run per final version), puts the versions no final version reaches into
+one unfinished run, and gives each thread the run of its version. Approvals, files and threads keep their rows; only the
+empty `run` columns are filled, so a second start changes nothing. The worker logs `ctis_runs_migrated` with the counts.
+
+Check it on a copy of the production database before deploying:
+
+```bash
+DATABASE_URL=postgres://…/copy node scripts/migrate-runs.mjs
+```
+
+It applies the schema, migrates inside a transaction, prints per document the runs it made (`ST n3 → v3`), the approvals
+with their run and file, and the counts of versions and threads still without a run (both must be 0), then rolls back.
+Add `--apply` to keep the change on that copy, then open a few projects in the app: approved documents stay Approved with
+the same file, a document whose last version is a later draft shows Paused with the earlier version, and every thread is
+on its document. `tests/migration.test.mjs` does the same with data made by the 0.1.22 code
+(`tests/fixtures/ctis-0.1.22`).
+
+Checked by a person after deploy: the migration on a copy of production data, as above.

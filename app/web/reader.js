@@ -445,7 +445,7 @@ function findText(root,text){
   r.setStart(a.n,a.k);r.setEnd(b.n,b.k+1);return r
 }
 const changed=async(msg)=>{if(msg)toast(msg);ctx.n=undefined;await load();ctx.onChange?.()}
-// After Ignore and continue, Revise and continue or Approve: close the document and show the plan, refreshed.
+// After Continue, Revise and continue or Approve: close the document and show the plan, refreshed.
 function backToPlan(msg){const refresh=ctx?.onChange;if(msg)toast(msg);closeModal();refresh?.()}
 // A thread change answers with the deliverable's threads and status: no second request, and the plan refreshes behind.
 // The plan behind shows only each step's status: it is refreshed only when this change moved it (a new comment, the

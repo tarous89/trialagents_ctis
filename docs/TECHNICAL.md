@@ -10,9 +10,11 @@ This is the reference for building TrialAgents CTIS: the hosted app, its databas
 | **Plan** | The documents of the project (rows) × the steps (columns), plus the pinned final document. |
 | **Document** | One output for a part, country, language and variant, for example "Participant information & consent · Germany · German". Has a code such as `D04`. |
 | **Step** | A stage every document goes through. Default: Draft, Checklist, Source QC, Style. Each has one job the user reviews: Draft the structure and what is missing; Checklist completeness (it adds content, so it runs before Source QC); Source QC every fact against its source (the last step that changes the text); Style the Word package. Steps are plan-wide; they can be paused for the plan or marked not applicable for a single document. |
-| **Deliverable** | One document at one step. Has a code such as `D04-QC`. Has versions. |
-| **Version** | One saved result of a deliverable. Immutable. Carries who, when, through which assistant, and the sources and templates used. |
-| **Final document** | The approved version of the document's last applicable step. |
+| **Run** | One pass of a document through all its applicable steps, numbered per document (1, 2, …). A revision is a new run from the first step. |
+| **Version** | What the user sees: `v1`, `v2`, … is the run number, and the version is the output of the run's last applicable step. |
+| **Checkpoint** | One step's saved result within a run, listed under History as `v2·draft`, `v2·checklist`, `v2·source-qc`, `v2·style`. Immutable and read-only. Carries who, when, through which assistant, and the sources and templates used. |
+| **Deliverable** | One document at one step, the address of its checkpoints. Has a code such as `D04-QC`. |
+| **Final document** | The approved version of the document (its last applicable step's checkpoint of that run). |
 | **Source** | A study document used as evidence (protocol, IB, manuals). |
 | **Template** | A writing template, checklist, Word layout or SOP recorded by a user. TrialAgents' own planning checklists, naming instructions, content templates, styling instructions and workflow guides form the catalog ([CATALOG.md](CATALOG.md)); they are not listed to users but are recorded in each version's snapshot. |
 | **Share** | Access given to one email for one deliverable, document or project, with a role. |
@@ -26,29 +28,38 @@ This is the reference for building TrialAgents CTIS: the hosted app, its databas
 
 ## 2. Statuses
 
-Statuses are derived, never stored, so they cannot go stale.
+Statuses are derived, never stored, so they cannot go stale. The one stored input is the run state (`ctis.run_state`: document, run, step, holder, time, refused saves, failed, reason), written by `step.context` for a run and by every `version.save` (RUN-7). Changed 7 December 2026 (single final deliverable, release 2): nothing a person must answer stops a run, so Waiting, Action required and "continued" are gone (BOARD-1).
 
 ```
-deliverable status(d, step):
-  if step paused for the plan or not applicable for this document -> NOT_APPLICABLE
-  if an earlier applicable step is ACTION_REQUIRED and has not been
-     "continued" for its current version                           -> WAITING
-  if no completed current version                                  -> WAITING
-  if open Input required findings or open comments on the
-     current version                                               -> ACTION_REQUIRED
-  else                                                             -> DONE
+step cell(d, step):
+  step paused, not applicable, or d supplied / not required       -> NOT_APPLICABLE (one merged cell for d)
+  the latest run saved this step (or the run is finished)         -> DONE vN (N = run)
+  the run state is under 10 minutes old and names this step       -> RUNNING
+  else                                                            -> NOT_STARTED
+
+final column(d):
+  not required                                   -> NOT_REQUIRED (with the reason)
+  supplied: no file / held outside / file        -> TO_BE_SUPPLIED / HELD_OUTSIDE / SUPPLIED (APPROVED once approved)
+  a run in progress (or just started)            -> RUNNING, REVISION_RUNNING (an earlier run finished),
+                                                    PAUSED (state older than 10 minutes), FAILED (3 refused saves)
+  no run yet: based_on a supplied document still to be supplied -> NEEDS_SOURCE, else NOT_STARTED
+  an open revision request                       -> REVISION_REQUESTED (approved: true when vN stays approved)
+  the latest version approved                    -> APPROVED vN
+  else                                           -> READY_FOR_REVIEW (open, blocking)
+  beside it: outdated (RUN-18: a compared fact sheet has a newer version), reference_changed
 ```
 
-- **Severity.** Each finding thread has `severity`: `input_required` (default; existing rows keep it) or `flagged`. Only `input_required` findings and comments count as issues. `flagged` threads (to complete later: empty Word fields, images that could not be added, replies on a checklist item or a fact) leave the step DONE and never stop `next`; the board counts them per cell (`flagged`) and per document, and approval mentions the ones carried into the final document.
-- **Revision requests.** `ctis.revision_request` keeps a revision a person asked for from the view (`revision.request`, `revision.cancel`; one open request per deliverable). `next` returns it first with `revise: true`; a saved version newer than the requested one marks it done.
-- **Reference decisions.** `planning.reference_use` keeps the user's choice to go ahead with an unapproved reference (`reference.use`, owner or editor; per document or `*` for all). `next` then skips the `unapproved_reference` pause for those documents. A plan save keeps it; `use: ask` forgets it.
+- **Runs.** `runInfo` gives a document's latest run, its latest finished run (the last applicable step saved), the steps the latest run saved and the step it needs next. A step saves once per run, after the step before it in the same run, on `base` = the step's current checkpoint (RUN-3). Within a document "Source changed" no longer occurs (VER-6): a revision is a whole new run.
+- **Progress line** (BOARD-2). `project.read` returns `progress`: the most recent live run ("Running: #7 … — Source QC (step 2 of 3)"), or Paused or Failed with the reason; the board shows Continue (`run.continue`, which clears the refusals) for both (RUN-8, RUN-11).
 
-- **Continue past issues** ("Ignore and continue") stores `continued[step] = current_version_number`. It unblocks later steps for that version only. The step stays ACTION_REQUIRED. A new version clears it automatically because the number no longer matches.
-- **Final document status:** `APPROVED vN` if any version was approved (the latest approval wins), `AWAITING_APPROVAL` if the last step is DONE but not approved, otherwise `WAITING`.
-- A newer version of the last step does not remove the previous approval. The final column keeps showing the last approved version until the new one is approved.
-- Project "needs action" = number of documents with any ACTION_REQUIRED step.
+- **Severity.** Each finding thread has `severity`: `input_required` (default; existing rows keep it) or `flagged`. Neither stops the run (RUN-2): open threads are counted on the document's final column (`open`, `blocking` = input_required) and the run goes on with the default it assumed or a `[[...]]` placeholder. Approval mentions the flagged items carried into the final document.
+- **Revision requests.** `ctis.revision_request` keeps a revision a person asked for on the document's final version (`revision.request` on the last step's current checkpoint, refused while a run is in progress; `revision.cancel`). It stores the open threads it includes and the run it revises. `next` returns it with `revise: true` before the next new document, never between two steps of a document mid-run (RUN-17).
+- **Reference decisions.** `planning.reference_use` keeps the user's choice to go ahead with unapproved references (`reference.use`, owner or editor; per document or `*` for all). An adapted document never pauses for its reference (RUN-20); its version gets a flagged comment naming the reference version used, left out where the choice is recorded.
+- **Project answers** (RUN-19). A person's answer to an open blocking comment can apply to the whole project (`thread.reply` with `project: true`, owner or editor): it is stored in `planning.answers` and returned in every later step context as `project_answers`.
+- Approval is the owner's click on the current version of a finished run; open comments do not prevent it. A revision does not remove the previous approval: the final column shows Revision requested or Revision running and the approval (with its redacted version and deviation statement) stays on vN until vN+1 is approved.
+- Project "needs action" = documents Ready for review or Failed.
 
-Findings types (shown in the Review list): missing data, conflicting information, decision needed, open comment, source changed. In the table the Input required ones collapse into "Action required"; flagged ones show as a small count on a Done cell.
+Findings types (shown in the Review list): missing data, conflicting information, decision needed, open comment. On the board they are counts on the final column.
 
 The Review list (one per step) shows each item once, labelled Input required, Comment, Flagged, Passed or Other (not applicable, checked in Source QC), with filters. A checklist item and the finding raised with it share the thread key `check-<id>`; replying to a passed item or a fact (`thread.reply` with `check`) creates that thread as a flagged comment, so the step stays DONE.
 
@@ -56,12 +67,14 @@ The Review list (one per step) shows each item once, labelled Input required, Co
 
 Specified in [MCP.md §5](MCP.md#5-the-loop). In short:
 
+Changed 7 December 2026 (release 2): runs, and nothing stops a run.
+
 1. **Plan.** The assistant reads the planning checklists and naming instructions from the catalog and saves the plan, naming each document by its regulatory code (for example `L1_SIS-ICF`, variant `adults`). It opens in the workspace at once; there is no confirmation step. The user asks for changes in the chat and says when to start.
-2. **Order.** Part I first, then each country's documents top to bottom. A document runs through all its steps before the next document starts.
-3. **One step at a time, context from the server.** Each step's context comes from `get_ctis_step`, never from chat history, so a run can resume in any conversation.
-4. **Blocks.** Any unresolved Input required finding or comment on the current version blocks that document (missing data, conflicting information, decision needed, open comment, source changed). Flagged findings never block. The loop moves to the next document. **Ignore and continue** (this version only) unblocks it: a person clicks it in the app, or asks the assistant to move on, which records it and flags the unresolved issues on the next version.
-5. **No cascade.** A new version of an earlier step does not rerun later steps or other documents; those show "Source changed" until the user asks for a rerun.
-6. **Revise.** The server sends the version, open comments and source changes; the assistant returns only the changed sections. A revision asked for from the workspace (Revise and continue) is picked up first by the next run, in any conversation, and the run then continues.
+2. **Order.** Part I first, then each country's documents top to bottom. A document runs through all its steps (one run) before the next document starts (RUN-1). The assistant follows `next` in one turn, across steps and documents, until it says to stop (RUN-6).
+3. **One step at a time, context from the server.** Each step's context comes from `get_ctis_step`, never from chat history, so a run can resume in any conversation (RUN-5). Within a run, the content template and the source manifest are sent in full for the first step only; later steps name them by digest unless asked with `full: true` (RUN-16).
+4. **Nothing stops.** Findings and comments are comments on the version; the run continues (RUN-2). The server refuses: a save out of order or on a stale `base` (it returns the run, the latest checkpoint and the next step; RUN-3); a Source QC quote not in the stored text of its source (name-only sources are counted, not checked; RUN-9); a Style save that changes a fact verified at Source QC unless the note names it (RUN-10). Three refused saves of a step mark the run Failed; Continue retries it (RUN-11).
+5. **Changes, fact sheets and dependents.** Every step after the first may save `changes` against its input (RUN-13). Source QC saves the document's fact sheet (RUN-14); the Checklist context carries the fact sheets of the other finished documents and the version records which it compared with (RUN-15); a newer version of one of them marks the dependent Outdated (RUN-18).
+6. **Revise.** A revision is a new run from the first step on the final version: the first step receives the final version, the open comments of every step and source changes, and saves `changes` only; the later steps run again. A revision asked for from the workspace (Revise and continue) is picked up first by the next run, in any conversation.
 7. **Approve.** Only the project owner, in the app. Never a tool.
 
 The loop runs inside the conversation. Unattended runs (no chat open) would require TrialAgents to call a model itself. Not in scope for the first release.
@@ -108,7 +121,7 @@ share_grants(
 - Only the owner creates, changes or revokes grants and approves final documents.
 - Grants work only while the owner's Team plan is active. When it lapses, shared people lose access; the owner keeps everything and grants come back on renewal.
 - A grantee sees sources and templates only with a project-scope grant.
-- Commenter: read and comment. Editor: also Revise and Ignore and continue (through their own assistant or the web app).
+- Commenter: read and comment. Editor: also Revise, Continue and the not-required decision (through their own assistant or the web app).
 
 ### Access checks without repeated database reads
 
@@ -129,14 +142,16 @@ Changes write to an outbox in the same transaction; a worker delivers them and c
 
 ## 6. Versions
 
-- Versions are immutable and kept in full. Each has number, created_at, created_by, via (`Claude` | `ChatGPT` | `Browser`), content (structured blocks), findings, and the resource snapshot.
-- Restore creates a new version copied from the chosen one (`restored_from = n`), and that version's open findings come back on their original threads. History is never rewritten.
+- Checkpoints are immutable and kept in full. Each has its step number `n`, its `run`, created_at, created_by, via (`Claude` | `ChatGPT` | `Browser`), content (structured blocks), findings, checks, `facts` (Source QC), `compared` (the fact sheets it was compared with) and the resource snapshot.
+- The user sees versions `v1`, `v2`, … (the run, VER-1); History (`document.history`) lists each run with its checkpoints (`v2·draft`, …), read-only, for everyone who can read the document (VER-2). A version's checklist results, facts and comments belong to it; open comments carry to the next run (VER-3).
+- Restore applies to a final version only: it creates a new run whose final checkpoint is a copy of the chosen one (`restored_from = n`). History is never rewritten.
+- **Migration** (VER-7). `app/server/runs.mjs` groups 0.1.22 versions into runs by following `basis` back from each version of the last applicable step; versions not reached form one unfinished run; threads take the run of their version. It runs at start-up under the schema's advisory lock and touches only rows with no run, so it is safe to rerun; `scripts/migrate-runs.mjs` reports (and with `--apply` makes) the same change on a copy of a database.
 - Each version stores a snapshot of its open findings.
 - Comment threads are attached to the deliverable and anchored to a version and text range. When wording changes, the anchor is marked as earlier wording.
 
 ## 7. MCP tools
 
-Specified in [MCP.md §3](MCP.md#3-tools): three read-only tools (`open_ctis`, `read_ctis`, `get_ctis_step`) and one write tool, `save_ctis`, so a user approves at most four tools. The workspace view has two app-only tools the model never sees: `ctis_workspace_read` (read-only, reads only) and `ctis_workspace_request` (people's actions). `open_ctis` comes first in every conversation: the other tools need the `workspace_context` it returns. Approval, Ignore and continue, sharing, billing, deletion, restore, duplication and uploading sources are people-only actions in the app and are not tools. A supplied document's file may come from the assistant (§12).
+Specified in [MCP.md §3](MCP.md#3-tools): three read-only tools (`open_ctis`, `read_ctis`, `get_ctis_step`) and one write tool, `save_ctis`, so a user approves at most four tools. The workspace view has two app-only tools the model never sees: `ctis_workspace_read` (read-only, reads only) and `ctis_workspace_request` (people's actions). `open_ctis` comes first in every conversation: the other tools need the `workspace_context` it returns. Approval, Continue, sharing, billing, deletion, restore, duplication and uploading sources are people-only actions in the app and are not tools. A supplied document's file may come from the assistant (§12).
 
 Writes take an idempotency key and the expected current version number. A stale write returns the current version instead of overwriting.
 
@@ -165,7 +180,7 @@ Copied from TrialAgents Pipeline: dark header (sidebar toggle, product name, ass
 |---|---|
 | Projects | Summary cards, own projects table (edit, duplicate), Shared with you. |
 | Project plan | Title, sponsor, country codes, sources and templates links, Project details; Document plan table with filters, Edit steps, Download all. |
-| Deliverable (dialog) | Top: status, step, language, version, sources and templates link, Download, Versions, Invite. Middle: document and the Review list. Bottom: Ignore and continue, Revise and continue, Approve final document. Opens at once with the plan's name and status; a document opened before shows from a cache until the plan changes. The Style step of a document made with the default layout uses the Word file's font and colours (`app/shared/document-style.mjs`). |
+| Deliverable (dialog) | Top: status, step, language, version (`v2`, or `v2·draft` for a checkpoint), sources and templates link, Download, History, Invite. Middle: document and the Review list. Bottom: Continue (a paused or failed run), Revise and continue and Approve final document (on the final version of a finished run). A row of the plan opens its latest version; checkpoints open from History. Opens at once with the plan's name and status; a document opened before shows from a cache until the plan changes. The Style step of a document made with the default layout uses the Word file's font and colours (`app/shared/document-style.mjs`). |
 | Sources, Templates | Searchable registry with filters; record drawer with used-in projects and deliverables. |
 | Settings | Personal, Team, Logs (filters: project, person, document, text), Billing, Notifications, Support. |
 
@@ -209,10 +224,11 @@ Added 28 November 2026.
 
 **Supplied documents.** Most Part I documents (protocol, synopsis, IB, IMPD, GMP documents, labels, scientific advice) and some Part II documents (insurance certificate, CVs) are written by the sponsor long before the submission. TrialAgents does not draft them. The plan marks them `supplied: true`.
 
-- Same columns as every other document. The first step (Draft) records the sponsor's file and shows **Supplied vN**, or **Held outside vN** when the user confirms the final file is ready but kept outside TrialAgents CTIS. Before that it shows **Awaiting file**.
+- One merged cell over the step columns (BOARD-5): **To be supplied**, then **Supplied vN** with the file name, or **Held outside vN** when the user confirms the final file is ready but kept outside TrialAgents CTIS. The file is recorded on the first applicable step; no step runs on it, and the owner approves the supplied file itself.
 - The file arrives three ways: a person uploads it on the document in the workspace; the assistant uploads a file the user gave it in the chat (`save_ctis` `supply_document` with the file); or the assistant records it as held outside. A stored source can also be used.
-- The file's text becomes the version's content (one section per page or heading), so the Checklist step can check it. Later steps keep the supplied file unchanged (a `save_version` with neither content nor changes keeps its input); fixes are findings the user resolves by supplying a new version. Source QC and Style are not applicable.
-- A supplied document waiting for its file never blocks the run: the next step skips it and lists it in `awaiting_file`.
+- The file's text becomes the version's content (one section per page or heading), so it can be read and redacted. Fixes are the user's: they supply a new version.
+- A supplied document waiting for its file never blocks the run: the stop summary lists it in `toBeSupplied` (the plan flag is `to_be_supplied`). A generated document `based_on` it does not start and shows **Needs source** (RUN-12).
+- **Not required** (BOARD-6): a document the applicability check decided against has one merged cell with the reason; the owner or an editor changes it (`document.requirement`). It is not published, so it needs no redacted version.
 - Documents that need writing (a synopsis or label in a member state's language) are normal documents `based_on` the approved English one, with all steps.
 
 **Redacted documents.** CTIS publishes the protocol, synopsis and endpoint patient-facing documents (D1, D4), the SmPC (E2), recruitment documents (K1, K2) and subject information (L1, L2) in a version "for publication" (EMA/194159/2023 Annex I v2.2, Table II). The plan can override per document (`redact`).
