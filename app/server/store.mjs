@@ -116,7 +116,9 @@ function planView(c,board,cat=null){
     const fin=finalStatus(board,d.id),mime=fin.version&&board.files.get(cell(d.id,fin.step)+'|'+fin.version)
     // P1-2: where the row stands: supplied, to_be_supplied, generated or not_required (with its reason).
     const source=d.not_required?'not_required':d.supplied?(awaitingFile(board,d)?'to_be_supplied':'supplied'):'generated'
-    return {...d,source,published:needsRedaction(d),
+    // A plan saved before P1-1 has no stored source rule: the Part I checklist gives it until the plan is saved again.
+    const rule=d.source_rule??cat?.sourceRule(d,{submission_type:a.project.submission_type})??null
+    return {...d,source_rule:rule,source,published:needsRedaction(d),
       cells:statuses.map(s=>{const sup=s.step===applicableSteps(board,d.id)[0]?.id&&board.current.get(cell(d.id,s.step))?.supplied
         return {...s,deliverable:d.id+'-'+s.step,issues:board.issues.get(cell(d.id,s.step))||0,flagged:board.flagged.get(cell(d.id,s.step))||0,...(sup?{supplied:{held_outside:!!sup.held_outside,name:sup.name??''}}:{})}}),
       final:{...fin,...(mime?{ext:extOf(mime)}:{})},redaction:redactionStatus(board,d.id),submission_note:noteOf(d),deviation:deviationStatus(board,d.id,!!nationalOf(d)),...(awaitingFile(board,d)?{to_be_supplied:true}:{}),
@@ -912,8 +914,9 @@ const ops={
     check(d&&c.access.canSeeDocument(i.document),'Document '+i.document+' not found',404)
     const wantsRedacted=!!(i.redacted_resource||i.redacted_file),givesFull=!!(i.resource||i.file||i.held_outside)
     // P1-3: a generate_if_missing document is drafted only while the sponsor gives none; their file replaces it.
-    const replaces=!d.supplied&&d.source_rule==='generate_if_missing'&&givesFull
-    check(d.supplied||replaces,d.source_rule==='generate'?i.document+' is always drafted (source rule generate): it takes no supplied file.'
+    const rule=d.source_rule??(await currentCatalog(q)).sourceRule(d,{submission_type:c.access.project.submission_type})
+    const replaces=!d.supplied&&rule==='generate_if_missing'&&givesFull
+    check(d.supplied||replaces,rule==='generate'?i.document+' is always drafted (source rule generate): it takes no supplied file.'
       :i.document+' is not marked as supplied in the plan. Save the plan with supplied: true for it first.',409)
     const first=applicableSteps(board,d.id)[0];check(first,i.document+' has no step that applies',409)
     requireEdit(c.access,d.id,first.id)

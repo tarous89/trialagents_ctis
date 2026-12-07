@@ -288,3 +288,15 @@ test('P1-5: a licensed instrument is named with a blocking comment asking for it
   const plan=await r('project.read')
   assert.equal(plan.documents.find(d=>d.id==='D01').source,'supplied')
 })
+
+test('P1-1, P1-3: a plan saved before the release takes its source rules from the catalogue until it is saved again',async t=>{
+  const {savePlan,r,w,pg}=await setup(t,{code:'R4-6',countries:['IE']})
+  await savePlan([{id:'D01',name:'Labelling of the IMP',part:'I',country:'EU',language:'en',code:'J1_label-IMP'}])
+  await pg.query('UPDATE ctis.document SET source_rule=NULL')
+  const plan=await r('project.read')
+  assert.equal(plan.documents[0].source_rule,'generate_if_missing')
+  assert.equal((await r('step.context',{deliverable:'D01-DR'},'Claude')).document.source_rule,'generate_if_missing')
+  await w('version.save',{deliverable:'D01-DR',base:0,content:{title:'',sections:[{id:'S01',heading:'Label',blocks:[{type:'paragraph',text:'For clinical trial use only.'}]}]}})
+  const sup=await w('document.supply',{document:'D01',held_outside:true},'web')
+  assert.equal(sup.replaced_generated,'v1')
+})

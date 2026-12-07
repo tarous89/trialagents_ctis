@@ -72,6 +72,7 @@ export async function stepContext({q,project,board,catalog,deliverable,revise=fa
   const input=prevStep?await versionOf(prevStep,info.inRun.get(prevStep)):null
   if(revise&&!final)throw Object.assign(new Error(docId+' has no finished version to revise yet'),{status:409})
   const cat=catalog.forDeliverable(doc,step.type,{submission_type:project.submission_type})
+  const sourceRule=doc.source_rule??catalog.sourceRule(doc,{submission_type:project.submission_type})
   // Comments belong to the document's version (VER-3): a revision answers all the open ones; another step sees its own
   // and, as earlier_issues, the open ones on the steps before it in this run.
   const stepThreads=async s=>(await q(threadSql,[project.id,docId,s])).map(t=>({deliverable:docId+'-'+s,...t}))
@@ -126,8 +127,8 @@ export async function stepContext({q,project,board,catalog,deliverable,revise=fa
       population:(project.planning?.populations??[]).find(p=>p.id===doc.population)??null,based_on:doc.based_on??null,
       supplied:!!doc.supplied,published:needsRedaction(doc),
       // P1-1, P1-3: a generate_if_missing document is drafted only while the sponsor gives none; their file replaces it.
-      ...(doc.source_rule?{source_rule:doc.source_rule}:{}),
-      ...(doc.source_rule==='generate_if_missing'?{if_supplied:'If the user gives the sponsor\'s own file for this document, record it with supply_document instead of drafting: the drafted versions move to History.'}:{})},
+      ...(sourceRule?{source_rule:sourceRule}:{}),
+      ...(sourceRule==='generate_if_missing'?{if_supplied:'If the user gives the sponsor\'s own file for this document, record it with supply_document instead of drafting: the drafted versions move to History.'}:{})},
     // P1-4: the cover letter writes the reason of every document the plan marks Not required.
     ...(doc.code==='B1_cover-letter'?{not_required:notRequiredOf(board,doc.id)}:{}),
     planning:{part1_scope:project.planning?.part1_scope??null,reference_package:project.planning?.reference_package??null,format_choice:project.planning?.format_choice??null},
