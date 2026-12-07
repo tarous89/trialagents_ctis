@@ -79,7 +79,7 @@ documents:
   languages: [en]
   provided_by: either
   source_rule: generate_if_missing
-  national_notes: 'CTIS title: D4_Patient-facing document_<TYPE>_ENG. In English in Part I (or the national language in a mononational trial). Published with the protocol: needs a redacted version for publication. Translations go in Part II of each member state that requires them (R2_Patient-facing document_<TYPE>_<COUNTRY>_<LANGUAGE>), not here; they are not published.'
+  national_notes: 'CTIS title: D4_Patient-facing document_<TYPE>_ENG. In English in Part I (or the national language in a mononational trial). Published with the protocol: needs a redacted version for publication. Translations go in Part II of each member state that requires them (R2_Patient-facing document_<TYPE>_<COUNTRY>_<LANGUAGE>), not here; they are not published. Drafted from the protocol when the sponsor gives none, except the wording of a licensed instrument (EQ-5D, SF-36 and the like): the draft names the instrument, version, language and licence holder and asks for the licensed text. One document per instrument.'
 - code: E1_IB
   name: Investigator's brochure
   required: conditional

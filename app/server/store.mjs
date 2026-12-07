@@ -834,6 +834,14 @@ const ops={
         wordFindings.push({category:'missing',severity:'flagged',key:'not-required-'+x.document,...(content.sections.some(y=>y.id==='S08')?{section:'S08'}:{}),
           text:'The plan marks '+x.document+' '+x.name+(x.code?' ('+x.code+(x.variant?' '+x.variant:'')+')':'')+' as not required: '+x.reason+' Say so, with this reason, under Documents not submitted.'})
     }
+    // P1-5: the wording of a licensed instrument is never drafted. A Draft that leaves its placeholder always carries the
+    // blocking comment asking for the licensed text (the assistant's own, or this one when it gave none).
+    if(stepRow.type==='draft'&&!docRow.supplied){
+      const m=/\[\[Licensed (?:text|instructions) of ([^\]]{1,300})\]\]/i.exec(contentText(content))
+      if(m&&!i.findings.some(f=>f.key==='licensed-text'))
+        wordFindings.push({category:'missing',severity:'input_required',key:'licensed-text',
+          text:'Give the licensed text of '+m[1].trim()+' from the licence holder: its wording cannot be drafted. Upload the licensed file on this document (it replaces the draft), or give it in the chat.'})
+    }
     const findings=[...i.findings,...wordFindings.filter(w=>!i.findings.some(f=>f.key===w.key))]
     await q(`INSERT INTO ctis.version(project_id,document_id,step_id,n,content,claims,fill,file_id,basis,resources,catalog,note,actor,actor_name,source,reference,supplied,checks,run,facts,compared)
       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`,

@@ -239,3 +239,52 @@ test('P1-4: the cover letter Draft is given every Not required reason and names 
   assert.deepEqual(missing.map(x=>[x.key,x.severity,x.anchor?.section??x.section]),[['not-required-D04','flagged','S08']])
   assert.match(missing[0].text,/D04 Recruitment arrangements \(K1_recruitment-arrangements\) as not required: Participants are recruited/)
 })
+
+test('P1-5: a licensed instrument is named with a blocking comment asking for its text; a single-item scale in the protocol is drafted in full',async t=>{
+  const {savePlan,r,w}=await setup(t,{code:'R4-5',countries:['IE']})
+  await savePlan([
+    {id:'D01',name:'EQ-5D-5L questionnaire',part:'I',country:'EU',language:'en',code:'D4_patient-facing-document',variant:'questionnaire'},
+    {id:'D02',name:'Pain numeric rating scale',part:'I',country:'EU',language:'en',code:'D4_patient-facing-document',variant:'scale'},
+    {id:'D03',name:'SF-36 questionnaire',part:'I',country:'EU',language:'en',code:'D4_patient-facing-document',variant:'questionnaire'}])
+  // The Draft has the D4 content template and the Draft guide, both with the licensed-instrument rule.
+  const ctx=await r('step.context',{deliverable:'D01-DR'},'Claude')
+  assert.equal(ctx.content_template.id,'D4_patient-facing-document')
+  assert.match(ctx.content_template.text,/\*\*Licensed instruments\.\*\* .*Never write, reconstruct or translate the wording of a licensed instrument/s)
+  assert.match(ctx.content_template.text,/\*\*Single-item scales in the protocol\.\*\* .*can be drafted in full/s)
+  assert.ok(ctx.instructions.some(i=>i.id==='draft'&&/\*\*Licensed instruments\*\*/.test(i.text)&&/key `licensed-text`/.test(i.text)))
+  assert.equal(ctx.document.source_rule,'generate_if_missing')
+
+  const para=text=>[{type:'paragraph',text}]
+  // Licensed: named with version, language and licence holder; its items are a placeholder; the blocking comment asks for the text.
+  const licensed=await w('version.save',{deliverable:'D01-DR',base:0,content:{title:'EQ-5D-5L',sections:[
+    {id:'S01',heading:'Instrument',blocks:para('EQ-5D-5L, version 2.1, English (United Kingdom), licence holder: EuroQol Research Foundation. Secondary endpoint: health-related quality of life (protocol section 8.3). Completed by the participant on paper.')},
+    {id:'S02',heading:'Instructions',blocks:para('[[Licensed instructions of EQ-5D-5L v2.1 (English, UK)]]')},
+    {id:'S03',heading:'Items',blocks:para('[[Licensed text of EQ-5D-5L v2.1 (English, UK) from EuroQol Research Foundation]]')}]},
+    findings:[{category:'missing',severity:'input_required',section:'S03',key:'licensed-text',text:'Give the licensed EQ-5D-5L v2.1 text in English (UK) from the EuroQol Research Foundation.'}]})
+  assert.equal(licensed.next.deliverable,'D01-CL','nothing stops the run')
+  let dr=await r('deliverable.read',{deliverable:'D01-DR'})
+  assert.deepEqual(dr.threads.filter(x=>x.status==='open').map(x=>[x.key,x.severity]),[['licensed-text','input_required']])
+
+  // The same placeholder without the assistant's comment: the server adds the blocking comment.
+  await w('version.save',{deliverable:'D03-DR',base:0,content:{title:'SF-36',sections:[
+    {id:'S01',heading:'Instrument',blocks:para('SF-36 version 2, English (US), licence holder: QualityMetric.')},
+    {id:'S03',heading:'Items',blocks:para('[[Licensed text of SF-36 v2 (English, US) from QualityMetric]]')}]}})
+  dr=await r('deliverable.read',{deliverable:'D03-DR'})
+  const added=dr.threads.find(x=>x.key==='licensed-text')
+  assert.equal(added.severity,'input_required')
+  assert.match(added.text,/^Give the licensed text of SF-36 v2 \(English, US\) from QualityMetric from the licence holder/)
+
+  // A single-item scale whose wording is in the protocol: drafted in full, no comment.
+  await w('version.save',{deliverable:'D02-DR',base:0,content:{title:'Pain numeric rating scale',sections:[
+    {id:'S01',heading:'Instrument',blocks:para('Numeric rating scale of average pain, single item, not licensed; wording from protocol section 8.2. Completed by the participant in the e-diary.')},
+    {id:'S03',heading:'Item',blocks:para('On a scale from 0 to 10, where 0 is "no pain" and 10 is "worst pain imaginable", how would you rate your average pain over the last 24 hours?')}]}})
+  dr=await r('deliverable.read',{deliverable:'D02-DR'})
+  assert.equal(dr.threads.filter(x=>x.status==='open').length,0)
+
+  // The licensed file then replaces the draft (P1-3).
+  await w('version.save',{deliverable:'D01-CL',base:0})
+  const sup=await w('document.supply',{document:'D01',file:{name:'EQ-5D-5L_UK-English.txt',mime:'text/plain',content_base64:Buffer.from('Licensed text').toString('base64')}},'web')
+  assert.equal(sup.replaced_generated,'v1')
+  const plan=await r('project.read')
+  assert.equal(plan.documents.find(d=>d.id==='D01').source,'supplied')
+})
