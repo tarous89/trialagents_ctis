@@ -3,6 +3,7 @@ import {call,write,downloadUrl} from './api.js'
 import {E,$,icon,host,statusLabel,statusClass,categories,tone,languageName,fmtTime,initials,inline,plural,toast,modal,closeModal,drawer,closeDrawer,field,options,formData,askAssistant,docNo,deliverableLabel} from './ui.js'
 import {nav} from './nav.js'
 import {documentStyleVars} from '../shared/document-style.mjs'
+import {startOpening,mark,finishOpening} from './timing.js'
 
 // {project, code, data, n, history, compose, section, focus, picked, drafts, editing, onChange}
 // picked: the text selected in the document (quote and section), kept when the Comment button takes the click.
@@ -13,6 +14,7 @@ const stepOutput={draft:'Draft text',qc:'Annotated text',style:'Styled Word docu
 
 export async function openDeliverable(project,code,{n,onChange,onClose}={}){
   ctx={project,code,n,history:false,compose:null,drafts:{},replying:new Set(),onChange,onClose}
+  startOpening(code)
   // The reader opens at once with what the plan already shows (name, step, status); the document fills in when it comes.
   if(!cached(ctx))drawLoading()
   await load()
@@ -25,23 +27,43 @@ export async function openDeliverable(project,code,{n,onChange,onClose}={}){
     }
   }
 }
-// Documents already read, by project, deliverable and version, while the project is unchanged: the plan's updated_at
-// (from project.read) is the stamp, and any change made from this view drops the project's entries.
-const cache=new Map(),cacheKey=c=>c.project+'|'+c.code+'|'+(c.n??'')
-const planStamp=project=>nav.state?.plan?.project?.id===project?nav.state.plan.project.updated_at:null
-const cached=c=>{const hit=cache.get(cacheKey(c)),stamp=planStamp(c.project);return hit&&stamp&&hit.stamp===stamp?hit.data:null}
+// PERF-2: what the reader keeps, in two parts. A version's body (content, claims, checks) never changes once saved, so it
+// is kept by project, deliverable and version number. The review state (status, comments, revision, the versions list)
+// changes often, so it is kept by deliverable with the project's change stamp it was read at (workspace.stamp).
+// PERF-3: reopening a document draws what is kept at once and asks for the stamp only; if it moved, the reader reads the
+// review state again and the body only if a new version came (the server leaves out the body the view already holds).
+const bodies=new Map(),reviews=new Map()
+const cacheKey=c=>c.project+'|'+c.code+'|'+(c.n??''),bodyKey=(c,n)=>c.project+'|'+c.code+'#'+n
+const cached=c=>{
+  const hit=reviews.get(cacheKey(c));if(!hit)return null
+  const n=hit.data.version_unchanged??hit.data.version?.n
+  const version=n?bodies.get(bodyKey(c,n)):null
+  if(n&&!version)return null
+  return {...structuredClone(hit.data),version:version?structuredClone(version):null}
+}
 // Reads under way, shared: a document whose read started on hover opens from that same request. A change made meanwhile
 // (gen) keeps an older answer out of the cache.
 const inflight=new Map();let gen=0
-window.addEventListener('ctis:write',e=>{gen++;for(const k of [...cache.keys(),...inflight.keys()])if(!e.detail.project||k.startsWith(e.detail.project+'|')){cache.delete(k);inflight.delete(k)}})
+// A change made from this view: the review state of that project is read again (bodies stay: versions do not change).
+window.addEventListener('ctis:write',e=>{gen++;for(const k of [...reviews.keys(),...inflight.keys()])if(!e.detail.project||k.startsWith(e.detail.project+'|')){reviews.delete(k);inflight.delete(k)}})
 function fetchDeliverable(c){
   const key=cacheKey(c);let p=inflight.get(key)
   if(p)return p
-  const stamp=planStamp(c.project),g=gen
+  const g=gen,prev=reviews.get(key)?.data,knownN=c.n??prev?.version_unchanged??c.data?.version?.n
+  const known=knownN&&bodies.has(bodyKey(c,knownN))?knownN:undefined
   // Sources load when the user opens them, not with every document.
-  p=call('deliverable.read',{project:c.project,input:{deliverable:c.code,...(c.n?{n:c.n}:{}),resources:false}})
+  p=call('deliverable.read',{project:c.project,input:{deliverable:c.code,...(c.n?{n:c.n}:{}),resources:false,...(known?{known}:{})}}).then(data=>{
+    if(ctx?.project===c.project&&ctx.code===c.code){mark('bridge_ms');mark('payload_bytes',JSON.stringify(data).length)}
+    if(data.version_unchanged){
+      const body=bodies.get(bodyKey(c,data.version_unchanged))
+      if(!body)throw Object.assign(new Error('The document changed while it was read. Try again.'),{status:409})
+      data={...data,version:structuredClone(body)}
+    }else if(data.version)bodies.set(bodyKey(c,data.version.n),structuredClone(data.version))
+    if(g===gen){const {version,...review}=data;reviews.set(key,{data:structuredClone({...review,version_unchanged:version?.n??null}),stamp:data.stamp})}
+    return data
+  })
   inflight.set(key,p)
-  p.then(data=>{if(stamp&&g===gen&&stamp===planStamp(c.project))cache.set(key,{data:structuredClone(data),stamp})},()=>{}).finally(()=>{if(inflight.get(key)===p)inflight.delete(key)})
+  p.catch(()=>{}).finally(()=>{if(inflight.get(key)===p)inflight.delete(key)})
   return p
 }
 // Pointing at a cell of the plan starts reading its document, so it is often there by the time of the click.
@@ -52,9 +74,23 @@ export function prefetchDeliverable(project,code){
 export const readerOpen=(project,code)=>!!ctx&&ctx.project===project&&ctx.code===code
 async function load(){
   const c=ctx,hit=cached(c)
-  const data=structuredClone(hit??await fetchDeliverable(c))
+  mark('cache_hit',!!hit)
+  if(hit){
+    c.data=hit;draw();finishOpening()
+    // Kept from an earlier opening: one stamp check says whether anything changed since.
+    void verify(c)
+    return
+  }
+  let data
+  try{data=structuredClone(await fetchDeliverable(c))}
+  catch(e){if(ctx===c){drawFailed(e);mark('failed',true);finishOpening()}return}
   if(ctx!==c)return // another document was opened meanwhile
-  c.data=data;if(c.claim!=null&&!data.version?.claims?.[c.claim])c.claim=null;draw()
+  c.data=data;if(c.claim!=null&&!data.version?.claims?.[c.claim])c.claim=null;draw();finishOpening()
+}
+async function verify(c){
+  const kept=reviews.get(cacheKey(c));if(!kept)return
+  let stamp;try{({stamp}=await call('workspace.stamp',{project:c.project}))}catch{return}
+  if(stamp!==kept.stamp&&ctx===c)await refreshReader(c.project)
 }
 // Something changed in the project (the assistant saved, a colleague commented): read the open document again and show
 // what changed, without losing what is being typed. A new version redraws the document; new comments, replies or a new
@@ -62,7 +98,7 @@ async function load(){
 export async function refreshReader(project){
   const c=ctx
   if(!c?.data||c.project!==project||c.n||c.compose||c.editing||c.revising||saving.size)return
-  const key=cacheKey(c);cache.delete(key)
+  reviews.delete(cacheKey(c))
   let data;try{data=await fetchDeliverable(c)}catch{return}
   if(ctx!==c||!c.data||c.compose||c.editing||c.revising||saving.size)return
   const sig=d=>JSON.stringify([d.versions.at(-1)?.n,d.version?.n,d.revision?.n??null])
@@ -77,18 +113,26 @@ export async function refreshReader(project){
     redrawSidebar()
   }
 }
-// The reader before its data: the document's name, step and status from the plan, and a quiet loading area.
-function drawLoading(){
-  const plan=nav.state?.plan;if(plan?.project?.id!==ctx.project)return
-  const [docId,stepId]=ctx.code.split('-'),doc=plan.documents.find(d=>d.id===docId),cell=doc?.cells.find(x=>x.step===stepId),step=plan.steps.find(s=>s.id===stepId)
-  if(!doc||!cell)return
-  const s=cell
-  modal('<div class="modalhead"><div><h2 id="overlaytitle">'+E(doc.name)+' <span class="titlecode">'+E(ctx.code)+'</span></h2></div><button type="button" class="iconbtn" data-close-reader aria-label="Close window">'+icon('close')+'</button></div>'
-    +'<div class="modalbody"><div class="readerToolbar"><div class="readertitle"><span class="state '+(s.continued&&s.status==='action_required'?'ignored':statusClass[s.status])+'">'+(s.continued&&s.status==='action_required'?'Continued':statusLabel[s.status])+'</span> <span>'+E(step?.name??'')+' · '+E(languageName(doc.language))+(s.version?' · v'+s.version:'')+'</span></div></div>'
-    +'<div class="reviewLayout"><div class="readingSurface"><article class="paper loading" aria-busy="true"><div class="paperKicker"><span class="frag">'+E(docNo(doc.id))+' · '+E(doc.code||doc.id)+'</span></div><h3 class="loadingtitle">'+E(doc.name)+'</h3><p class="muted">Loading the document…</p></article></div>'
-    +'<aside id="review-sidebar" class="reviewSidebar" aria-label="Review" aria-busy="true"><div class="railTop"><h3>Review</h3></div><p class="nothreads">Loading…</p></aside></div></div>',
+// The reader before its data: the document's name, step and status from the plan, and a quiet loading area. VIEW-7: when
+// the read fails, the same frame says so with Retry; the loading state never stays.
+function drawLoading(failed=null){
+  const plan=nav.state?.plan,[docId,stepId]=ctx.code.split('-')
+  const doc=plan?.project?.id===ctx.project?plan.documents.find(d=>d.id===docId):null,cell=doc?.cells.find(x=>x.step===stepId),step=plan?.steps.find(s=>s.id===stepId)
+  if(!failed&&(!doc||!cell))return
+  const name=doc?.name??ctx.code,s=cell
+  const state=s?'<span class="state '+(s.continued&&s.status==='action_required'?'ignored':statusClass[s.status])+'">'+(s.continued&&s.status==='action_required'?'Continued':statusLabel[s.status])+'</span> <span>'+E(step?.name??'')+' · '+E(languageName(doc.language))+(s.version?' · v'+s.version:'')+'</span>':''
+  const body=failed
+    ?'<article class="paper loadfailed" role="alert" data-read-failed><div class="paperKicker"><span class="frag">'+(doc?E(docNo(doc.id))+' · '+E(doc.code||doc.id):E(ctx.code))+'</span></div><h3 class="loadingtitle">'+E(name)+'</h3>'
+      +'<div class="noteBox warning">'+icon('info')+' The document could not be loaded'+(failed.status&&failed.status<500&&failed.message?': '+E(failed.message):'.')+' Nothing is lost.</div>'
+      +'<p><button type="button" class="btn primary" data-retry-read>'+icon('redo')+' Retry</button></p></article>'
+    :'<article class="paper loading" aria-busy="true"><div class="paperKicker"><span class="frag">'+E(docNo(doc.id))+' · '+E(doc.code||doc.id)+'</span></div><h3 class="loadingtitle">'+E(name)+'</h3><p class="muted">Loading the document…</p></article>'
+  modal('<div class="modalhead"><div><h2 id="overlaytitle">'+E(name)+' <span class="titlecode">'+E(ctx.code)+'</span></h2></div><button type="button" class="iconbtn" data-close-reader aria-label="Close window">'+icon('close')+'</button></div>'
+    +'<div class="modalbody"><div class="readerToolbar"><div class="readertitle">'+state+'</div></div>'
+    +'<div class="reviewLayout"><div class="readingSurface">'+body+'</div>'
+    +'<aside id="review-sidebar" class="reviewSidebar" aria-label="Review"'+(failed?'':' aria-busy="true"')+'><div class="railTop"><h3>Review</h3></div><p class="nothreads">'+(failed?'Not loaded.':'Loading…')+'</p></aside></div></div>',
     {drawer:true,onClose:()=>{const done=ctx?.onClose;ctx=null;done?.()}})
 }
+const drawFailed=e=>drawLoading(e??{})
 
 function block(b){
   switch(b.type){
@@ -341,8 +385,10 @@ function draw(){
     +'<div class="reviewLayout"><div class="readingSurface">'+paper()+'</div><aside id="review-sidebar" class="reviewSidebar" aria-label="Review">'+sidebar()+'</aside></div>'
     +'<button type="button" class="selectionAction" id="selection-toolbar" hidden aria-label="Comment on the selected text">'+icon('message')+' Comment</button><div class="facttip" id="facttip" hidden role="tooltip"></div>'
     +'<div id="reader-bottom">'+bottom()+'</div></div>',{drawer:true,onClose:()=>{const done=ctx?.onClose;ctx=null;done?.()}})
+  mark('document_ms')
   markFacts()
   highlightQuotes()
+  mark('sidebar_ms')
   if(ctx.compose)$('#thread-text')?.focus()
 }
 // Only the review panel and the buttons below change (a comment, a reply, a resolve): the document is not redrawn,
@@ -497,7 +543,11 @@ function continueMessage(){
 document.addEventListener('click',async e=>{
   if(!ctx)return
   // While the reader is still loading, only closing it does anything.
-  if(!ctx.data){if(e.target.closest?.('[data-close-reader]'))closeModal();return}
+  if(!ctx.data){
+    if(e.target.closest?.('[data-close-reader]'))closeModal()
+    else if(e.target.closest?.('[data-retry-read]')){drawLoading();await load()}
+    return
+  }
   const fact=e.target.closest?.('.fact'),item=e.target.closest?.('.checkitem[data-goto-section]')
   const b=fact??item??e.target.closest('button,a,.para');if(!b||!b.closest('#overlay,#drawer'))return
   const d=b.dataset

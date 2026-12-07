@@ -132,8 +132,12 @@ const descriptions={
   save_ctis:'Save to TrialAgents CTIS: create or update a project, save the plan, record or complete a source, save a deliverable version, reply to a comment, record a supplied document\'s file, or make a redacted version for publication. Every save is a new version or record; nothing is overwritten or deleted. The workspace opens with the result: the plan after project, plan and redaction changes, the deliverable after a version, a supplied file or a reply.'
 }
 // The workspace view reads and saves through this app-only tool, as the person, recorded as "Claude workspace". Hosts keep it from the model.
+// timings (PERF-4): how long the view's last opening took (app/web/timing.js); logged by mcp/http.mjs, never stored.
+export const viewTimings=z.strictObject({deliverable:z.string().max(40).optional(),bridge_ms:z.int().min(0).max(600000).optional(),
+  document_ms:z.int().min(0).max(600000).optional(),sidebar_ms:z.int().min(0).max(600000).optional(),payload_bytes:z.int().min(0).max(100_000_000).optional(),
+  cache_hit:z.boolean().optional(),failed:z.boolean().optional()})
 const workspaceRequest=z.strictObject({request:z.strictObject({op:z.string().regex(/^[a-z]+(\.[a-z]+)*$/).max(60),project:uuid.optional(),input:z.unknown().optional(),
-  revision:z.int().min(0).optional(),requestId:uuid.optional()})})
+  revision:z.int().min(0).optional(),requestId:uuid.optional(),timings:viewTimings.optional()})})
 export const toolList=[...Object.keys(schemas).map(name=>({name,title:titles[name],description:descriptions[name],
   inputSchema:z.toJSONSchema(schemas[name],{target:'draft-7',io:'input'}),securitySchemes:oauth,
   // open_ctis and every save show the workspace view, opened where the result points (view, project, deliverable).
@@ -179,7 +183,7 @@ const notFromView=new Set(['project.create','resource.record'])
 export async function invokeWorkspaceRequest(args,run,{readOnly=false}={}){
   const parsed=workspaceRequest.safeParse(args??{})
   if(!parsed.success)return {isError:true,content:[{type:'text',text:'Invalid workspace request.'}],structuredContent:{status:400}}
-  const {request}=parsed.data
+  const {timings,...request}=parsed.data.request
   try{
     if(readOnly&&(!viewReads.has(request.op)||request.requestId))throw Object.assign(new Error(request.op+' is not a read: use '+workspaceRequestTool+'.'),{status:403})
     if(notFromView.has(request.op))throw Object.assign(new Error('Ask in the chat to do this.'),{status:403})
