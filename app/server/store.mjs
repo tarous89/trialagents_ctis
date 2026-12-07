@@ -109,7 +109,9 @@ function planView(c,board,cat=null){
     const statuses=documentStatuses(board,d.id).filter(s=>a.canSeeStep(d.id,s.step))
     const ref=referenceOf(board,d.id)
     const fin=finalStatus(board,d.id),mime=fin.version&&board.files.get(cell(d.id,fin.step)+'|'+fin.version)
-    return {...d,published:needsRedaction(d),
+    // P1-2: where the row stands: supplied, to_be_supplied, generated or not_required (with its reason).
+    const source=d.not_required?'not_required':d.supplied?(awaitingFile(board,d)?'to_be_supplied':'supplied'):'generated'
+    return {...d,source,published:needsRedaction(d),
       cells:statuses.map(s=>{const sup=s.step===applicableSteps(board,d.id)[0]?.id&&board.current.get(cell(d.id,s.step))?.supplied
         return {...s,deliverable:d.id+'-'+s.step,issues:board.issues.get(cell(d.id,s.step))||0,flagged:board.flagged.get(cell(d.id,s.step))||0,...(sup?{supplied:{held_outside:!!sup.held_outside,name:sup.name??''}}:{})}}),
       final:{...fin,...(mime?{ext:extOf(mime)}:{})},redaction:redactionStatus(board,d.id),submission_note:noteOf(d),deviation:deviationStatus(board,d.id,!!nationalOf(d)),...(awaitingFile(board,d)?{to_be_supplied:true}:{}),
@@ -480,10 +482,17 @@ const ops={
       check(d.part==='I'||d.country!=='EU',d.id+': Part II documents use a member state code, not EU')
     }
     // P1-1: every Part I document carries its source rule (from the Part I checklist when the plan does not give it).
+    // P1-2: so that every Part I row is Supplied or To be supplied, generated, or Not required with a reason, a document
+    // only the sponsor provides is saved as supplied (and, when it is not needed, not_required with the reason), and one
+    // that is always drafted is not.
     const partI=await currentCatalog(q)
     for(const d of documents){
       if(d.part!=='I')continue
       d.source_rule??=partI.sourceRule(d,{submission_type:c.access.project.submission_type})??undefined
+      const rule=d.source_rule,label=d.id+' ('+(d.code||d.name)+')'
+      check(!((rule==='supplied'||rule==='check_applicability')&&!d.supplied),label+' has source rule '+rule+': only the sponsor provides it and it is never drafted. Save it with supplied: true (To be supplied until the file is given)'
+        +(rule==='check_applicability'?'; if the protocol shows it is not needed, also give not_required with the reason.':'; if it is not needed, also give not_required with the reason.'))
+      check(!(rule==='generate'&&d.supplied),label+' has source rule generate: it is always drafted from its sources. Save it with supplied: false.')
     }
     // Populations and reference documents: a document's population is one of the plan's populations,
     // and it may be adapted from another document of the plan (no cycles).

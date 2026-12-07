@@ -86,3 +86,60 @@ test('P1-1: every Part I document of the catalogue has a source rule, and the pl
   assert.deepEqual(rule,{D01:'generate',D02:'supplied',D03:'generate_if_missing',D04:'generate_if_missing',D05:null})
   assert.equal(plan.documents.find(d=>d.id==='D02').supplied,true)
 })
+
+// A plan built from the catalogue's Part I rows the way the planning guide says: each row by its source rule.
+const languageOf={GR:'el',BG:'bg',HR:'hr',HU:'hu',SK:'sk',SI:'sl',AT:'de',BE:'fr',CY:'el',CZ:'cs',DK:'da',EE:'et',FI:'fi',FR:'fr',DE:'de',IS:'is',IT:'it',LV:'lv',LT:'lt',LU:'fr',NL:'nl',NO:'no',PL:'pl',PT:'pt',RO:'ro',ES:'es',SE:'sv'}
+export function partIPlan(rows,{notRequired=()=>null,supply=()=>false}={}){
+  return rows.map((x,i)=>{
+    const variant=x.variants[0]??'',national=/^[A-Z]{2}$/.test(variant)
+    const d={id:'D'+String(i+1).padStart(2,'0'),name:x.name,part:'I',country:national?variant:'EU',language:national?languageOf[variant]??'en':'en',code:x.code,variant}
+    const sponsor=x.source_rule==='supplied'||x.source_rule==='check_applicability'
+    const reason=notRequired(x)
+    return {...d,supplied:sponsor||(x.source_rule==='generate_if_missing'&&supply(x)),...(reason?{not_required:reason}:{})}
+  })
+}
+
+test('P1-2: a plan built from the catalogue has no Part I row outside the four states',async t=>{
+  const {savePlan,r,w}=await setup(t,{code:'R4-2',countries:['GR']})
+  const cat=await r('catalog.planning',{countries:['GR']},'Claude')
+  const rows=cat.checklists.find(x=>x.id==='Part-I').documents
+  // The protocol shows no manufacturing outside the Union: the QP declaration is not required. Labels are supplied.
+  const documents=partIPlan(rows,{notRequired:x=>x.code==='F2_QP-GMP-declaration'?'The product is manufactured in the Union (protocol section 6.1).':null,
+    supply:x=>x.code==='J2_label-AxMP'})
+  await savePlan(documents)
+  const protocol=documents.find(d=>d.code==='D1_protocol'&&!d.variant)
+  await w('document.supply',{document:protocol.id,file:{name:'protocol.txt',mime:'text/plain',content_base64:Buffer.from('Protocol ABC-1, version 2.0. Primary endpoint: HbA1c at week 26.').toString('base64')}},'web')
+
+  const plan=await r('project.read'),partI=plan.documents.filter(d=>d.part==='I')
+  assert.equal(partI.length,rows.length)
+  const states=['supplied','to_be_supplied','generated','not_required']
+  for(const d of partI){
+    assert.ok(states.includes(d.source),d.id+' '+d.name+' is '+d.source)
+    assert.ok(d.source_rule,d.id+' has its source rule')
+    if(d.source==='not_required')assert.ok(d.not_required?.trim(),d.id+' is not required with a reason')
+    if(d.source==='generated')assert.ok(['generate','generate_if_missing'].includes(d.source_rule),d.id+' is drafted only if its rule allows it')
+    if(['supplied','to_be_supplied'].includes(d.source))assert.notEqual(d.source_rule,'generate',d.id+' is supplied only if its rule allows it')
+    // The final column agrees with the state.
+    const fin={supplied:['supplied','held_outside','approved'],to_be_supplied:['to_be_supplied'],not_required:['not_required']}[d.source]
+    if(fin)assert.ok(fin.includes(d.final.status),d.id+' final '+d.final.status)
+    else assert.ok(!['to_be_supplied','supplied','held_outside','not_required'].includes(d.final.status),d.id+' final '+d.final.status)
+  }
+  const by=code=>partI.find(d=>d.code===code&&!d.variant)
+  assert.equal(by('D1_protocol').source,'supplied')
+  assert.equal(by('E1_IB').source,'to_be_supplied')
+  assert.deepEqual([by('F2_QP-GMP-declaration').source,by('F2_QP-GMP-declaration').not_required],['not_required','The product is manufactured in the Union (protocol section 6.1).'])
+  assert.equal(by('B1_cover-letter').source,'generated')
+  assert.equal(by('J2_label-AxMP').source,'to_be_supplied')
+  assert.equal(by('J1_label-IMP').source,'generated')
+
+  // The plan refuses a row that would fall outside: a sponsor document to be drafted, or a generated one marked supplied.
+  const refuse=async(change,re)=>{
+    const err=await savePlan(documents.map(d=>d.id===change.id?{...d,...change}:d)).then(()=>null,e=>e)
+    assert.ok(err,'refused');assert.match(err.message,re)
+  }
+  await refuse({id:protocol.id,supplied:false},/D\d+ \(D1_protocol\) has source rule supplied: only the sponsor provides it and it is never drafted\. Save it with supplied: true/)
+  const pip=documents.find(d=>d.code==='I2_PIP')
+  await refuse({id:pip.id,supplied:false,not_required:'No PIP.'},/has source rule check_applicability: .*supplied: true/)
+  const letter=documents.find(d=>d.code==='B1_cover-letter'&&!d.variant)
+  await refuse({id:letter.id,supplied:true},/has source rule generate: it is always drafted from its sources\. Save it with supplied: false\./)
+})
