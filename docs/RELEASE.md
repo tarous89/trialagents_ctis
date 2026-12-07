@@ -76,3 +76,32 @@ To switch CTIS off, set `CTIS_ENABLED=false` and `CTIS_MCP_ENABLED=false` and re
 | Shared MCP: full test suite with the forwarder (571 tests) and its own tests | Pass |
 | Shared MCP: CTIS and Pipeline staged in either order give the same entrypoint; CTIS, Pipeline and shared paths each reach the right handler | Pass |
 | Against the production database, Stripe, Resend and Claude | Not yet: steps 2–6 above |
+
+## 5. Connector sessions and token lifetimes
+
+Both assistants connect through the shared web service's OAuth server (`app/lib/oauth-server.ts`, `app/lib/oauth-config.ts`
+in `tarous89/intel_agent_app`). Every host (`/ctis/claude`, `/ctis/chatgpt`, research, Pipeline, Outsource) discovers the
+same token endpoint, `/oauth/token`; the Outsource route delegates to the same functions.
+
+| Token | Lifetime |
+|---|---|
+| Access token | 15 minutes from issue |
+| Refresh token, idle | 30 days: each refresh replaces it with a new one valid for 30 days from that refresh |
+| Refresh token, absolute | None: a connection that refreshes at least once every 30 days never has to sign in again. Disconnecting in account settings ends it at once |
+| Replaced refresh token | Answers with the same new pair for 60 seconds after it was replaced (a lost response, or the model call and the view refreshing at once), then it is refused |
+
+A tab left overnight comes back with an expired access token and a refresh token that is still valid: the assistant
+refreshes it without a sign-in.
+
+Since the token renewal change (branch `claude/ctis-token-renewal` in `tarous89/intel_agent_app`):
+
+- A refresh without `resource` gets the audience of its own grant. A refresh naming a different resource is refused.
+- Every exchange writes one log line, `{"oauth":"token","grant_type":…,"resource_sent":…,"client_id":…,"outcome":"issued"|"refused","reason":…}`,
+  never a credential. Refusal reasons: `missing_parameters`, `unknown_client`, `invalid_code`, `unknown_token`,
+  `client_mismatch`, `resource_mismatch`, `expired`, `revoked`, `rotated`, `scope_not_granted`. A repeat inside the 60
+  seconds logs `"reused":true`.
+- `host.patch` and `chatgpt.patch` do not touch `oauth-server.ts`, so they apply unchanged on top of it.
+
+Checked by a person after deploy: a ChatGPT session and a Claude session each survive two renewals, including a tab left
+idle overnight; a connection made before the release survives a renewal (search the logs for `"oauth":"token"` with
+`"outcome":"refused"` if one does not).
