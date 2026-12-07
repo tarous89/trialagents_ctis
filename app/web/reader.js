@@ -53,7 +53,7 @@ function fetchDeliverable(c){
   const g=gen,prev=reviews.get(key)?.data,knownN=c.n??prev?.version_unchanged??c.data?.version?.n
   const known=knownN&&bodies.has(bodyKey(c,knownN))?knownN:undefined
   // Sources load when the user opens them, not with every document.
-  p=call('deliverable.read',{project:c.project,input:{deliverable:c.code,...(c.n?{n:c.n}:{}),resources:false,file:true,...(known?{known}:{})}}).then(data=>{
+  p=call('deliverable.read',{project:c.project,input:{deliverable:c.code,...(c.n?{n:c.n}:{}),resources:false,file:true,facts:false,...(known?{known}:{})}}).then(data=>{
     if(ctx?.project===c.project&&ctx.code===c.code){mark('bridge_ms');mark('payload_bytes',JSON.stringify(data).length)}
     if(data.version_unchanged){
       const body=bodies.get(bodyKey(c,data.version_unchanged))

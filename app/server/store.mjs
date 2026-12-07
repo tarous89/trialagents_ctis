@@ -601,6 +601,10 @@ const ops={
       const shown=version?.content??(await one(c.q,'SELECT content FROM ctis.version WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND n=$4',[pid,doc,step,n]))?.content
       for(const t of threads){const a=t.status==='open'?anchorState(t,shown):null;if(a)t.anchor_state=a}
     }
+    // PERF-1: facts: false (the view) leaves a version's facts out unless it is a Source QC checkpoint; the Source QC tab
+    // reads them with version.facts when it opens.
+    const stepType=board.steps.find(x=>x.id===step)?.type
+    if(version&&c.input.facts===false&&stepType!=='qc'){delete version.claims;delete version.facts}
     const status=documentStatuses(board,doc).find(x=>x.step===step)
     // A Checklist step shows the checklist itself: every item of the content template with its result.
     const stepRow=board.steps.find(x=>x.id===step)
@@ -625,12 +629,33 @@ const ops={
       approve={n,version:'v'+shownRun,blocking:blockingCount(board,doc),placeholders:placeholderCount(body)}
       revise=await reviseState(c,board,doc)
     }
-    return {deliverable:c.input.deliverable,document:d,step:s,status,flagged,revision,final:fin,versions,version,threads,threads_scope:isFinal&&n?'document':'step',approve,revise,
+    // PERF-1, VIEW-5: the final version's run, step by step (the checkpoints the Checklist and Source QC tabs read), and the
+    // run's checklist, which is small. Its facts load when the Source QC tab opens (version.facts).
+    let run_steps=null,checklists=null
+    if(isFinal&&n&&shownRun){
+      const made=await c.q('SELECT step_id,n FROM ctis.version WHERE project_id=$1 AND document_id=$2 AND run=$3 ORDER BY n',[pid,doc,shownRun])
+      run_steps=info.steps.filter(id=>c.access.canSeeStep(doc,id)).map(id=>{const st=board.steps.find(x=>x.id===id);return {deliverable:doc+'-'+id,step:id,type:st?.type,name:st?.name,n:made.filter(x=>x.step_id===id).at(-1)?.n??null}})
+      const cls=run_steps.filter(x=>x.type==='checklist'&&x.n)
+      if(cls.length){
+        const cat=await currentCatalog(c.q),tpl=cat.contentTemplate(board.documents.find(x=>x.id===doc)),wf=cat.workflow('checklist')
+        checklists=[]
+        for(const x of cls){const v=await one(c.q,'SELECT checks FROM ctis.version WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND n=$4',[pid,doc,x.step,x.n])
+          checklists.push({deliverable:x.deliverable,name:x.name,n:x.n,items:checklistView(tpl,v?.checks,wf)})}
+      }
+    }
+    return {deliverable:c.input.deliverable,document:d,step:s,status,flagged,revision,final:fin,versions,version,threads,threads_scope:isFinal&&n?'document':'step',approve,revise,run_steps,checklists,
       ...(unchanged?{version_unchanged:n}:{}),stamp,
       first_step:applicableSteps(board,doc)[0]?.id===step,redaction:redactionStatus(board,doc),
       role:c.access.role(doc,step),resources:res,can_see_resources:!!c.access.canSeeResources}
   }},
 
+  // PERF-1: the facts of a Source QC version, read when the Source QC tab opens (not with the document).
+  'version.facts':{project:true,async run(c){
+    const board=await loadBoard(c.q,c.access.project),{doc,step}=deliverableOf(c,board,c.input.deliverable)
+    const v=await one(c.q,'SELECT n,run,claims,facts FROM ctis.version WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND n=$4',[c.access.project.id,doc,step,c.input.n])
+    check(v,'Version '+c.input.n+' of '+c.input.deliverable+' not found',404)
+    return {deliverable:c.input.deliverable,n:v.n,run:v.run,claims:v.claims??[],facts:v.facts??null}
+  }},
   'version.save':{project:true,write:true,async run(c){
     const i=c.input,q=c.q,pid=c.access.project.id
     const board=await loadBoard(q,c.access.project),{doc,step,key}=deliverableOf(c,board,i.deliverable)

@@ -172,3 +172,25 @@ test('VIEW-8: a download that is not approved, or that holds placeholders, says 
   // The approval stays on v1's file too (REV-12); it still has its placeholder.
   assert.equal((await r('version.file',{deliverable:'D01-ST',n:1})).name,'K1_cover-letter_IE_en_v1_DRAFT.docx')
 })
+
+test('PERF-1: the final version brings its run’s checkpoints and checklist; facts load on their own; every view read runs through the read tool',async t=>{
+  const {w,r,finish}=await setup(t)
+  await w('version.save',{deliverable:'D01-DR',base:0,content})
+  await w('version.save',{deliverable:'D01-CL',base:0,checks:[{id:'C01',result:'passed'}]}).catch(()=>w('version.save',{deliverable:'D01-CL',base:0}))
+  await w('version.save',{deliverable:'D01-QC',base:0,claims:[{section:'S01',text:'120 adults',kind:'standard'}]})
+  await w('version.save',{deliverable:'D01-ST',base:0})
+  const st=await r('deliverable.read',{deliverable:'D01-ST',facts:false})
+  assert.deepEqual(st.run_steps.map(x=>[x.deliverable,x.type,x.n]),[['D01-DR','draft',1],['D01-CL','checklist',1],['D01-QC','qc',1],['D01-ST','style',1]])
+  assert.equal(st.checklists.length,1);assert.equal(st.checklists[0].deliverable,'D01-CL');assert.ok(Array.isArray(st.checklists[0].items))
+  assert.equal(st.version.claims??null,null,'the view gets no facts with the document')
+  assert.equal((await r('deliverable.read',{deliverable:'D01-ST'})).version.claims.length,1,'the assistant still does')
+  const facts=await r('version.facts',{deliverable:'D01-QC',n:1})
+  assert.deepEqual(facts.claims.map(x=>x.text),['120 adults'])
+  await assert.rejects(r('version.facts',{deliverable:'D01-QC',n:9}),e=>e.status===404)
+  // Every op the view reads (no request id) is one ctis_workspace_read runs; History and the new tabs included.
+  const {viewReads}=await import('../mcp/tools.mjs')
+  const {readdir}=await import('node:fs/promises')
+  const dir=new URL('../app/web/',import.meta.url),ops=new Set()
+  for(const f of (await readdir(dir)).filter(f=>f.endsWith('.js')))for(const m of (await readFile(new URL(f,dir),'utf8')).matchAll(/\bcall\('([a-z.]+)'/g))ops.add(m[1])
+  for(const op of ops)assert.ok(viewReads.has(op),op+' is a view read')
+})
