@@ -72,8 +72,9 @@ test('§8: a finding a person resolved is ignored; one the run resolved is raise
   assert.match(ctx.resolved_rule,/treat it as ignored/)
   const runOf=async(n,text,findings)=>{const dr=await w('version.save',{deliverable:'D01-DR',base:n,content:doc(text),findings});await w('version.save',{deliverable:'D01-CL',base:n});return dr}
   await w('version.save',{deliverable:'D01-CL',base:0})
-  // A later run that reports it again keeps it resolved and says so.
-  const again=await runOf(1,'Dear committee, again.',[finding])
+  // A later run that reports it again keeps it resolved and says so. Changed by design (REV-6): while the text it was
+  // about is unchanged (the later run keeps the same section text).
+  const again=await runOf(1,'Dear committee.',[finding])
   assert.deepEqual(again.findings,[]);assert.deepEqual(again.ignored.map(x=>x.number),[number])
   const read=await r('deliverable.read',{deliverable:'D01-DR'})
   const thread=read.threads.find(x=>x.number===number)

@@ -4,7 +4,7 @@ import {assignRuns} from './runs.mjs'
 // Load everything the status rules need for one project, in a fixed number of queries.
 export async function loadBoard(q,project){
   const id=project.id
-  const [documents,steps,na,current,issues,approvals,redactions,files,deviations,revisions,versions,runState]=await Promise.all([
+  const [documents,steps,na,current,issues,approvals,redactions,files,deviations,revisions,versions,runState,cancelled]=await Promise.all([
     q('SELECT id,name,part,country,language,variant,code,filename,position,catalog,population,based_on,supplied,redact,not_required FROM ctis.document WHERE project_id=$1 AND removed_at IS NULL ORDER BY position',[id]),
     q('SELECT id,type,name,instruction,position,paused FROM ctis.step WHERE project_id=$1 AND removed_at IS NULL ORDER BY position',[id]),
     q('SELECT document_id,step_id FROM ctis.cell_na WHERE project_id=$1',[id]),
@@ -21,7 +21,9 @@ export async function loadBoard(q,project){
     q("SELECT document_id,step_id,version_n,run,threads,requested_name,created_at FROM ctis.revision_request WHERE project_id=$1 AND status='requested' ORDER BY id",[id]),
     // Every version's run, for the run each document is in (status.mjs runInfo).
     q('SELECT document_id,step_id,n,run,basis,created_at FROM ctis.version WHERE project_id=$1 ORDER BY document_id,n',[id]),
-    q('SELECT document_id,run,step_id,at,refused,failed,reason FROM ctis.run_state WHERE project_id=$1',[id])
+    q('SELECT document_id,run,step_id,at,refused,failed,reason FROM ctis.run_state WHERE project_id=$1',[id]),
+    // REV-11: runs a person cancelled.
+    q('SELECT document_id,run FROM ctis.run_cancel WHERE project_id=$1',[id])
   ])
   const approvalMap=new Map()
   for(const a of approvals){if(!approvalMap.has(a.document_id))approvalMap.set(a.document_id,[]);approvalMap.get(a.document_id).push({step:a.step_id,n:a.version_n})}
@@ -36,8 +38,10 @@ export async function loadBoard(q,project){
     flagged:new Map(issues.filter(r=>r.flagged).map(r=>[cell(r.document_id,r.step_id),r.flagged])),
     revisions:revisions.map(r=>({document:r.document_id,step:r.step_id,n:r.version_n,run:r.run,threads:r.threads??[],by:r.requested_name,at:r.created_at})),
     runState:new Map(runState.map(r=>[r.document_id,r])),
-    approvals:approvalMap
+    approvals:approvalMap,
+    cancelled:new Map()
   }
+  for(const r of cancelled){if(!board.cancelled.has(r.document_id))board.cancelled.set(r.document_id,new Set());board.cancelled.get(r.document_id).add(r.run)}
   const byDoc=new Map()
   for(const v of versions){if(!byDoc.has(v.document_id))byDoc.set(v.document_id,[]);byDoc.get(v.document_id).push({step:v.step_id,n:v.n,run:v.run,basis:v.basis,at:v.created_at})}
   // Versions saved before runs existed and not migrated yet (runs.mjs migrateRuns): their runs are worked out here.

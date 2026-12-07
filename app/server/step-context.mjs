@@ -64,7 +64,7 @@ export async function stepContext({q,project,board,catalog,deliverable,revise=fa
   if(status.status==='not_applicable')throw Object.assign(new Error(code+' is not part of the plan for this document'),{status:409})
   const idx=info.steps.indexOf(stepId),prevStep=info.steps[idx-1],firstStep=idx===0
   // The run this step belongs to: the first step starts the next run unless the run in progress has already saved it.
-  const run=firstStep&&!(info.inProgress&&info.inRun.has(stepId))?info.latest+1:Math.max(info.latest,1)
+  const run=firstStep&&!(info.inProgress&&info.inRun.has(stepId))?info.top+1:Math.max(info.latest,1)
   const versionOf=async(stepCode,n)=>n?(await q('SELECT n,run,content,claims,fill,note,facts,created_at FROM ctis.version WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND n=$4',[project.id,docId,stepCode,n]))[0]:null
   const current=await versionOf(stepId,board.current.get(cell(docId,stepId))?.n)
   // The input: the step before this one in the same run; a revision's first step works on the version under revision.

@@ -169,7 +169,7 @@ function paper(){
     +' · <span class="pagecount tipcell" tabindex="0" data-pagecount data-tip="Page breaks are approximate: the browser does not lay out pages exactly as Word does. Download the file to see its pages.">Word file</span></span></div>'
     +'<div class="docxbody" data-docx aria-busy="true"><p class="muted">Opening the Word file…</p></div></article>'
   const open=data.threads.filter(t=>t.status==='open')
-  const markers=id=>open.filter(t=>t.anchor?.section===id).map(t=>'<button type="button" class="marker" style="'+tone(t.category)+'" data-focus-thread="'+t.number+'" aria-label="Open thread '+t.number+'">#'+t.number+'</button>').join('')
+  const markers=id=>open.filter(t=>t.anchor?.section===id).map(t=>'<button type="button" class="marker" style="'+tone(t.category)+'" data-focus-thread="'+E(tkey(t))+'" aria-label="Open thread '+E(tlabel(t))+'">'+E(tlabel(t))+'</button>').join('')
   const sup=v.supplied
   // A Style step made with the default layout shows the Word file's look (shared values); other steps keep the workspace look.
   const docStyle=data.step.type==='style'&&(v.catalog??[]).some(x=>x.id==='default'),sub=docStyle&&typeof v.fill?.subtitle==='string'&&v.fill.subtitle
@@ -224,6 +224,12 @@ function reviewList(card){
 // The reply box shows only after the Reply icon is pressed (or while a reply is being typed), so the list stays short.
 // Keys: a thread's number, or c:<id> for a checklist item or fact without a thread yet.
 const replyOpen=key=>ctx.replying?.has(String(key))||!!ctx.drafts[key]?.trim()
+// A thread's key: its deliverable and number. A version's comments come from every step of the document (VIEW-5), and each
+// step numbers its own threads, so actions go to the thread's own deliverable.
+const tkey=t=>(t.deliverable??ctx.code)+'#'+t.number
+const byKey=key=>ctx.data.threads.find(t=>tkey(t)===key)
+const splitKey=key=>{const i=String(key).lastIndexOf('#');return {deliverable:key.slice(0,i),number:+key.slice(i+1)}}
+const tlabel=t=>'#'+t.number+(t.deliverable&&t.deliverable!==ctx.code?' '+t.deliverable.split('-')[1]:'')
 const replyIcon=(key,label)=>'<button type="button" class="actionIcon" data-reply="'+E(key)+'" aria-label="Reply to '+E(label)+'" data-tip="Reply">'+icon('reply')+'</button>'
 // A checklist item or a fact without a thread yet: its result, and a reply box that opens its thread.
 function checkCard(x){
@@ -321,16 +327,16 @@ function sidebar(){
     const cat=t.category,meta=categories[cat],ai=t.kind==='finding',who=ai?'TrialAgents AI'+(t.source&&t.source!=='web'?' · '+t.source:''):t.actor_name
     const isOpen=t.status==='open',check=checkKey(t)
     const tip=label==='flagged'?'Can be completed later: it does not stop the document':label==='required'?'Needs an answer before the document moves on':'A person\'s comment: it needs an answer before the document moves on'
-    return '<article class="threadcard r-'+label+' '+(ai?'finding':'usercomment')+(ctx.focus===t.number?' selected':'')+(t.pending?' pending':'')+'" style="'+tone(cat)+'" data-thread="'+t.number+'"><div class="threadHead"><span class="personTile'+(ai?' auto':'')+'">'+(ai?icon('spark'):E(initials(t.actor_name)))+'</span><div><b>'+E(who)+'</b><div class="threadKind">'+icon(meta.icon)
-      +(t.status==='resolved'?'Resolved · ':'')+'<span class="sev '+label+'" title="'+tip+'">'+reviewLabel[label]+'</span>'+(ai&&cat!=='comment'?' · '+E(meta.label):'')+(check?' · '+E(check.startsWith('F')?'Fact':check):'')+'</div></div><button type="button" class="threadnum" data-focus-thread="'+t.number+'" title="Go to the text">#'+t.number+'</button></div>'
-      +(t.anchor?.quote?'<button class="anchorQuote" data-focus-thread="'+t.number+'">'+E(t.anchor.quote)+'</button>':'')
-      +(editing('comment',t.number)?editor('comment',t.number,t.text):'<p>'+inline(t.text)+(t.edited_at?' <small class="edited">(edited)</small>':'')+'</p>'+(t.mine&&isOpen&&!t.pending?editBtn('comment',t.number):''))
+    return '<article class="threadcard r-'+label+' '+(ai?'finding':'usercomment')+(ctx.focus===tkey(t)?' selected':'')+(t.pending?' pending':'')+'" style="'+tone(cat)+'" data-thread="'+E(tkey(t))+'"><div class="threadHead"><span class="personTile'+(ai?' auto':'')+'">'+(ai?icon('spark'):E(initials(t.actor_name)))+'</span><div><b>'+E(who)+'</b><div class="threadKind">'+icon(meta.icon)
+      +(t.status==='resolved'?'Resolved · ':'')+'<span class="sev '+label+'" title="'+tip+'">'+reviewLabel[label]+'</span>'+(ai&&cat!=='comment'?' · '+E(meta.label):'')+(check?' · '+E(check.startsWith('F')?'Fact':check):'')+'</div></div><button type="button" class="threadnum" data-focus-thread="'+E(tkey(t))+'" title="Go to the text">'+E(tlabel(t))+'</button></div>'
+      +(t.anchor?.quote?'<button class="anchorQuote" data-focus-thread="'+E(tkey(t))+'">'+E(t.anchor.quote)+'</button>':'')
+      +(editing('comment',tkey(t))?editor('comment',tkey(t),t.text):'<p>'+inline(t.text)+(t.edited_at?' <small class="edited">(edited)</small>':'')+'</p>'+(t.mine&&isOpen&&!t.pending?editBtn('comment',tkey(t)):''))
       +t.replies.map(r=>'<div class="reply'+(r.pending?' pending':'')+'"><b>'+E(r.by)+(r.source&&r.source!=='web'&&!/workspace$/.test(r.source)?' · '+E(r.source):'')+'</b>'
-        +(editing('reply',t.number+':'+r.id)?editor('reply',t.number+':'+r.id,r.text):'<p>'+inline(r.text)+(r.edited_at?' <small class="edited">(edited)</small>':'')+'</p>'+(r.mine&&isOpen&&!r.pending?editBtn('reply',t.number+':'+r.id):''))+'</div>').join('')
-      +(canComment&&isOpen&&!t.pending&&replyOpen(t.number)?'<form class="replyform" data-reply-form="'+t.number+'"><textarea name="text" rows="1" maxlength="4000" placeholder="Write a reply…" aria-label="Reply to #'+t.number+'">'+E(ctx.drafts[t.number]??'')+'</textarea><button class="sendbtn" aria-label="Send reply" title="Send reply (Enter)">'+icon('send')+'</button></form>':'')
+        +(editing('reply',tkey(t)+':'+r.id)?editor('reply',tkey(t)+':'+r.id,r.text):'<p>'+inline(r.text)+(r.edited_at?' <small class="edited">(edited)</small>':'')+'</p>'+(r.mine&&isOpen&&!r.pending?editBtn('reply',tkey(t)+':'+r.id):''))+'</div>').join('')
+      +(canComment&&isOpen&&!t.pending&&replyOpen(tkey(t))?'<form class="replyform" data-reply-form="'+E(tkey(t))+'"><textarea name="text" rows="1" maxlength="4000" placeholder="Write a reply…" aria-label="Reply to '+E(tlabel(t))+'">'+E(ctx.drafts[tkey(t)]??'')+'</textarea><button class="sendbtn" aria-label="Send reply" title="Send reply (Enter)">'+icon('send')+'</button></form>':'')
       +'<div class="threadFoot"><span>v'+t.version_n+(t.pending?' · saving…':'')+'</span>'+(canComment&&!t.pending?'<div class="threadacts">'+(isOpen
-        ?(replyOpen(t.number)?'':replyIcon(t.number,'#'+t.number))+'<button type="button" class="btn sm resolvebtn" data-resolve="'+t.number+'" title="Ignore it: the assistant does not ask again, keeps the default wording and leaves any missing detail blank">'+icon('check')+' Resolve</button>'
-        :'<button type="button" class="btn sm" data-reopen="'+t.number+'">'+icon('redo')+' Reopen</button>')+'</div>':'')+'</div></article>'
+        ?(replyOpen(tkey(t))?'':replyIcon(tkey(t),tlabel(t)))+'<button type="button" class="btn sm resolvebtn" data-resolve="'+E(tkey(t))+'" title="Ignore it: the assistant does not ask again, keeps the default wording and leaves any missing detail blank">'+icon('check')+' Resolve</button>'
+        :'<button type="button" class="btn sm" data-reopen="'+E(tkey(t))+'">'+icon('redo')+' Reopen</button>')+'</div>':'')+'</div></article>'
   }
   // What to do with the comments, in one line, above them.
   const replied=open.filter(t=>t.kind==='comment'||t.replies.length).length
@@ -475,7 +481,7 @@ function redrawSidebar(){
 // Comment numbers next to each section and the commented words, after threads change.
 function refreshMarkers(){
   const open=ctx.data.threads.filter(t=>t.status==='open')
-  const html=id=>open.filter(t=>t.anchor?.section===id).map(t=>'<button type="button" class="marker" style="'+tone(t.category)+'" data-focus-thread="'+t.number+'" aria-label="Open comment '+t.number+'">#'+t.number+'</button>').join('')
+  const html=id=>open.filter(t=>t.anchor?.section===id).map(t=>'<button type="button" class="marker" style="'+tone(t.category)+'" data-focus-thread="'+E(tkey(t))+'" aria-label="Open comment '+E(tlabel(t))+'">'+E(tlabel(t))+'</button>').join('')
   // In the rendered Word file the numbers stand at the start of each section, after its bookmark.
   const docx=$('#overlay [data-docx] .docxrender')
   if(docx)for(const b of bookmarks(docx)){
@@ -488,7 +494,7 @@ function refreshMarkers(){
   for(const sec of document.querySelectorAll('#overlay .para')){
     const tools=sec.querySelector('.paraline'),mine=open.filter(t=>t.anchor?.section===sec.dataset.section)
     let box=tools.querySelector('.inlinetools')
-    const html=mine.map(t=>'<button type="button" class="marker" style="'+tone(t.category)+'" data-focus-thread="'+t.number+'" aria-label="Open comment '+t.number+'">#'+t.number+'</button>').join('')
+    const html=mine.map(t=>'<button type="button" class="marker" style="'+tone(t.category)+'" data-focus-thread="'+E(tkey(t))+'" aria-label="Open comment '+E(tlabel(t))+'">'+E(tlabel(t))+'</button>').join('')
     if(!html){box?.remove();continue}
     if(!box){box=document.createElement('span');box.className='inlinetools';tools.append(box)}
     box.innerHTML=html
@@ -532,9 +538,21 @@ function backToPlan(msg){const refresh=ctx?.onChange;if(msg)toast(msg);closeModa
 // last thread resolved), never for a reply or an edit.
 function reviewed(r,msg){
   if(!ctx)return
-  if(r?.threads)ctx.data.threads=r.threads
-  const moved=r?.status&&JSON.stringify(r.status)!==JSON.stringify(ctx.data.status)
-  if(r?.status)ctx.data.status=r.status
+  // A version's list holds every step's comments: only those of the deliverable that changed are replaced (open ones, and
+  // those of the version shown), keeping where each stands in the text (anchor_state).
+  if(r?.threads){
+    const merged=ctx.data.threads_scope==='document',code=r.deliverable??ctx.code
+    if(!merged)ctx.data.threads=r.threads
+    else{
+      const run=ctx.data.version?.run,old=new Map(ctx.data.threads.map(t=>[tkey(t),t]))
+      const fresh=r.threads.map(t=>({...t,deliverable:code,step:code.split('-')[1]})).filter(t=>t.status==='open'||t.run==null||t.run===run)
+        .map(t=>{const a=old.get(tkey(t))?.anchor_state;return a&&t.status==='open'?{...t,anchor_state:a}:t})
+      ctx.data.threads=[...ctx.data.threads.filter(t=>t.deliverable!==code),...fresh]
+    }
+  }
+  const own=!r?.deliverable||r.deliverable===ctx.code
+  const moved=own&&r?.status&&JSON.stringify(r.status)!==JSON.stringify(ctx.data.status)
+  if(own&&r?.status)ctx.data.status=r.status
   if(msg)toast(msg)
   redrawSidebar();if(moved)ctx.onChange?.()
 }
@@ -665,10 +683,10 @@ document.addEventListener('click',async e=>{
     if(d.closeReader!==undefined)return closeModal()
     if(d.backReader!==undefined)return draw()
     if(d.goto){closeDrawer();ctx.code=d.goto;ctx.n=d.gotoN?+d.gotoN:undefined;history.replaceState(null,'','/?project='+ctx.project+'&deliverable='+d.goto);return load()}
-    if(d.focusThread){const t=ctx.data.threads.find(x=>x.number===+d.focusThread);ctx.focus=t.number;if(!['all',threadLabel(t)].includes(ctx.reviewFilter??'all'))ctx.reviewFilter='all';ctx.section=t.anchor?.section??ctx.section;redrawSidebar()
+    if(d.focusThread){const t=byKey(d.focusThread);if(!t)return;ctx.focus=tkey(t);if(!['all',threadLabel(t)].includes(ctx.reviewFilter??'all'))ctx.reviewFilter='all';ctx.section=t.anchor?.section??ctx.section;redrawSidebar()
       document.querySelectorAll('#overlay .para.activePara').forEach(x=>x.classList.remove('activePara'))
       const sec=sectionEl(ctx.section??'');sec?.classList.add('activePara');sec?.scrollIntoView({block:'nearest'})
-      $('[data-thread="'+t.number+'"]')?.scrollIntoView({block:'nearest'});return}
+      $('[data-thread="'+CSS.escape(tkey(t))+'"]')?.scrollIntoView({block:'nearest'});return}
     if(d.reply!==undefined){const key=d.reply;ctx.replying.add(key);redrawSidebar()
       $(key.startsWith('c:')?'[data-check-reply="'+CSS.escape(key.slice(2))+'"] textarea':'[data-reply-form="'+CSS.escape(key)+'"] textarea')?.focus();return}
     if(d.newThread!==undefined){ctx.compose={};return redrawSidebar()}
@@ -676,10 +694,10 @@ document.addEventListener('click',async e=>{
     if(d.history!==undefined){ctx.history=!ctx.history;return redrawSidebar()}
     if(d.edit){ctx.editing={kind:d.edit,id:d.id};redrawSidebar();$('[data-edit-form] textarea')?.focus();return}
     if(d.cancelEdit!==undefined){ctx.editing=null;return redrawSidebar()}
-    if(d.resolve){const number=+d.resolve
-      return await optimistic(ts=>{const t=ts.find(x=>x.number===number);t.status='resolved'},()=>write('thread.resolve',{project:ctx.project,input:{deliverable:ctx.code,number}}),'Resolved #'+number)}
-    if(d.reopen){const number=+d.reopen
-      return await optimistic(ts=>{const t=ts.find(x=>x.number===number);t.status='open'},()=>write('thread.reopen',{project:ctx.project,input:{deliverable:ctx.code,number}}),'Reopened #'+number)}
+    if(d.resolve){const key=d.resolve,{deliverable,number}=splitKey(key)
+      return await optimistic(ts=>{const t=ts.find(x=>tkey(x)===key);t.status='resolved'},()=>write('thread.resolve',{project:ctx.project,input:{deliverable,number}}),'Resolved #'+number)}
+    if(d.reopen){const key=d.reopen,{deliverable,number}=splitKey(key)
+      return await optimistic(ts=>{const t=ts.find(x=>tkey(x)===key);t.status='open'},()=>write('thread.reopen',{project:ctx.project,input:{deliverable,number}}),'Reopened #'+number)}
     if(d.continueRun){
       const r=await write('run.continue',{project:ctx.project,input:{document:d.continueRun}})
       const msg=host!=='browser'?continueMessage(d.continueRun):null
@@ -714,7 +732,7 @@ document.addEventListener('click',async e=>{
         if(ctx!==c)return
         // One at a time: the server takes the project's lock for each, and the last answer then holds every reply.
         for(const [k,text] of Object.entries(c.drafts).filter(([,t])=>t.trim())){
-          const r=await write('thread.reply',{project:c.project,input:{deliverable:c.code,...(k.startsWith('c:')?{check:k.slice(2)}:{number:+k}),text:text.trim()}})
+          const r=await write('thread.reply',{project:c.project,input:{...(k.startsWith('c:')?{deliverable:c.code,check:k.slice(2)}:splitKey(k)),text:text.trim()}})
           delete c.drafts[k];if(ctx===c)reviewed(r)
         }
         if(ctx!==c)return
@@ -772,11 +790,11 @@ document.addEventListener('submit',async e=>{
   const form=e.target
   if(form.dataset.replyForm){
     e.preventDefault()
-    const number=+form.dataset.replyForm,text=form.text.value.trim();if(!text)return
-    delete ctx.drafts[number];ctx.replying.delete(String(number))
-    try{await optimistic(ts=>ts.find(x=>x.number===number).replies.push({text,by:me(),pending:true}),
-      ()=>write('thread.reply',{project:ctx.project,input:{deliverable:ctx.code,number,text}}),'Reply added')}
-    catch(err){ctx.drafts[number]=text;redrawSidebar();toast(err.message)}
+    const key=form.dataset.replyForm,{deliverable,number}=splitKey(key),text=form.text.value.trim();if(!text)return
+    delete ctx.drafts[key];ctx.replying.delete(key)
+    try{await optimistic(ts=>ts.find(x=>tkey(x)===key).replies.push({text,by:me(),pending:true}),
+      ()=>write('thread.reply',{project:ctx.project,input:{deliverable,number,text}}),'Reply added')}
+    catch(err){ctx.drafts[key]=text;redrawSidebar();toast(err.message)}
     return
   }
   // A reply to a checklist item or a fact: the server opens its thread (flagged) and answers with the threads.
@@ -792,13 +810,14 @@ document.addEventListener('submit',async e=>{
   }
   if(form.dataset.editForm){
     e.preventDefault()
-    const text=form.text.value.trim(),[number,reply]=String(form.dataset.id).split(':').map(Number);if(!text)return
+    const id=String(form.dataset.id),cut=id.lastIndexOf(':'),hasReply=form.dataset.editForm==='reply'
+    const key=hasReply?id.slice(0,cut):id,reply=hasReply?+id.slice(cut+1):null,{deliverable,number}=splitKey(key),text=form.text.value.trim();if(!text)return
     ctx.editing=null
     try{
-      if(form.dataset.editForm==='comment')await optimistic(ts=>{const t=ts.find(x=>x.number===number);t.text=text;t.edited_at=new Date().toISOString()},
-        ()=>write('comment.edit',{project:ctx.project,input:{deliverable:ctx.code,number,text}}),'Comment updated')
-      else await optimistic(ts=>{const r=ts.find(x=>x.number===number).replies.find(x=>x.id===reply);r.text=text;r.edited_at=new Date().toISOString()},
-        ()=>write('reply.edit',{project:ctx.project,input:{deliverable:ctx.code,number,reply,text}}),'Reply updated')
+      if(form.dataset.editForm==='comment')await optimistic(ts=>{const t=ts.find(x=>tkey(x)===key);t.text=text;t.edited_at=new Date().toISOString()},
+        ()=>write('comment.edit',{project:ctx.project,input:{deliverable,number,text}}),'Comment updated')
+      else await optimistic(ts=>{const r=ts.find(x=>tkey(x)===key).replies.find(x=>x.id===reply);r.text=text;r.edited_at=new Date().toISOString()},
+        ()=>write('reply.edit',{project:ctx.project,input:{deliverable,number,reply,text}}),'Reply updated')
     }catch(err){toast(err.message)}
     return
   }
@@ -806,9 +825,9 @@ document.addEventListener('submit',async e=>{
     e.preventDefault()
     const text=form.text.value.trim(),c=ctx.compose??{},v=ctx.data.version
     const anchor={...(c.section?{section:c.section}:{}),...(c.quote?{quote:c.quote}:{})}
-    const next=Math.max(0,...ctx.data.threads.map(t=>t.number))+1
+    const next=Math.max(0,...ctx.data.threads.filter(t=>(t.deliverable??ctx.code)===ctx.code).map(t=>t.number))+1
     ctx.compose=null
-    try{await optimistic(ts=>ts.push({number:next,kind:'comment',category:'comment',version_n:v.n,anchor,text,status:'open',actor_name:me(),source:'web',replies:[],mine:true,pending:true}),
+    try{await optimistic(ts=>ts.push({number:next,...(ctx.data.threads_scope==='document'?{deliverable:ctx.code}:{}),kind:'comment',category:'comment',version_n:v.n,anchor,text,status:'open',actor_name:me(),source:'web',replies:[],mine:true,pending:true}),
       ()=>write('comment.create',{project:ctx.project,input:{deliverable:ctx.code,version:v.n,text,anchor}}),'Comment added')}
     catch(err){ctx.compose=c;redrawSidebar();const out=$('#threadform output');if(out)out.textContent=err.message;const t=$('#thread-text');if(t)t.value=text}
   }

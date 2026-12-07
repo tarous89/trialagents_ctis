@@ -64,7 +64,8 @@ test('Deliverable: threads, comment, resolve; checkpoints from History; Revise a
   await page.click('[data-new-thread]');await page.fill('#thread-text','Check the reimbursement wording against the manual.')
   await page.click('#threadform button.primary')
   await page.waitForFunction(()=>document.querySelectorAll('.threadcard').length===4)
-  await page.click('[data-thread="4"] [data-resolve="4"]')
+  // REV-3 (§12): thread keys carry the deliverable, because the final step lists the comments of every step.
+  await page.click('[data-thread="D04-QC#4"] [data-resolve="D04-QC#4"]')
   await page.waitForFunction(()=>document.querySelectorAll('.threadcard').length===3)
   // Source QC: one Review list; verified facts are a count with a filter; each fact is underlined and shows its source.
   assert.deepEqual(await page.locator('.fact').evaluateAll(f=>[...new Set(f.map(x=>x.dataset.claim))]),['1','0'],'Source QC underlines each fact, across bold text too')

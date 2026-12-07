@@ -309,3 +309,19 @@ CREATE TABLE IF NOT EXISTS ctis.run_state (
 );
 -- BOARD-6: a document the plan decided is not required, with the reason; the owner or an editor can change it.
 ALTER TABLE ctis.document ADD COLUMN IF NOT EXISTS not_required text;
+
+-- Release 3 (document view and review).
+-- COM-1: the default an assistant comment assumed, shown with it.
+ALTER TABLE ctis.thread ADD COLUMN IF NOT EXISTS assumed text;
+-- REV-7: a team comment a revision addressed is marked "Addressed in vN" and left for a person to resolve.
+ALTER TABLE ctis.thread ADD COLUMN IF NOT EXISTS addressed_in integer;
+-- REV-3: the answers (reply ids) a revision request includes, next to its threads.
+ALTER TABLE ctis.revision_request ADD COLUMN IF NOT EXISTS answers jsonb NOT NULL DEFAULT '[]';
+-- REV-11: a run a person cancelled. Its checkpoints stay in History; the previous version stays current; the next run
+-- takes the next number.
+CREATE TABLE IF NOT EXISTS ctis.run_cancel (
+ project_id uuid NOT NULL, document_id text NOT NULL, run integer NOT NULL,
+ actor text NOT NULL, actor_name text NOT NULL DEFAULT '', at timestamptz NOT NULL DEFAULT now(),
+ PRIMARY KEY(project_id,document_id,run),
+ FOREIGN KEY(project_id,document_id) REFERENCES ctis.document ON DELETE CASCADE
+);

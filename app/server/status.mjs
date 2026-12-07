@@ -33,19 +33,25 @@ export const generated=d=>!!d&&!d.supplied&&!d.not_required
 // latest run has saved, and the step a run in progress needs next (after the furthest step it saved).
 export function runInfo(board,documentId){
   const steps=applicableSteps(board,documentId).map(s=>s.id),last=steps.at(-1)
-  const list=board.versions?.get(documentId)??[]
+  // REV-11: a cancelled run keeps its checkpoints (History) but is not the run in progress; the next run takes the next
+  // number (top+1).
+  const all=board.versions?.get(documentId)??[],cancelled=board.cancelled?.get(documentId)
+  const list=cancelled?all.filter(v=>!cancelled.has(v.run)):all
+  const top=Math.max(0,...all.map(v=>v.run??0))
   const latest=Math.max(0,...list.map(v=>v.run??0))
   const complete=last?Math.max(0,...list.filter(v=>v.step===last).map(v=>v.run??0)):0
   const inRun=new Map();for(const v of list)if(v.run===latest&&(inRun.get(v.step)??0)<v.n)inRun.set(v.step,v.n)
   const inProgress=latest>complete
   const furthest=Math.max(-1,...steps.map((s,i)=>inRun.has(s)?i:-1))
   const next=inProgress?steps[furthest+1]??null:null
-  return {steps,last,latest,complete,inRun,inProgress,next}
+  // Each step's latest version outside cancelled runs (what the step cells show).
+  const shown=new Map();for(const v of list)if((shown.get(v.step)?.n??0)<v.n)shown.set(v.step,{n:v.n,run:v.run})
+  return {steps,last,latest,complete,inRun,inProgress,next,top,shown}
 }
 // The run state, if it belongs to the document's current or next run: fresh (Running), stale (Paused) or failed.
 export function runState(board,documentId,info=runInfo(board,documentId)){
   const st=board.runState?.get(documentId)
-  if(!st||st.run<info.latest||(st.run>info.latest+1))return null
+  if(!st||st.run<info.latest||(st.run>info.top+1)||board.cancelled?.get(documentId)?.has(st.run))return null
   const fresh=(board.now??Date.now())-new Date(st.at).getTime()<PAUSE_MS
   return {run:st.run,step:st.step_id,at:st.at,fresh,failed:!!st.failed,refused:st.refused??0,reason:st.reason||''}
 }
@@ -110,7 +116,7 @@ export function documentStatuses(board,documentId){
   const d=docOf(board,documentId),info=runInfo(board,documentId),st=runState(board,documentId,info)
   const applicable=new Set(info.steps)
   return board.steps.map(s=>{
-    const cur=board.current.get(cell(documentId,s.id))
+    const cur=board.cancelled?.get(documentId)?info.shown.get(s.id):board.current.get(cell(documentId,s.id))
     const base={step:s.id,version:cur?.n??null,run:cur?.run??null,...(referenceChanged(board,documentId,s.id)?{referenceChanged:true}:{})}
     if(!applicable.has(s.id)||d?.not_required)return {...base,status:NOT_APPLICABLE}
     // A supplied document: its file is recorded on its first step; no step runs on it (BOARD-5).
@@ -150,7 +156,7 @@ export function finalStatus(board,documentId){
   const counts={open:blockingCount(board,documentId)+flaggedCount(board,documentId),blocking:blockingCount(board,documentId)}
   const prev=fin?{version:fin.n,run:info.complete}:{}
   // A run in progress (saved steps of a run not finished), or one just started (its first step context read).
-  const starting=st&&st.run>info.latest&&(st.fresh||st.failed)
+  const starting=st&&st.run>info.top&&(st.fresh||st.failed)
   if(info.inProgress||starting){
     const run=info.inProgress?info.latest:st.run
     const status=st?.failed?FAILED:st?.fresh?(info.complete?REVISION_RUNNING:RUNNING):PAUSED
@@ -245,8 +251,8 @@ export function nextStep(board,{prefer}={}){
     const d=gen.find(x=>x.id===r.document)
     if(d&&openRevision(board,d.id)){
       const info=runInfo(board,d.id),st=runState(board,d.id,info)
-      if(st?.failed&&st.run>info.latest)continue
-      return at(d,info.steps[0],{revise:true,run:info.latest+1})
+      if(st?.failed&&st.run>info.top)continue
+      return at(d,info.steps[0],{revise:true,run:info.top+1})
     }
   }
   const summary={approved:[],readyForReview:[],revisionRequested:[],failed:[],needsSource:[],toBeSupplied:[],toRedact:[],outdated:[]}
@@ -254,7 +260,7 @@ export function nextStep(board,{prefer}={}){
     if(d.not_required)continue
     if(toBeSupplied(board,d)){summary.toBeSupplied.push(d.id);continue}
     const info=runInfo(board,d.id),st=runState(board,d.id,info)
-    if(generated(d)&&st?.failed&&(info.inProgress||st.run>info.latest)){summary.failed.push({document:d.id,deliverable:d.id+'-'+st.step,reason:st.reason});continue}
+    if(generated(d)&&st?.failed&&(info.inProgress||st.run>info.top)){summary.failed.push({document:d.id,deliverable:d.id+'-'+st.step,reason:st.reason});continue}
     if(generated(d)&&!info.latest&&info.steps.length){
       const src=needsSource(board,d)
       if(src){summary.needsSource.push({document:d.id,source:src});continue}

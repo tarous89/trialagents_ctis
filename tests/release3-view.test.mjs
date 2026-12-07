@@ -38,6 +38,7 @@ test('VIEW-1, VER-4: the rendered view holds every section of the stored .docx i
   assert.match(await page.locator('[data-pagecount]').getAttribute('data-tip'),/approximate/)
   // A comment anchored to a section shows its number at that section in the rendered file.
   const thread=read.threads.find(t=>t.status==='open'&&t.anchor?.section)
-  if(thread)assert.ok(await page.locator('#overlay [data-docx] .docxmarkers [data-focus-thread="'+thread.number+'"]').count()===1)
+  assert.ok(thread,'the comments of every step of the version are listed');assert.equal(thread.deliverable,'D04-QC')
+  assert.equal(await page.locator('#overlay [data-docx] .docxmarkers [data-focus-thread="'+thread.deliverable+'#'+thread.number+'"]').count(),1)
   assert.deepEqual(errors,[])
 })

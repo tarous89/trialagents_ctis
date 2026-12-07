@@ -150,7 +150,7 @@ test(assistant+' shows the workspace, runs app-only requests and sends workflow 
   const ownCard=frame.locator('.threadcard.usercomment:has-text("own wording")')
   await ownCard.locator('[data-resolve]').click();await ownCard.waitFor({state:'detached'})
   await new Promise(r=>setTimeout(r,300))
-  assert.equal((await store(user,{op:'deliverable.read',project:ids.ex101,input:{deliverable:'D04-ST'}})).threads.find(t=>t.number===mine.number).status,'resolved')
+  assert.equal((await store(user,{op:'deliverable.read',project:ids.ex101,input:{deliverable:'D04-ST'}})).threads.find(t=>t.deliverable==='D04-ST'&&t.number===mine.number).status,'resolved')
   // Each change is one request; the document is never read again. The plan behind is refreshed only when a step's
   // status moves, and none did here (the step still has open findings).
   // The change check (workspace.stamp) sees only this view's own changes: it reads nothing again.
