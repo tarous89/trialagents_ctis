@@ -103,7 +103,8 @@ export const inputs={
   'plan.save':z.strictObject({
     documents:z.array(z.strictObject({id:documentId,name,part:z.enum(['I','II']),country:z.union([country,z.literal('EU')]),language:z.string().regex(/^[a-z]{2}$/),
       variant:text(100).default(''),code:z.string().regex(/^([A-Za-z0-9][A-Za-z0-9_.-]{0,60})?$/,'use the regulatory code, for example L1_SIS-ICF').default(''),filename:text(200).default(''),catalog:z.record(z.string(),z.string()).default({}),
-      population:text(60).default(''),based_on:documentId.optional(),supplied:z.boolean().default(false),redact:z.boolean().optional(),not_required:text(500).nullable().optional()})).max(300),
+      population:text(60).default(''),based_on:documentId.optional(),supplied:z.boolean().default(false),redact:z.boolean().optional(),not_required:text(500).nullable().optional(),
+      source_rule:z.enum(['supplied','generate','generate_if_missing','check_applicability']).optional()})).max(300),
     planning:planning.optional(),
     steps:z.array(z.strictObject({id:stepId.optional(),type:z.enum(Object.keys(stepTypes)),name:text(100).optional(),instruction:text(4000).default(''),paused:z.boolean().default(false)})).min(1).max(20),
     not_applicable:z.array(z.strictObject({document:documentId,step:stepId})).max(3000).default([])

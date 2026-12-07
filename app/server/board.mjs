@@ -5,7 +5,7 @@ import {assignRuns} from './runs.mjs'
 export async function loadBoard(q,project){
   const id=project.id
   const [documents,steps,na,current,issues,approvals,redactions,files,deviations,revisions,versions,runState,cancelled]=await Promise.all([
-    q('SELECT id,name,part,country,language,variant,code,filename,position,catalog,population,based_on,supplied,redact,not_required FROM ctis.document WHERE project_id=$1 AND removed_at IS NULL ORDER BY position',[id]),
+    q('SELECT id,name,part,country,language,variant,code,filename,position,catalog,population,based_on,supplied,redact,not_required,source_rule FROM ctis.document WHERE project_id=$1 AND removed_at IS NULL ORDER BY position',[id]),
     q('SELECT id,type,name,instruction,position,paused FROM ctis.step WHERE project_id=$1 AND removed_at IS NULL ORDER BY position',[id]),
     q('SELECT document_id,step_id FROM ctis.cell_na WHERE project_id=$1',[id]),
     q('SELECT DISTINCT ON (document_id,step_id) document_id,step_id,n,run,basis,reference,supplied,compared,created_at,source FROM ctis.version WHERE project_id=$1 ORDER BY document_id,step_id,n DESC',[id]),

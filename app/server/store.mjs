@@ -445,7 +445,7 @@ const ops={
     const p=await one(q,`INSERT INTO ctis.project(id,owner_id,code,name,sponsor,phase,submission_type,eu_ct_number,countries,duplicated_from,plan_rev)
       SELECT $2,owner_id,coalesce($3,code),coalesce($4,name||' (copy)'),sponsor,phase,submission_type,'',countries,id,1 FROM ctis.project WHERE id=$1 RETURNING *`,[src.id,id,c.input.code??null,c.input.name??null])
     await q('INSERT INTO ctis.project_resource SELECT $2,resource_id FROM ctis.project_resource WHERE project_id=$1',[src.id,id])
-    await q('INSERT INTO ctis.document(project_id,id,name,part,country,language,variant,code,filename,position,catalog,population,based_on,supplied,redact) SELECT $2,id,name,part,country,language,variant,code,filename,position,catalog,population,based_on,supplied,redact FROM ctis.document WHERE project_id=$1 AND removed_at IS NULL',[src.id,id])
+    await q('INSERT INTO ctis.document(project_id,id,name,part,country,language,variant,code,filename,position,catalog,population,based_on,supplied,redact,not_required,source_rule) SELECT $2,id,name,part,country,language,variant,code,filename,position,catalog,population,based_on,supplied,redact,not_required,source_rule FROM ctis.document WHERE project_id=$1 AND removed_at IS NULL',[src.id,id])
     await q('INSERT INTO ctis.step(project_id,id,type,name,instruction,position,paused) SELECT $2,id,type,name,instruction,position,paused FROM ctis.step WHERE project_id=$1 AND removed_at IS NULL',[src.id,id])
     await q('INSERT INTO ctis.cell_na SELECT $2,n.document_id,n.step_id FROM ctis.cell_na n JOIN ctis.document d ON d.project_id=$2 AND d.id=n.document_id JOIN ctis.step s ON s.project_id=$2 AND s.id=n.step_id WHERE n.project_id=$1',[src.id,id])
     await q('INSERT INTO ctis.document_resource_override SELECT $2,o.document_id,o.resource_id,o.op FROM ctis.document_resource_override o JOIN ctis.document d ON d.project_id=$2 AND d.id=o.document_id WHERE o.project_id=$1',[src.id,id])
@@ -479,6 +479,12 @@ const ops={
       // state's language), which may carry that member state's code. Part II is always one member state.
       check(d.part==='I'||d.country!=='EU',d.id+': Part II documents use a member state code, not EU')
     }
+    // P1-1: every Part I document carries its source rule (from the Part I checklist when the plan does not give it).
+    const partI=await currentCatalog(q)
+    for(const d of documents){
+      if(d.part!=='I')continue
+      d.source_rule??=partI.sourceRule(d,{submission_type:c.access.project.submission_type})??undefined
+    }
     // Populations and reference documents: a document's population is one of the plan's populations,
     // and it may be adapted from another document of the plan (no cycles).
     const pops=new Set((planning?.populations??c.access.project.planning?.populations??[]).map(p=>p.id))
@@ -505,12 +511,12 @@ const ops={
         [pid,s.id,s.type,s.name||stepNames[s.type],s.instruction,i,s.paused])
     await q('UPDATE ctis.step SET removed_at=now() WHERE project_id=$1 AND removed_at IS NULL AND NOT (id=ANY($2))',[pid,[...taken]])
     for(const [i,d] of documents.entries())
-      await q(`INSERT INTO ctis.document(project_id,id,name,part,country,language,variant,code,filename,position,catalog,population,based_on,supplied,redact,not_required) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
+      await q(`INSERT INTO ctis.document(project_id,id,name,part,country,language,variant,code,filename,position,catalog,population,based_on,supplied,redact,not_required,source_rule) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$18)
         ON CONFLICT(project_id,id) DO UPDATE SET name=EXCLUDED.name,part=EXCLUDED.part,country=EXCLUDED.country,language=EXCLUDED.language,variant=EXCLUDED.variant,
           code=EXCLUDED.code,filename=EXCLUDED.filename,position=EXCLUDED.position,catalog=EXCLUDED.catalog,population=EXCLUDED.population,based_on=EXCLUDED.based_on,
-          supplied=EXCLUDED.supplied,redact=EXCLUDED.redact,removed_at=NULL,
+          supplied=EXCLUDED.supplied,redact=EXCLUDED.redact,source_rule=EXCLUDED.source_rule,removed_at=NULL,
           not_required=CASE WHEN $17 THEN EXCLUDED.not_required ELSE ctis.document.not_required END`,
-        [pid,d.id,d.name,d.part,d.country,d.language,d.variant,d.code,d.filename,i,json(d.catalog),d.population,d.based_on??null,d.supplied,d.redact??null,d.not_required??null,d.not_required!==undefined])
+        [pid,d.id,d.name,d.part,d.country,d.language,d.variant,d.code,d.filename,i,json(d.catalog),d.population,d.based_on??null,d.supplied,d.redact??null,d.not_required??null,d.not_required!==undefined,d.source_rule??null])
     await q('UPDATE ctis.document SET removed_at=now() WHERE project_id=$1 AND removed_at IS NULL AND NOT (id=ANY($2))',[pid,[...docIds]])
     await q('DELETE FROM ctis.cell_na WHERE project_id=$1',[pid])
     for(const x of na)await q('INSERT INTO ctis.cell_na VALUES($1,$2,$3) ON CONFLICT DO NOTHING',[pid,x.document,x.step])

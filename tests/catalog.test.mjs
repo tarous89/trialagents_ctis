@@ -21,9 +21,9 @@ version: 1.0
 effective: 2026-01-01
 use_when: Every CTIS application.
 documents:
-  - {code: D1_protocol-synopsis, name: Protocol synopsis, required: always}
-  - {code: B1_cover-letter, name: Cover letter, required: always, submission_types: [initial, substantial-modification]}
-  - {code: B2_modification-description, name: Description of the modification, required: always, submission_types: [substantial-modification]}`)},
+  - {code: D1_protocol-synopsis, name: Protocol synopsis, required: always, source_rule: generate}
+  - {code: B1_cover-letter, name: Cover letter, required: always, submission_types: [initial, substantial-modification], source_rule: generate}
+  - {code: B2_modification-description, name: Description of the modification, required: always, submission_types: [substantial-modification], source_rule: generate}`)},
   {path:'planning/DE.md',text:md(`
 id: DE
 name: Germany Part II planning checklist (fictional example)

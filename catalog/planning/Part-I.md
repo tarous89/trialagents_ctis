@@ -15,6 +15,7 @@ documents:
   required: always
   languages: [en]
   provided_by: either
+  source_rule: generate
   national_notes: 'CTIS title: B1_Cover letter_<EU CT number> (B1_Cover letter_SM_<EU CT number> for a substantial modification). Uploaded in the Form section. Not published. Some member states also need it in their language (see the national-language row).'
 - code: B1_cover-letter
   name: Cover letter in a national language
@@ -22,12 +23,14 @@ documents:
   required: conditional
   condition: The plan includes Bulgaria, Croatia, Greece, Hungary, Slovakia or Slovenia (one per member state; Q&A v7.4 Annex II).
   provided_by: either
+  source_rule: generate
   national_notes: 'Variant = member state code. Adapted from the English cover letter (based_on), translated, keeping its content.'
 - code: D1_protocol
   name: Protocol
   required: always
   languages: [en]
   provided_by: sponsor
+  source_rule: supplied
   national_notes: 'CTIS title: D1_Protocol_<EU CT number> (D1_Master protocol_<EU CT number>_<protocol ID> for a master protocol). Published: needs a redacted version for publication. Greece also needs the protocol in Greek.'
 - code: D1_protocol
   name: Protocol in Greek
@@ -36,12 +39,14 @@ documents:
   condition: The plan includes Greece (Q&A v7.4 Annex II). Confirm with the sponsor whether Greece's current guidance still asks for the full protocol in Greek.
   languages: [el]
   provided_by: either
+  source_rule: generate_if_missing
   national_notes: 'Variant GR, country GR, language el. A full Greek translation of the English protocol version submitted (based_on the English protocol, stored as a source with its file). Published: needs a redacted version for publication.'
 - code: D1_protocol-synopsis
   name: Protocol synopsis
   required: always
   languages: [en]
   provided_by: either
+  source_rule: generate
   national_notes: 'CTIS title: D1_Protocol synopsis_<EU CT number>. Published: needs a redacted version for publication. Must match the protocol version submitted.'
 - code: D1_protocol-synopsis
   name: Protocol synopsis in a national language
@@ -49,6 +54,7 @@ documents:
   required: conditional
   condition: 'The plan includes one of these member states (Q&A v7.4 Annex II). Belgium: in each of French, Dutch and German. Czechia and Hungary: a scientific summary of the protocol in the national language. Not needed for DK, EE, FI, DE, IE, LV, LU.'
   provided_by: either
+  source_rule: generate_if_missing
   national_notes: 'CTIS title: D1_Protocol synopsis_<MS>_<EU CT number>_<LANGUAGE>. Variant = member state code. Adapted from the approved English synopsis (based_on) unless the sponsor supplies it. Same content and version as the English synopsis.'
 - code: D2_protocol-modification
   name: Protocol modification documents
@@ -56,12 +62,14 @@ documents:
   condition: Substantial modification of the protocol.
   submission_types: [substantial-modification]
   provided_by: sponsor
+  source_rule: supplied
   national_notes: 'CTIS title: D2_Protocol modification nr_<NUMBER>_<EU CT number>. Clean and tracked versions of the changed protocol go in D1.'
 - code: D3_DSMB-charter
   name: Data safety monitoring committee charter
   required: conditional
   condition: The protocol has a data safety monitoring board or committee.
   provided_by: sponsor
+  source_rule: supplied
   national_notes: 'CTIS title: D3_DSMB Charter_<EU CT number>. Not published; keep members'' personal data to what is necessary.'
 - code: D4_patient-facing-document
   name: Patient-facing document for a primary or secondary endpoint
@@ -69,7 +77,8 @@ documents:
   required: conditional
   condition: 'The protocol''s primary or secondary endpoints use a document the participant completes or reads: questionnaires, diaries, rating scales, patient cards (Q&A v7.4 §1.24). Documents for other endpoints are not submitted; recruitment material is Part II (K), and the information sheet and consent form are Part II (L).'
   languages: [en]
-  provided_by: sponsor
+  provided_by: either
+  source_rule: generate_if_missing
   national_notes: 'CTIS title: D4_Patient-facing document_<TYPE>_ENG. In English in Part I (or the national language in a mononational trial). Published with the protocol: needs a redacted version for publication. Translations go in Part II of each member state that requires them (R2_Patient-facing document_<TYPE>_<COUNTRY>_<LANGUAGE>), not here; they are not published.'
 - code: E1_IB
   name: Investigator's brochure
@@ -77,12 +86,14 @@ documents:
   condition: For every investigational medicinal product without an SmPC used within its authorisation.
   languages: [en]
   provided_by: sponsor
+  source_rule: supplied
   national_notes: 'CTIS title: E1_IB_<PRODUCT>. English is accepted in every member state. Not published.'
 - code: E2_SmPC
   name: Summary of product characteristics
   required: conditional
   condition: An authorised product whose SmPC serves as reference safety information instead of an IB.
   provided_by: sponsor
+  source_rule: supplied
   national_notes: 'CTIS title: E2_SmPC_<PRODUCT>. Published (a version for publication is uploaded; personal data is not expected).'
 - code: F1_MIA
   name: Manufacturing and import authorisation
@@ -90,6 +101,7 @@ documents:
   condition: 'CTR Annex I section F: the investigational product is not authorised in the Union, or is modified, and is manufactured or imported in the Union.'
   languages: [en]
   provided_by: sponsor
+  source_rule: supplied
   national_notes: 'CTIS title: F1_MIA_<PRODUCT>_<MANUFACTURER>. Not published.'
 - code: F2_QP-GMP-declaration
   name: QP declaration on GMP
@@ -97,11 +109,13 @@ documents:
   condition: 'CTR Annex I section F: the investigational product is manufactured outside the Union (certification by the qualified person that manufacturing complies with GMP at least equivalent to EU GMP).'
   languages: [en]
   provided_by: sponsor
+  source_rule: check_applicability
   national_notes: 'CTIS title: F2_QP GMP declaration_<PRODUCT>_<MANUFACTURER>. Not published.'
 - code: F3_other-statement
   name: Other GMP statement or licence
   required: optional
   provided_by: sponsor
+  source_rule: supplied
   national_notes: 'CTIS title: F3_Other statement or licence_<PRODUCT>_<MANUFACTURER>.'
 - code: G1_IMPD-Q
   name: IMPD – quality (full or simplified)
@@ -109,6 +123,7 @@ documents:
   condition: Every investigational medicinal product (and placebo, quality only), unless a justification for not submitting it applies.
   languages: [en]
   provided_by: sponsor
+  source_rule: supplied
   national_notes: 'CTIS title: G1_IMPD_Q_<PRODUCT> or G1_Simplified IMPD_Q_<PRODUCT>. Not published.'
 - code: G1_IMPD-SE
   name: IMPD – safety and efficacy (full or simplified)
@@ -116,6 +131,7 @@ documents:
   condition: Every investigational medicinal product without an IB covering the data, unless a simplified IMPD or a justification applies.
   languages: [en]
   provided_by: sponsor
+  source_rule: supplied
   national_notes: 'CTIS title: G1_IMPD_E-S_<PRODUCT> or G1_Simplified IMPD_E-S_<PRODUCT>. Not published.'
 - code: H1_AxMPD
   name: Auxiliary medicinal product dossier
@@ -123,6 +139,7 @@ documents:
   condition: An auxiliary medicinal product that is not authorised in the Union, or is used outside its authorisation.
   languages: [en]
   provided_by: sponsor
+  source_rule: supplied
   national_notes: 'CTIS title: H1_AxMPD_<PRODUCT>. Not published.'
 - code: I1_scientific-advice
   name: Scientific advice summary
@@ -130,6 +147,7 @@ documents:
   condition: Scientific advice was given on the trial by EMA or a national authority.
   languages: [en]
   provided_by: sponsor
+  source_rule: supplied
   national_notes: 'CTIS title: I1_Scientific advice summary_<ORGANISATION> (I1_Scientific advice quality_<ORGANISATION> for quality advice). Not published.'
 - code: I2_PIP
   name: Paediatric investigation plan opinion or decision
@@ -137,12 +155,14 @@ documents:
   condition: The trial is part of an agreed paediatric investigation plan.
   languages: [en]
   provided_by: sponsor
+  source_rule: check_applicability
   national_notes: 'CTIS title: I2_Paediatric committee opinion or I3_EMA PIP decision_<AGENCY>. Not published.'
 - code: J1_label-IMP
   name: Labelling of the investigational medicinal product
   required: always
   languages: [en]
   provided_by: either
+  source_rule: generate_if_missing
   national_notes: 'CTIS title: J1_Label IMP_<PRODUCT>_<LANGUAGE>. Content of the labelling per CTR Annex VI. Not published. National-language versions: see the next row.'
 - code: J1_label-IMP
   name: Labelling of the investigational medicinal product in a national language
@@ -150,12 +170,14 @@ documents:
   required: conditional
   condition: 'Every member state in the plan except Ireland (Q&A v7.4 Annex II). Finland: Finnish, and Swedish too if Swedish-speaking participants are recruited. Belgium: French, Dutch and German. Luxembourg: at least two national languages. English-only labelling for a product administered by a physician or qualified healthcare personnel according to the protocol (not handed to the participant) is accepted in HR, EE, FR, HU, IS, LV, LT, NL, NO, RO, SI, ES and SE; in AT where they are healthcare professionals with sufficient English, stated in the protocol; in BE, BG and DK when the product is also administered at the trial site; BG, DE and GR require the physician to be a member of the investigating team; CY, GR and PT decide case by case outside public health emergencies; CZ, IT and LU accept it only in emergencies; FI, PL and SK always need their language.'
   provided_by: either
+  source_rule: generate_if_missing
   national_notes: 'CTIS title: J1_Label IMP_<PRODUCT>_<LANGUAGE>. Variant = member state code; country EU or that member state. Adapted from the English label (based_on) unless the sponsor supplies it; Annex VI content unchanged.'
 - code: J2_label-AxMP
   name: Labelling of the auxiliary medicinal product
   required: conditional
   condition: An auxiliary medicinal product that is not authorised, or whose labelling differs from its authorisation (CTR Annex VI).
   provided_by: either
+  source_rule: generate_if_missing
   national_notes: 'CTIS title: J2_Label AxMP_<PRODUCT>_<LANGUAGE>. National languages as for J1.'
 ---
 Most Part I documents exist long before the CTIS submission: the sponsor writes them (protocol, IB or SmPC, IMPD, GMP documents, scientific advice, PIP). TrialAgents lists them from the protocol or synopsis, checks that each one is ready to submit, and prepares the redacted version of the documents CTIS publishes. It drafts the ones with a content template, unless the sponsor supplies them: the cover letter (B1), the protocol synopsis (D1), the IMP and auxiliary product label texts (J1, J2), their national-language versions, the Greek protocol (a translation) and the Czech and Hungarian scientific summaries of the protocol.

@@ -336,3 +336,9 @@ CREATE TABLE IF NOT EXISTS ctis.redaction_comment (
  FOREIGN KEY(project_id,document_id,n) REFERENCES ctis.redaction ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS redaction_comment_doc ON ctis.redaction_comment(project_id,document_id);
+-- P1-1: the Part I source rule of a plan document (supplied, generate, generate_if_missing, check_applicability), stored
+-- next to supplied. Filled from the Part I planning checklist when the plan does not give it; NULL where none applies.
+ALTER TABLE ctis.document ADD COLUMN IF NOT EXISTS source_rule text;
+DO $$ BEGIN
+  ALTER TABLE ctis.document ADD CONSTRAINT document_source_rule_check CHECK(source_rule IN ('supplied','generate','generate_if_missing','check_applicability'));
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
