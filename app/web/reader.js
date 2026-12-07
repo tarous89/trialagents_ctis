@@ -4,6 +4,7 @@ import {E,$,icon,host,statusLabel,statusClass,categories,tone,languageName,fmtTi
 import {nav} from './nav.js'
 import {documentStyleVars} from '../shared/document-style.mjs'
 import {startOpening,mark,finishOpening} from './timing.js'
+import {renderAsync} from 'docx-preview'
 
 // {project, code, data, n, history, compose, section, focus, picked, drafts, editing, onChange}
 // picked: the text selected in the document (quote and section), kept when the Comment button takes the click.
@@ -52,7 +53,7 @@ function fetchDeliverable(c){
   const g=gen,prev=reviews.get(key)?.data,knownN=c.n??prev?.version_unchanged??c.data?.version?.n
   const known=knownN&&bodies.has(bodyKey(c,knownN))?knownN:undefined
   // Sources load when the user opens them, not with every document.
-  p=call('deliverable.read',{project:c.project,input:{deliverable:c.code,...(c.n?{n:c.n}:{}),resources:false,...(known?{known}:{})}}).then(data=>{
+  p=call('deliverable.read',{project:c.project,input:{deliverable:c.code,...(c.n?{n:c.n}:{}),resources:false,file:true,...(known?{known}:{})}}).then(data=>{
     if(ctx?.project===c.project&&ctx.code===c.code){mark('bridge_ms');mark('payload_bytes',JSON.stringify(data).length)}
     if(data.version_unchanged){
       const body=bodies.get(bodyKey(c,data.version_unchanged))
@@ -76,7 +77,7 @@ async function load(){
   const c=ctx,hit=cached(c)
   mark('cache_hit',!!hit)
   if(hit){
-    c.data=hit;draw();finishOpening()
+    c.data=hit;draw();await c.rendering;if(ctx===c)finishOpening()
     // Kept from an earlier opening: one stamp check says whether anything changed since.
     void verify(c)
     return
@@ -85,7 +86,7 @@ async function load(){
   try{data=structuredClone(await fetchDeliverable(c))}
   catch(e){if(ctx===c){drawFailed(e);mark('failed',true);finishOpening()}return}
   if(ctx!==c)return // another document was opened meanwhile
-  c.data=data;if(c.claim!=null&&!data.version?.claims?.[c.claim])c.claim=null;draw();finishOpening()
+  c.data=data;if(c.claim!=null&&!data.version?.claims?.[c.claim])c.claim=null;draw();await c.rendering;if(ctx===c)finishOpening()
 }
 async function verify(c){
   const kept=reviews.get(cacheKey(c));if(!kept)return
@@ -163,6 +164,10 @@ function paper(){
     return '<article class="paper stepbrief"><div class="paperKicker"><span class="frag">'+E(docNo(doc.id))+' · '+E(doc.code||doc.id)+'</span><span>'+E(languageName(doc.language))+'</span></div><h2>'+E(doc.name)+'</h2>'
       +'<p>This step has not run yet.</p>'+(s.blockedBy?'<p>It waits for <button type="button" class="link" data-goto="'+doc.id+'-'+s.blockedBy+'">'+doc.id+'-'+s.blockedBy+'</button>, which needs action.</p>':'<p>The assistant runs it when the plan reaches it, or when you ask in Claude or ChatGPT.</p>')+'</article>'
   }
+  // VIEW-1: a version with a Word file shows that file, rendered here from the bytes the user downloads (renderDocx).
+  if(v.file&&!ctx.preview)return '<article class="paper docxpaper" aria-label="Full document"><div class="paperKicker"><span class="frag">'+E(docNo(doc.id))+' · '+E(doc.code||doc.id)+'</span> <span>'+E(languageName(doc.language))+' · '+E(versionLabel())+(ctx.n&&ctx.n!==data.versions.at(-1)?.n?' (earlier version)':'')
+    +' · <span class="pagecount tipcell" tabindex="0" data-pagecount data-tip="Page breaks are approximate: the browser does not lay out pages exactly as Word does. Download the file to see its pages.">Word file</span></span></div>'
+    +'<div class="docxbody" data-docx aria-busy="true"><p class="muted">Opening the Word file…</p></div></article>'
   const open=data.threads.filter(t=>t.status==='open')
   const markers=id=>open.filter(t=>t.anchor?.section===id).map(t=>'<button type="button" class="marker" style="'+tone(t.category)+'" data-focus-thread="'+t.number+'" aria-label="Open thread '+t.number+'">#'+t.number+'</button>').join('')
   const sup=v.supplied
@@ -395,6 +400,66 @@ function draw(){
   highlightQuotes()
   mark('sidebar_ms')
   if(ctx.compose)$('#thread-text')?.focus()
+  ctx.rendering=renderDocx()
+}
+// VIEW-1..3: the Word file in the browser. Content, order and styles come from the file; pages are approximate (VIEW-2).
+// Each section starts at its bookmark (_ctis_S01, written by word.mjs: VER-4), so comments find their section here as in
+// the text preview. [[...]] placeholders are highlighted. A rendered file is kept per version: drawing again reuses it.
+const rendered=new Map()
+async function renderDocx(){
+  const c=ctx,v=c?.data?.version,box=$('#overlay [data-docx]');if(!box||!v?.file)return
+  const key=bodyKey(c,v.n)
+  let node=rendered.get(key)
+  if(!node){
+    node=document.createElement('div');node.className='docxrender'
+    try{
+      const bytes=Uint8Array.from(atob(v.file.content_base64),ch=>ch.charCodeAt(0))
+      await renderAsync(bytes,node,node,{className:'docx',inWrapper:true,breakPages:true,ignoreFonts:true,useBase64URL:true,renderHeaders:true,renderFooters:true,renderComments:false,renderChanges:false,experimental:true})
+      markPlaceholders(node)
+      rendered.set(key,node);if(rendered.size>6)rendered.delete(rendered.keys().next().value)
+    }catch(e){
+      if(ctx===c&&box.isConnected){box.removeAttribute('aria-busy');box.innerHTML='<div class="noteBox warning">'+icon('info')+' The Word file could not be shown here ('+E(e.message||'unreadable')+'). Download it to read it.</div>'}
+      return
+    }
+  }
+  if(ctx!==c||!box.isConnected)return
+  box.replaceChildren(node);box.removeAttribute('aria-busy')
+  const pages=node.querySelectorAll('section.docx').length,count=$('#overlay [data-pagecount]')
+  if(count&&pages)count.textContent='about '+plural(pages,'page')
+  refreshMarkers()
+  mark('docx_ms')
+}
+// The section a bookmark starts: every _ctis_ bookmark of the rendered file, in document order.
+const bookmarks=root=>[...root.querySelectorAll('span[id^="_ctis_"]')]
+const sectionOfBookmark=el=>el.id.slice(6)
+// The rendered section of an id, as a Range from its bookmark to the next one (or the end of the file).
+function sectionRange(id){
+  const root=$('#overlay [data-docx] .docxrender');if(!root)return null
+  const marks=bookmarks(root),at=marks.findIndex(b=>sectionOfBookmark(b)===id);if(at<0)return null
+  const r=document.createRange();r.setStartBefore(marks[at])
+  if(marks[at+1])r.setEndBefore(marks[at+1]);else r.setEndAfter(root.lastChild??root)
+  return r
+}
+// The section a node of the rendered file belongs to: the last bookmark before it.
+function sectionAt(node){
+  const root=node?.parentElement?.closest?.('.docxrender')??(node?.closest?.('.docxrender'));if(!root)return null
+  let id=null
+  for(const b of bookmarks(root)){if(b===node||b.compareDocumentPosition(node)&Node.DOCUMENT_POSITION_FOLLOWING)id=sectionOfBookmark(b);else break}
+  return id
+}
+// VIEW-3: placeholders in the rendered file, highlighted as in the text preview. word.mjs writes [[...]] as "[...]" with a
+// highlight; a literal [[...]] left in the text is marked too (across runs of text).
+function markPlaceholders(root){
+  for(const span of root.querySelectorAll('span[style*="background-color"]'))
+    if(/^\[[^\]]+\]$/.test(span.textContent.trim()))span.classList.add('missingInfo')
+  const chars=[],walk=document.createTreeWalker(root,NodeFilter.SHOW_TEXT,{acceptNode:n=>n.parentElement.closest('style')?NodeFilter.FILTER_REJECT:NodeFilter.FILTER_ACCEPT})
+  for(let n=walk.nextNode();n;n=walk.nextNode())for(let k=0;k<n.data.length;k++)chars.push({n,k,ch:n.data[k]})
+  const hay=chars.map(x=>x.ch).join(''),ranges=[]
+  for(const m of hay.matchAll(/\[\[[^\]]{0,400}\]\]/g)){
+    const a=chars[m.index],b=chars[m.index+m[0].length-1],r=document.createRange()
+    r.setStart(a.n,a.k);r.setEnd(b.n,b.k+1);ranges.push(r)
+  }
+  for(const r of ranges.reverse())wrapRange(r,()=>{const el=document.createElement('mark');el.className='missingInfo';return el})
 }
 // Only the review panel and the buttons below change (a comment, a reply, a resolve): the document is not redrawn,
 // so its scroll position and any selection stay as they are.
@@ -410,6 +475,16 @@ function redrawSidebar(){
 // Comment numbers next to each section and the commented words, after threads change.
 function refreshMarkers(){
   const open=ctx.data.threads.filter(t=>t.status==='open')
+  const html=id=>open.filter(t=>t.anchor?.section===id).map(t=>'<button type="button" class="marker" style="'+tone(t.category)+'" data-focus-thread="'+t.number+'" aria-label="Open comment '+t.number+'">#'+t.number+'</button>').join('')
+  // In the rendered Word file the numbers stand at the start of each section, after its bookmark.
+  const docx=$('#overlay [data-docx] .docxrender')
+  if(docx)for(const b of bookmarks(docx)){
+    let box=b.nextElementSibling?.classList.contains('inlinetools')?b.nextElementSibling:null
+    const h=html(sectionOfBookmark(b))
+    if(!h){box?.remove();continue}
+    if(!box){box=document.createElement('span');box.className='inlinetools docxmarkers';b.after(box)}
+    box.innerHTML=h
+  }
   for(const sec of document.querySelectorAll('#overlay .para')){
     const tools=sec.querySelector('.paraline'),mine=open.filter(t=>t.anchor?.section===sec.dataset.section)
     let box=tools.querySelector('.inlinetools')
@@ -425,14 +500,17 @@ function highlightQuotes(){
   if(typeof Highlight==='undefined'||!CSS.highlights)return
   const ranges=[]
   for(const t of ctx.data.threads.filter(x=>x.status==='open'&&x.anchor?.quote)){
+    const docx=$('#overlay [data-docx] .docxrender')
+    if(docx){const limit=t.anchor.section?sectionRange(t.anchor.section):null,r=findText(docx,t.anchor.quote,limit);if(r)ranges.push(r);continue}
     const sec=t.anchor.section?document.querySelector('#overlay .para[data-section="'+CSS.escape(t.anchor.section)+'"]'):document.querySelector('#overlay .paper')
     const r=sec&&findText(sec,t.anchor.quote);if(r)ranges.push(r)
   }
   CSS.highlights.set('ctis-comment',new Highlight(...ranges))
 }
 // A Range over the first occurrence of text in root, matching across elements and ignoring differences in white space.
-function findText(root,text){
-  const chars=[],walk=document.createTreeWalker(root,NodeFilter.SHOW_TEXT,{acceptNode:n=>n.parentElement.closest('.inlinetools')?NodeFilter.FILTER_REJECT:NodeFilter.FILTER_ACCEPT})
+// limit: a Range the text must lie in (a section of the rendered Word file).
+function findText(root,text,limit=null){
+  const chars=[],walk=document.createTreeWalker(root,NodeFilter.SHOW_TEXT,{acceptNode:n=>n.parentElement.closest('.inlinetools,style')||(limit&&!limit.intersectsNode(n))?NodeFilter.FILTER_REJECT:NodeFilter.FILTER_ACCEPT})
   let last=' '
   for(let n=walk.nextNode();n;n=walk.nextNode())for(let k=0;k<n.data.length;k++){
     const ch=/\s/.test(n.data[k])?' ':n.data[k]
@@ -444,6 +522,8 @@ function findText(root,text){
   const a=chars[at],b=chars[at+needle.length-1],r=document.createRange()
   r.setStart(a.n,a.k);r.setEnd(b.n,b.k+1);return r
 }
+// A section in the text preview, or its bookmark in the rendered Word file.
+const sectionEl=id=>$('#overlay .para[data-section="'+CSS.escape(id)+'"]')??document.getElementById('_ctis_'+id)
 const changed=async(msg)=>{if(msg)toast(msg);ctx.n=undefined;await load();ctx.onChange?.()}
 // After Continue, Revise and continue or Approve: close the document and show the plan, refreshed.
 function backToPlan(msg){const refresh=ctx?.onChange;if(msg)toast(msg);closeModal();refresh?.()}
@@ -572,7 +652,7 @@ document.addEventListener('click',async e=>{
     }
     if(d.claimClose!==undefined){ctx.claim=null;document.querySelectorAll('#overlay .fact.on').forEach(x=>x.classList.remove('on'));return redrawSidebar()}
     if(d.reviewFilter){ctx.reviewFilter=d.reviewFilter;return redrawSidebar()}
-    if(d.gotoSection){const sec=$('.para[data-section="'+CSS.escape(d.gotoSection)+'"]')
+    if(d.gotoSection){const sec=sectionEl(d.gotoSection)
       document.querySelectorAll('#overlay .para.activePara').forEach(x=>x.classList.remove('activePara'));sec?.classList.add('activePara');sec?.scrollIntoView({block:'center',behavior:'smooth'});return}
     if(b.classList.contains('para')){
       // Releasing a text selection is not a click on the section: keep the selection for the Comment button.
@@ -587,7 +667,7 @@ document.addEventListener('click',async e=>{
     if(d.goto){closeDrawer();ctx.code=d.goto;ctx.n=d.gotoN?+d.gotoN:undefined;history.replaceState(null,'','/?project='+ctx.project+'&deliverable='+d.goto);return load()}
     if(d.focusThread){const t=ctx.data.threads.find(x=>x.number===+d.focusThread);ctx.focus=t.number;if(!['all',threadLabel(t)].includes(ctx.reviewFilter??'all'))ctx.reviewFilter='all';ctx.section=t.anchor?.section??ctx.section;redrawSidebar()
       document.querySelectorAll('#overlay .para.activePara').forEach(x=>x.classList.remove('activePara'))
-      const sec=$('.para[data-section="'+CSS.escape(ctx.section??'')+'"]');sec?.classList.add('activePara');sec?.scrollIntoView({block:'nearest'})
+      const sec=sectionEl(ctx.section??'');sec?.classList.add('activePara');sec?.scrollIntoView({block:'nearest'})
       $('[data-thread="'+t.number+'"]')?.scrollIntoView({block:'nearest'});return}
     if(d.reply!==undefined){const key=d.reply;ctx.replying.add(key);redrawSidebar()
       $(key.startsWith('c:')?'[data-check-reply="'+CSS.escape(key.slice(2))+'"] textarea':'[data-reply-form="'+CSS.escape(key)+'"] textarea')?.focus();return}
@@ -665,7 +745,7 @@ document.addEventListener('mouseup',e=>{
     const quote=sel.toString().replace(/\s+/g,' ').trim()
     if(!paper||!quote||!ctx.data.role||!ctx.data.version){bar.hidden=true;ctx.picked=null;return}
     const start=sel.anchorNode&&(sel.anchorNode.nodeType===1?sel.anchorNode:sel.anchorNode.parentElement)
-    ctx.picked={quote:quote.slice(0,2000),section:(el.closest('.para')??start?.closest('.para'))?.dataset.section}
+    ctx.picked={quote:quote.slice(0,2000),section:(el.closest('.para')??start?.closest('.para'))?.dataset.section??sectionAt(start??el)??undefined}
     const r=sel.getRangeAt(0).getBoundingClientRect(),box=$('#dialog-content').getBoundingClientRect()
     bar.style.position='absolute';bar.style.left=Math.max(8,r.left-box.left)+'px';bar.style.top=(r.bottom-box.top+6)+'px';bar.hidden=false
   })

@@ -137,7 +137,7 @@ const descriptions={
 // The workspace view reads and saves through this app-only tool, as the person, recorded as "Claude workspace". Hosts keep it from the model.
 // timings (PERF-4): how long the view's last opening took (app/web/timing.js); logged by mcp/http.mjs, never stored.
 export const viewTimings=z.strictObject({deliverable:z.string().max(40).optional(),bridge_ms:z.int().min(0).max(600000).optional(),
-  document_ms:z.int().min(0).max(600000).optional(),sidebar_ms:z.int().min(0).max(600000).optional(),payload_bytes:z.int().min(0).max(100_000_000).optional(),
+  document_ms:z.int().min(0).max(600000).optional(),docx_ms:z.int().min(0).max(600000).optional(),sidebar_ms:z.int().min(0).max(600000).optional(),payload_bytes:z.int().min(0).max(100_000_000).optional(),
   cache_hit:z.boolean().optional(),failed:z.boolean().optional()})
 const workspaceRequest=z.strictObject({request:z.strictObject({op:z.string().regex(/^[a-z]+(\.[a-z]+)*$/).max(60),project:uuid.optional(),input:z.unknown().optional(),
   revision:z.int().min(0).optional(),requestId:uuid.optional(),timings:viewTimings.optional()})})

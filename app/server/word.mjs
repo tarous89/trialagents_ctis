@@ -273,12 +273,25 @@ function blockWriter({styles,numbering,images}){
       default:return ''
     }
   }
+  // VER-4: each section's id is written into the file as a hidden bookmark (_ctis_S01) at its first paragraph, so the view
+  // that renders the .docx finds the section a comment is anchored to, as the text preview does by data-section.
+  let mark=7000
+  const anchor=(id,xml)=>{
+    if(!id)return xml
+    const m=/<w:p>(<w:pPr>.*?<\/w:pPr>)?|<w:p\s[^>]*>(<w:pPr>.*?<\/w:pPr>)?/.exec(xml)
+    const b='<w:bookmarkStart w:id="'+(++mark)+'" w:name="'+bookmarkName(id)+'"/><w:bookmarkEnd w:id="'+mark+'"/>'
+    if(!m)return '<w:p>'+b+'</w:p>'+xml
+    return xml.slice(0,m.index+m[0].length)+b+xml.slice(m.index+m[0].length)
+  }
   return {
-    section:s=>(s.heading?para(s.heading,'heading 1'):'')+s.blocks.map(b=>block(b,1)).join(''),
+    section:s=>anchor(s.id,(s.heading?para(s.heading,'heading 1'):'')+s.blocks.map(b=>block(b,1)).join('')),
     blocks:list=>list.map(b=>block(b,0)).join(''),
     para
   }
 }
+
+// The bookmark a section id is written under: hidden in Word (leading underscore), at most 40 characters.
+export const bookmarkName=id=>('_ctis_'+String(id).replace(/[^A-Za-z0-9_]/g,'_')).slice(0,40)
 
 // Numbered lists restart at 1: each gets its own w:num pointing at the List Number style's abstract numbering.
 function numberingFor(numberingDoc,styles,stylesDoc){

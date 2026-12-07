@@ -199,14 +199,19 @@ test('Style step: a document made with the default layout shows the Word file\'s
   for(const c of cells.slice(0,cells.findIndex(c=>c.step==='ST')))if(c.status!=='not_applicable'&&!c.version)await save('D07-'+c.step,{content})
   await save('D07-ST',{content,fill:{title:content.title,subtitle:'Todos los participantes',footer:'Hoja - v1.0'}})
   const rgb=hex=>'rgb('+[0,2,4].map(i=>parseInt(hex.slice(i,i+2),16)).join(', ')+')'
-  const look=()=>page.evaluate(()=>{const h=document.querySelector('#overlay .paper>h2'),band=document.querySelector('#overlay .paper .para h3'),cs=x=>x&&getComputedStyle(x)
-    return {doc:document.querySelector('#overlay .paper').classList.contains('docStyle'),font:cs(h).fontFamily,title:cs(h).color,titleBg:cs(h).backgroundColor,band:band&&cs(band).backgroundColor,sub:document.querySelector('#overlay .docSubtitle')?.textContent}})
-  await open('/?project='+dev.ids.ex101+'&deliverable=D07-ST');await page.waitForSelector('#overlay .paper.docStyle')
-  const st=await look()
-  assert.match(st.font,/^Arial/);assert.equal(st.title,rgb(documentStyle.title.color));assert.equal(st.titleBg,rgb(documentStyle.title.fill))
-  assert.equal(st.band,rgb(documentStyle.band.fill));assert.equal(st.sub,'Todos los participantes')
+  // Changed by design (VIEW-1): the Style version shows its Word file itself, rendered in the view, so the font and colours
+  // are the file's; the Source QC step keeps the text preview in the workspace look.
+  const look=text=>page.evaluate(text=>{const w=document.createTreeWalker(document.querySelector('#overlay [data-docx] .docxrender'),NodeFilter.SHOW_TEXT)
+    for(let n=w.nextNode();n;n=w.nextNode())if(n.data.startsWith(text)&&!n.parentElement.closest('style')){const el=n.parentElement,cs=getComputedStyle(el),p=getComputedStyle(el.closest('p'))
+      return {font:cs.fontFamily,color:cs.color,fill:p.backgroundColor}}
+    return null},text)
+  await open('/?project='+dev.ids.ex101+'&deliverable=D07-ST');await page.waitForSelector('#overlay [data-docx] .docxrender section.docx')
+  const title=await look(content.title),band=await look(content.sections[0].heading),sub=await look('Todos los participantes')
+  assert.match(title.font,/^Arial/);assert.equal(title.color,rgb(documentStyle.title.color));assert.equal(title.fill,rgb(documentStyle.title.fill))
+  assert.equal(band.fill,rgb(documentStyle.band.fill));assert.equal(sub.color,rgb(documentStyle.subtitle.color))
   await open('/?project='+dev.ids.ex101+'&deliverable=D07-QC');await page.waitForSelector('#overlay .paper h2')
-  assert.equal((await look()).doc,false,'the Source QC step keeps the workspace look')
+  assert.equal(await page.locator('#overlay [data-docx]').count(),0,'the Source QC step keeps the text preview')
+  assert.equal(await page.locator('#overlay .paper').evaluate(p=>p.classList.contains('docStyle')),false,'in the workspace look')
 })
 
 test('no page errors',()=>assert.deepEqual(errors,[]))

@@ -1630,3 +1630,13 @@ main#app{min-height:0;margin-block:0;align-self:stretch;overflow-y:auto;overflow
 #drawer .historylist .checkpoints{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:4px}
 #drawer .historylist .checkpoints li{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
 #drawer .historylist .checkpoints small{color:#6a7889}
+/* VIEW-1: the Word file rendered in the view (docx-preview). Pages sit on the reading surface; their size comes from the file. */
+.ctis .paper.docxpaper{background:transparent;border:0;box-shadow:none;padding:0;max-width:none}
+.ctis .docxpaper>.paperKicker{max-width:950px;margin:0 auto 10px}
+.ctis .docxbody{min-height:200px}
+.ctis .docxrender .docx-wrapper{background:transparent;padding:0;display:flex;flex-direction:column;align-items:center}
+.ctis .docxrender .docx-wrapper>section.docx{box-shadow:0 2px 9px #28463414;border:1px solid #dfe7df;margin-bottom:18px;max-width:100%;overflow:auto}
+.ctis .docxrender .missingInfo{background:#fff1c2 !important;color:inherit;border-radius:2px;padding:0 1px}
+.ctis .docxrender ::highlight(ctis-comment){background:#fde7a6}
+.ctis .docxmarkers{margin-right:4px;font-size:.8rem}
+.ctis .pagecount{border-bottom:1px dotted currentColor;cursor:help}

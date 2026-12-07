@@ -514,6 +514,9 @@ const ops={
     const unchanged=!!n&&c.input.known===n&&versions.some(v=>v.n===n)
     const version=n&&!unchanged?await one(c.q,'SELECT n,run,content,claims,fill,file_id,basis,resources,catalog,note,restored_from,supplied,checks,facts,compared,actor_name,source,created_at FROM ctis.version WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND n=$4',[pid,doc,step,n]):null
     check(!c.input.n||version||unchanged,'Version '+c.input.n+' not found',404)
+    // VIEW-1: the view renders the stored Word file itself, from the same bytes the user downloads.
+    if(version?.file_id&&c.input.file){const f=await readStoredFile(c.q,version.file_id)
+      if(f.mime===DOCX)version.file={name:f.name,mime:f.mime,size:f.size,content_base64:f.buffer.toString('base64')}}
     const threads=await threadsOf(c,doc,step)
     const status=documentStatuses(board,doc).find(x=>x.step===step)
     // A Checklist step shows the checklist itself: every item of the content template with its result.
