@@ -78,9 +78,30 @@ National notes that apply to the whole country.
 | `languages` | Required languages; default `all` |
 | `per` | `trial` (default), `site` or `population` |
 | `national_notes` | Country rules for this document, passed to the assistant with the styling instructions |
-| `provided_by` | `sponsor` (supplied: checked, not drafted), `assistant` or `either` (supplied when the sponsor has it, otherwise prepared from the English document) |
+| `provided_by` | `sponsor` (supplied: not drafted), `assistant` or `either` (supplied when the sponsor has it, otherwise prepared from the English document) |
+| `source_rule` | Part I only, and required there: where the document comes from (below) |
 
 Part I uses `id: Part-I`, `part: I` and `country: EU`. Submission types are open: the assistant plans any type.
+
+### Part I source rules
+
+Every Part I row has a `source_rule`; `check:catalog` fails without one, and when `provided_by` does not fit it
+(`sponsor` for `supplied` and `check_applicability`, otherwise `either` or `assistant`). The plan stores the rule per
+document next to `supplied` (filled from this checklist when the plan does not give it: the row of the document's variant,
+else the row without variants).
+
+| Source rule | Meaning | In the plan | Examples |
+|---|---|---|---|
+| `supplied` | Only the sponsor can provide it. Never drafted. | `supplied: true`; `not_required` with a reason when not needed | Protocol, IB, SmPC, DSMB charter; every manufacturing, CMC, preclinical and toxicology document |
+| `generate` | Always drafted from sources. | `supplied: false` (true is refused) | Cover letter, synopsis |
+| `generate_if_missing` | Drafted from the protocol when the sponsor gives none; replaced if they do. | Drafted, or `supplied: true` when the sponsor has it. A file supplied later replaces the drafts: they move to History and dependents show Outdated | Endpoint questionnaires, diaries and scales (D4); labels (J1, J2); the Greek protocol; national synopses |
+| `check_applicability` | The assistant decides from the protocol whether it is needed. | `supplied: true`, with `not_required` and the reason when not needed | QP declaration on GMP, PIP decision |
+
+So every Part I row is Supplied, To be supplied, drafted, or Not required with a reason (`source` in the plan view).
+Sponsor-only documents need no content template; `generate` and `generate_if_missing` rows without one are warned about.
+The cover letter's Draft names every Not required document with its reason (`B1_cover-letter` S08). The D4 template never
+drafts a licensed instrument's wording: the Draft names the instrument, version, language and licence holder and raises a
+blocking comment asking for the licensed text; a single-item scale whose wording is in the protocol is drafted in full.
 
 ## 4. Naming instructions
 

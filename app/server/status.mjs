@@ -99,15 +99,26 @@ export const blockingCount=(board,documentId)=>applicableSteps(board,documentId)
 export const flaggedCount=(board,documentId)=>applicableSteps(board,documentId).reduce((n,s)=>n+(board.flagged?.get(cell(documentId,s.id))||0),0)
 export const issueCount=(board,documentId,stepId)=>board.issues.get(cell(documentId,stepId))||0
 
+// A supplied document's file on its first step (its current version), or null.
+export function suppliedFile(board,documentId){
+  const d=docOf(board,documentId),first=d?.supplied&&applicableSteps(board,documentId)[0]
+  const cur=first&&board.current.get(cell(documentId,first.id))
+  return cur?{step:first.id,n:cur.n,run:cur.run}:null
+}
 // RUN-18: the documents whose fact sheets the final version was compared with and that have a newer version since.
+// P1-3: also when such a document, or the reference it was adapted from (based_on), is now a file the sponsor supplied.
 export function outdatedBy(board,documentId,info=runInfo(board,documentId)){
   const fin=info.last&&board.current.get(cell(documentId,info.last))
   if(!fin||fin.run!==info.complete)return []
   const out=[]
   for(const c of fin.compared??[]){
-    const other=runInfo(board,c.document)
-    if(other.complete>c.run)out.push({document:c.document,name:docOf(board,c.document)?.name??c.document,compared:c.run,now:other.complete})
+    const file=suppliedFile(board,c.document),now=file?file.run:runInfo(board,c.document).complete
+    if(now>c.run)out.push({document:c.document,name:docOf(board,c.document)?.name??c.document,compared:c.run,now,...(file?{supplied:true}:{})})
   }
+  const d=docOf(board,documentId),file=d?.based_on&&suppliedFile(board,d.based_on)
+  const used=file&&info.steps[0]&&board.current.get(cell(documentId,info.steps[0]))?.reference
+  if(used&&used.document===d.based_on&&!(used.step===file.step&&used.n===file.n)&&!out.some(o=>o.document===d.based_on))
+    out.push({document:d.based_on,name:docOf(board,d.based_on)?.name??d.based_on,compared:runOf(board,d.based_on,used.step,used.n)??used.n,now:file.run,supplied:true})
   return out
 }
 

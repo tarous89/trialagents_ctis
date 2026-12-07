@@ -37,7 +37,7 @@ test('checklist results and source evidence',async t=>{
     findings:[{category:'missing',text:'Where is the AxMP dossier?',section:'S05'}]},{project})
   assert.equal(cl1.n,1)
   const cl=(await run(me,{op:'deliverable.read',project,input:{deliverable:'D01-CL'}})).version
-  assert.deepEqual(cl.checklist.map(x=>[x.id,x.result]),[['C01','source_qc'],['C02','not_checked'],['C03','fixed'],['C04','finding'],['C05','not_checked'],['C06','not_checked']])
+  assert.deepEqual(cl.checklist.map(x=>[x.id,x.result]),[['C01','source_qc'],['C02','not_checked'],['C03','fixed'],['C04','finding'],['C05','not_checked'],['C06','not_checked'],['C07','not_checked']])
   assert.match(cl.checklist[0].text,/EU CT number/);assert.equal(cl.checklist[2].section,'S05')
   assert.deepEqual(cl.content.sections.map(x=>x.id),['S02','S05']);assert.match(cl.content.sections[1].blocks[0].text,/IB section 7/)
   await assert.rejects(w('version.save',{deliverable:'D01-CL',base:1,checks:[{id:'C04',result:'passed',section:'S05'}]},{project}),e=>e.status===409&&/already saved in this run/.test(e.message))

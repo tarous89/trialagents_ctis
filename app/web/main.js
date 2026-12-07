@@ -224,7 +224,7 @@ async function planPage(){
     if(s.status==='failed'&&s.reason)notes.push(E(s.reason))
     if(s.status==='revision_requested')notes.push('Revision of v'+run+' requested'+(s.approved?' · v'+run+' stays approved':''))
     if(s.status==='needs_source')notes.push('Waiting for '+E(docNo(s.source)))
-    if(s.outdated?.length)notes.push('<span class="outdated" title="'+E(s.outdated.map(o=>docNo(o.document)+' '+o.name+' has v'+o.now+' (compared with v'+o.compared+')').join('; '))+'">Outdated: '+E(s.outdated.map(o=>docNo(o.document)).join(', '))+' changed</span>')
+    if(s.outdated?.length)notes.push('<span class="outdated" title="'+E(s.outdated.map(o=>docNo(o.document)+' '+o.name+(o.supplied?' is now the sponsor\'s file, v'+o.now+' (this version used v'+o.compared+')':' has v'+o.now+' (compared with v'+o.compared+')')).join('; '))+'">Outdated: '+E(s.outdated.map(o=>docNo(o.document)).join(', '))+' changed</span>')
     if(s.reference_changed)notes.push('<span class="outdated" title="Drafted from a reference version that has since been approved">Reference changed</span>')
     const cont=['paused','failed'].includes(s.status)&&canUse?'<button type="button" class="btn sm continuebtn" data-continue-run="'+d.id+'" title="'+(s.status==='failed'?'Try the step again':'Pick the run up where it stopped')+(host==='browser'?' (in Claude or ChatGPT)':'')+'">'+icon('play')+'Continue</button>':''
     const state='<span class="finalstate '+(finalClass[s.status]??'')+(s.status==='approved'?' isready':'')+'">'+label+(s.status==='approved'&&run?' v'+run:'')+'</span>'
@@ -270,12 +270,15 @@ async function planPage(){
   const useSource=d=>{
     if(!canUse)return ''
     const s=d.suggested_source,r=d.suggested_redacted,label=x=>E(x.file||x.name)
+    // P1-3: on a document drafted only while the sponsor gives none, the sponsor's file replaces the drafts (History).
+    if(s?.replaces)return '<button type="button" class="docnote suggest" data-use-source="'+d.id+'" data-resource="'+s.resource+'" data-replaces title="Use the stored source '+label(s)+' as the sponsor\'s file for this document. Its drafted versions move to History and documents that depend on it show Outdated.">Use '+label(s)+' instead of the draft</button>'
     if(s&&!s.redacted)return '<button type="button" class="docnote suggest" data-use-source="'+d.id+'" data-resource="'+s.resource+'"'+(r?' data-redacted-resource="'+r.resource+'"':'')+' title="Use the stored source '+label(s)+' as this document'+(r?', and '+label(r)+' as its redacted version':'')+'">Use '+label(s)+'</button>'
     if(s?.redacted)return '<button type="button" class="docnote suggest" data-use-source="'+d.id+'" data-redacted-resource="'+s.resource+'" title="Use '+label(s)+' as this document\'s redacted version; the full version is kept by the sponsor">Use '+label(s)+' (redacted)</button>'
     if(r)return '<button type="button" class="docnote suggest" data-use-source="'+d.id+'" data-redacted-resource="'+r.resource+'" title="Use '+label(r)+' as this document\'s redacted version">Use '+label(r)+' as redacted version</button>'
     return ''
   }
-  const docNotes=d=>[d.supplied?'<small class="docnote" title="Provided by the sponsor; checked, not drafted">Provided by sponsor</small>':'',useSource(d),d.population?'<small class="docnote" title="Population">'+E(popLabel(d.population))+'</small>':'',
+  const docNotes=d=>[d.supplied?'<small class="docnote" title="Provided by the sponsor; not drafted">Provided by sponsor</small>':'',
+    d.source_rule==='generate_if_missing'&&d.source==='generated'?'<small class="docnote" title="Drafted from the protocol because the sponsor gave none. A file from the sponsor replaces the draft: give it in the chat or add it under Sources.">Drafted unless supplied</small>':'',useSource(d),d.population?'<small class="docnote" title="Population">'+E(popLabel(d.population))+'</small>':'',
     d.reference?'<small class="docnote'+(d.reference.approved?'':' warn')+'" title="'+(d.reference.approved?'Drafted from the approved version of '+E(docNo(d.reference.document)):E(docNo(d.reference.document))+' is not approved yet')+'">Adapted from '+E(docNo(d.reference.document))+(d.reference.approved?'':' · not approved yet')+'</small>':''].join('')
   const body=groups.map(g=>'<tbody><tr class="subrow"><th scope="rowgroup" class="grouptitle" colspan="'+(cols-2)+'"><span class="groupline"><span class="flag '+(g.part==='I'?'EU':g.country)+'">'+(g.part==='I'?'EU':'')+'</span>'+(g.part==='I'?'Part I':'Part II · '+E(countryName(g.country)))+(g.docs.some(d=>d.reference_package)?' · <span class="refpkg" title="Completed and approved first; the other packages are adapted from it">Reference package</span>':'')+'<span class="groupcount">/ '+g.docs.length+'</span></span></th><td class="lastcol finalcol"></td><td class="lastcol redcol"></td></tr>'
     +g.docs.map(d=>{const open=latest(d)

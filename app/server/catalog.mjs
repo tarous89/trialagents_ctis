@@ -6,6 +6,11 @@ import {z} from 'zod'
 import {templateFields} from './word.mjs'
 
 export const categories=['planning','content','styling','workflow']
+// Part I source rules (P1-1, scope §9): supplied (only the sponsor provides it, never drafted), generate (always drafted
+// from sources), generate_if_missing (drafted when the sponsor gives none, replaced if they do), check_applicability (the
+// assistant decides from the protocol whether it is needed; when it is, the sponsor supplies it).
+export const sourceRules=['supplied','generate','generate_if_missing','check_applicability']
+const sponsorRules=['supplied','check_applicability']
 const json=JSON.stringify
 const sha=b=>createHash('sha256').update(b).digest('hex')
 const all=z.array(z.string()).default(['all'])
@@ -28,8 +33,15 @@ const headers={
       documents:z.array(z.strictObject({
         code,name:z.string().min(1),variants:z.array(z.string()).default([]),required:z.enum(['always','conditional','optional']),condition:z.string().optional(),
         submission_types:all,languages:all,per:z.enum(['trial','site','population']).default('trial'),national_notes:z.string().optional(),
-        provided_by:z.enum(['sponsor','assistant','either']).optional()
+        provided_by:z.enum(['sponsor','assistant','either']).optional(),source_rule:z.enum(sourceRules).optional()
       })).min(1)}).refine(h=>(h.part==='I')===(h.country==='EU'),'Part I uses country EU; Part II uses a member state code')
+      // P1-1: every Part I document says where it comes from (docs/CATALOG.md, Source rules), and who provides it agrees.
+      .superRefine((h,ctx)=>{if(h.part!=='I')return
+        for(const [i,d] of h.documents.entries()){
+          if(!d.source_rule)ctx.addIssue({code:'custom',path:['documents',i,'source_rule'],message:'is missing for '+d.code+' ('+d.name+'): every Part I document needs a source rule ('+sourceRules.join(', ')+')'})
+          else if(d.provided_by&&(d.provided_by==='sponsor')!==sponsorRules.includes(d.source_rule))
+            ctx.addIssue({code:'custom',path:['documents',i,'provided_by'],message:'of '+d.code+' does not fit source rule '+d.source_rule+(sponsorRules.includes(d.source_rule)?' (use sponsor)':' (use either or assistant)')})
+        }})
   ]),
   // national_template: the content template is a national template whose use is required; deviations from it are
   // documented in a deviation statement after the final document (docs/TECHNICAL.md §12).
@@ -151,7 +163,8 @@ export async function buildCatalog(files){
   }
   for(const r of items.filter(i=>i.category==='planning'&&i.header.kind==='checklist'))
     for(const d of r.header.documents)
-      if(!items.some(i=>i.category==='content'&&i.header.code===d.code))warnings.push(r.path+': no content template yet for '+d.code)
+      // Documents only the sponsor provides are never drafted, so they need no template (P1-1).
+      if(!sponsorRules.includes(d.source_rule)&&!items.some(i=>i.category==='content'&&i.header.code===d.code))warnings.push(r.path+': no content template yet for '+d.code)
   const wfTargets=['planning','draft','checklist','qc','style','team','guide','custom','revision','findings','design','redaction','deviation']
   for(const w of items.filter(i=>i.category==='workflow'))for(const a of w.header.applies_to)if(!wfTargets.includes(a))errors.push(w.path+': applies_to '+a+' is not one of '+wfTargets.join(', '))
   if(!items.some(i=>i.id==='default'&&i.category==='styling'&&i.header.file))errors.push('styling/default.md: the default styling (with its .docx) is required')
@@ -214,6 +227,13 @@ export function catalogView(release,{today=new Date().toISOString().slice(0,10)}
     planningRows(d,{submission_type=''}={}){
       const r=checklists().find(x=>d.part==='I'?x.header.part==='I':x.header.country===d.country)
       return r?r.header.documents.filter(x=>x.code===d.code&&(!x.variants.length||x.variants.includes(d.variant))&&typeFits(x.submission_types,submission_type)).map(x=>({...x,from:r.id})):[]
+    },
+    // P1-1: the source rule of a plan document from the Part I checklist: the row for its variant, else the row without
+    // variants. Null outside Part I or for a code the checklist does not list.
+    sourceRule(d,{submission_type=''}={}){
+      if(d.part!=='I')return null
+      const rows=api.planningRows(d,{submission_type})
+      return (rows.find(x=>x.variants.includes(d.variant))??rows.find(x=>!x.variants.length))?.source_rule??null
     },
     contentTemplate(d){
       const pinned=d.catalog?.content&&byId.get(d.catalog.content)

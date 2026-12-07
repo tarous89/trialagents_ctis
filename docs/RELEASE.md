@@ -146,3 +146,31 @@ worker at send time.
 Checked by a person after deploy: a document opens in Claude and in ChatGPT with its Word file rendered and the comment
 numbers at their sections; Approve shows the confirmation; a redacted version opens from the board, and a person with a
 deliverable-only share sees the file without the Redactions list.
+
+## 8. Part I source rules (single final deliverable, release 4)
+
+Schema (additive, safe to rerun): `ctis.document.source_rule` with its CHECK. No row changes: a plan saved before the
+release has no stored rule, and the plan view, the step context and `document.supply` take it from the Part I checklist
+until the plan is saved again, which stores it.
+
+Catalogue: `planning/Part-I.md` 1.2 (every row has `source_rule`), `content/B1_cover-letter.md` 1.1 (S08 Documents not
+submitted, C07), the new `content/D4_patient-facing-document.md` 1.0 (licensed instruments), and the workflow guides
+`draft` 1.6 and `planning` 1.7, all effective 7 December 2026. `check:catalog` fails for a Part I row without a source
+rule, so a hand edit of Part-I.md that drops one stops the deploy's catalogue check.
+
+`plan.save` now refuses a Part I document whose row would fall outside the four states (P1-2). An existing project whose
+plan marked a cover letter or synopsis as supplied, or a sponsor-only document (protocol, IB, IMPD, …) as drafted, gets
+that refusal the next time the assistant saves its plan, with the fix in the message. Before deploy, count them on a copy
+of production data:
+
+```sql
+SELECT p.code,d.id,d.code,d.supplied FROM ctis.document d JOIN ctis.project p ON p.id=d.project_id
+ WHERE d.removed_at IS NULL AND d.part='I' AND (
+   (d.code IN ('B1_cover-letter','D1_protocol-synopsis') AND d.variant='' AND d.supplied)
+   OR (d.code IN ('D1_protocol','D2_protocol-modification','D3_DSMB-charter','E1_IB','E2_SmPC','F1_MIA','F3_other-statement',
+       'G1_IMPD-Q','G1_IMPD-SE','H1_AxMPD','I1_scientific-advice','F2_QP-GMP-declaration','I2_PIP') AND d.variant='' AND NOT d.supplied));
+```
+
+Checked by a person after deploy: a new plan built in Claude and in ChatGPT shows each Part I document as Supplied, To be
+supplied, drafted or Not required with its reason; uploading a sponsor label on a drafted label row moves the drafts to
+History and marks the national labels Outdated; a cover letter names the Not required documents.

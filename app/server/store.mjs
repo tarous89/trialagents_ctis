@@ -4,12 +4,12 @@ import {check,parse,inputs,splitDeliverable,stepTypes,stepNames,uuid,planFilenam
 import {redactDocx,redactPdf,redactContent} from './redact.mjs'
 import {projectAccess,requireOwner,requireEdit,requireComment,teamActive} from './access.mjs'
 import {loadBoard,visibleBoard,effectiveResources} from './board.mjs'
-import {cell,documentStatuses,finalStatus,nextStep,canApprove,orderedDocuments,issueCount,flaggedCount,blockingCount,openRevision,referenceOf,referenceDecided,inReferencePackage,applicableSteps,redactionStatus,deviationStatus,awaitingFile,needsRedaction,sourceMatches,isRedactedName,runInfo,runState,generated,APPROVED} from './status.mjs'
+import {cell,documentStatuses,finalStatus,nextStep,canApprove,orderedDocuments,issueCount,flaggedCount,blockingCount,openRevision,referenceOf,referenceDecided,inReferencePackage,applicableSteps,redactionStatus,deviationStatus,awaitingFile,needsRedaction,sourceMatches,isRedactedName,runInfo,runState,generated,suppliedFile,APPROVED} from './status.mjs'
 import {applyChanges} from './content.mjs'
 import {attachUpload,attachText,searchPassages,snippet,storeFile,readFile as readStoredFile,extractText,textState,readableNote,sourceStates,receipt,sha256,kindOf,MAX_FILE_BYTES} from './sources.mjs'
 import {currentCatalog,catalogFile,submissionNote} from './catalog.mjs'
 import {fillTemplate} from './word.mjs'
-import {stepContext} from './step-context.mjs'
+import {stepContext,notRequiredOf} from './step-context.mjs'
 const DOCX='application/vnd.openxmlformats-officedocument.wordprocessingml.document'
 const extOf=mime=>mime==='application/pdf'?'.pdf':mime===DOCX?'.docx':'.txt'
 const mimeOfKind={pdf:'application/pdf',docx:DOCX,text:'text/plain'}
@@ -91,10 +91,15 @@ async function withSourceSuggestions(c,view,board){
   if(!sources.length)return view
   const used=new Set([...board.current.values()].map(v=>v.supplied?.resource).filter(Boolean))
   for(const d of view.documents){
-    if(!d.supplied)continue
+    // P1-3: a generate_if_missing document is offered a matching source as the sponsor's file too.
+    const replaceable=!d.supplied&&!d.not_required&&d.source_rule==='generate_if_missing'
+    if(!d.supplied&&!replaceable)continue
     const fits=sources.filter(r=>!used.has(r.id)&&sourceMatches(d,r)).map(r=>({resource:r.id,name:r.name,file:r.file_name,version:r.version,redacted:isRedactedName(r.name)||isRedactedName(r.file_name)}))
     const full=fits.find(f=>!f.redacted),red=fits.find(f=>f.redacted)
     if(d.to_be_supplied&&(full||red))d.suggested_source=full??red
+    // A national-language version takes only a file that names its member state or language.
+    const national=d.variant&&new RegExp('(^|[^A-Za-z])('+d.variant+'|'+d.language+')([^A-Za-z]|$)','i')
+    if(replaceable){if(full&&(!national||national.test(full.name+' '+(full.file??''))))d.suggested_source={...full,replaces:true};continue}
     if(red&&d.published&&!d.redaction?.supplied&&d.redaction?.status!=='done')d.suggested_redacted=red
   }
   return view
@@ -109,11 +114,15 @@ function planView(c,board,cat=null){
     const statuses=documentStatuses(board,d.id).filter(s=>a.canSeeStep(d.id,s.step))
     const ref=referenceOf(board,d.id)
     const fin=finalStatus(board,d.id),mime=fin.version&&board.files.get(cell(d.id,fin.step)+'|'+fin.version)
-    return {...d,published:needsRedaction(d),
+    // P1-2: where the row stands: supplied, to_be_supplied, generated or not_required (with its reason).
+    const source=d.not_required?'not_required':d.supplied?(awaitingFile(board,d)?'to_be_supplied':'supplied'):'generated'
+    // A plan saved before P1-1 has no stored source rule: the Part I checklist gives it until the plan is saved again.
+    const rule=d.source_rule??cat?.sourceRule(d,{submission_type:a.project.submission_type})??null
+    return {...d,source_rule:rule,source,published:needsRedaction(d),
       cells:statuses.map(s=>{const sup=s.step===applicableSteps(board,d.id)[0]?.id&&board.current.get(cell(d.id,s.step))?.supplied
         return {...s,deliverable:d.id+'-'+s.step,issues:board.issues.get(cell(d.id,s.step))||0,flagged:board.flagged.get(cell(d.id,s.step))||0,...(sup?{supplied:{held_outside:!!sup.held_outside,name:sup.name??''}}:{})}}),
       final:{...fin,...(mime?{ext:extOf(mime)}:{})},redaction:redactionStatus(board,d.id),submission_note:noteOf(d),deviation:deviationStatus(board,d.id,!!nationalOf(d)),...(awaitingFile(board,d)?{to_be_supplied:true}:{}),
-      ...(inReferencePackage(board,d)?{reference_package:true}:{}),...(ref?{reference:{document:ref.document,approved:!!ref.approved}}:{})}
+      ...(inReferencePackage(board,d)?{reference_package:true}:{}),...(ref?{reference:{document:ref.document,approved:!!ref.approved||!!suppliedFile(board,ref.document)}}:{})}
   })
   const canRun=a.owner||a.projectRole==='editor'
   return {project:projectView(a.project),role:a.owner?'owner':a.projectRole||'shared',steps:board.steps,documents,
@@ -295,7 +304,8 @@ async function factSheets(c,board,doc){
   for(const r of rows){
     const info=runInfo(board,r.document_id)
     if(!info.complete||r.run!==info.complete)continue
-    const d=board.documents.find(x=>x.id===r.document_id);if(!d||!c.access.canSeeDocument(d.id))continue
+    // P1-3: a document now supplied by the sponsor has no fact sheet; its generated ones are History.
+    const d=board.documents.find(x=>x.id===r.document_id);if(!d||d.supplied||!c.access.canSeeDocument(d.id))continue
     out.push({document:d.id,name:d.name,country:d.country,language:d.language,run:r.run,version:'v'+r.run,facts:r.facts})
   }
   return out
@@ -445,7 +455,7 @@ const ops={
     const p=await one(q,`INSERT INTO ctis.project(id,owner_id,code,name,sponsor,phase,submission_type,eu_ct_number,countries,duplicated_from,plan_rev)
       SELECT $2,owner_id,coalesce($3,code),coalesce($4,name||' (copy)'),sponsor,phase,submission_type,'',countries,id,1 FROM ctis.project WHERE id=$1 RETURNING *`,[src.id,id,c.input.code??null,c.input.name??null])
     await q('INSERT INTO ctis.project_resource SELECT $2,resource_id FROM ctis.project_resource WHERE project_id=$1',[src.id,id])
-    await q('INSERT INTO ctis.document(project_id,id,name,part,country,language,variant,code,filename,position,catalog,population,based_on,supplied,redact) SELECT $2,id,name,part,country,language,variant,code,filename,position,catalog,population,based_on,supplied,redact FROM ctis.document WHERE project_id=$1 AND removed_at IS NULL',[src.id,id])
+    await q('INSERT INTO ctis.document(project_id,id,name,part,country,language,variant,code,filename,position,catalog,population,based_on,supplied,redact,not_required,source_rule) SELECT $2,id,name,part,country,language,variant,code,filename,position,catalog,population,based_on,supplied,redact,not_required,source_rule FROM ctis.document WHERE project_id=$1 AND removed_at IS NULL',[src.id,id])
     await q('INSERT INTO ctis.step(project_id,id,type,name,instruction,position,paused) SELECT $2,id,type,name,instruction,position,paused FROM ctis.step WHERE project_id=$1 AND removed_at IS NULL',[src.id,id])
     await q('INSERT INTO ctis.cell_na SELECT $2,n.document_id,n.step_id FROM ctis.cell_na n JOIN ctis.document d ON d.project_id=$2 AND d.id=n.document_id JOIN ctis.step s ON s.project_id=$2 AND s.id=n.step_id WHERE n.project_id=$1',[src.id,id])
     await q('INSERT INTO ctis.document_resource_override SELECT $2,o.document_id,o.resource_id,o.op FROM ctis.document_resource_override o JOIN ctis.document d ON d.project_id=$2 AND d.id=o.document_id WHERE o.project_id=$1',[src.id,id])
@@ -479,6 +489,25 @@ const ops={
       // state's language), which may carry that member state's code. Part II is always one member state.
       check(d.part==='I'||d.country!=='EU',d.id+': Part II documents use a member state code, not EU')
     }
+    // P1-1: every Part I document carries its source rule (from the Part I checklist when the plan does not give it).
+    // P1-2: so that every Part I row is Supplied or To be supplied, generated, or Not required with a reason, a document
+    // only the sponsor provides is saved as supplied (and, when it is not needed, not_required with the reason), and one
+    // that is always drafted is not.
+    const partI=await currentCatalog(q)
+    for(const d of documents){
+      if(d.part!=='I')continue
+      d.source_rule??=partI.sourceRule(d,{submission_type:c.access.project.submission_type})??undefined
+      const rule=d.source_rule,label=d.id+' ('+(d.code||d.name)+')'
+      check(!((rule==='supplied'||rule==='check_applicability')&&!d.supplied),label+' has source rule '+rule+': only the sponsor provides it and it is never drafted. Save it with supplied: true (To be supplied until the file is given)'
+        +(rule==='check_applicability'?'; if the protocol shows it is not needed, also give not_required with the reason.':'; if it is not needed, also give not_required with the reason.'))
+      check(!(rule==='generate'&&d.supplied),label+' has source rule generate: it is always drafted from its sources. Save it with supplied: false.')
+    }
+    // P1-3: a generate_if_missing document whose generated versions a supplied file replaced stays supplied (a plan saved
+    // from an earlier reading would otherwise turn the sponsor's file back into a draft).
+    const files=new Map((await q(`SELECT v.document_id,max(v.run) AS run FROM ctis.version v JOIN ctis.document d ON d.project_id=v.project_id AND d.id=v.document_id
+      WHERE v.project_id=$1 AND v.supplied IS NOT NULL AND d.supplied AND d.removed_at IS NULL GROUP BY 1`,[pid])).map(x=>[x.document_id,x.run]))
+    for(const d of documents)if(d.source_rule==='generate_if_missing'&&!d.supplied&&files.has(d.id))
+      check(false,d.id+' ('+(d.code||d.name)+') has a supplied file (v'+files.get(d.id)+'): the sponsor\'s file replaced the generated versions. Save it with supplied: true.',409)
     // Populations and reference documents: a document's population is one of the plan's populations,
     // and it may be adapted from another document of the plan (no cycles).
     const pops=new Set((planning?.populations??c.access.project.planning?.populations??[]).map(p=>p.id))
@@ -505,12 +534,12 @@ const ops={
         [pid,s.id,s.type,s.name||stepNames[s.type],s.instruction,i,s.paused])
     await q('UPDATE ctis.step SET removed_at=now() WHERE project_id=$1 AND removed_at IS NULL AND NOT (id=ANY($2))',[pid,[...taken]])
     for(const [i,d] of documents.entries())
-      await q(`INSERT INTO ctis.document(project_id,id,name,part,country,language,variant,code,filename,position,catalog,population,based_on,supplied,redact,not_required) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
+      await q(`INSERT INTO ctis.document(project_id,id,name,part,country,language,variant,code,filename,position,catalog,population,based_on,supplied,redact,not_required,source_rule) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$18)
         ON CONFLICT(project_id,id) DO UPDATE SET name=EXCLUDED.name,part=EXCLUDED.part,country=EXCLUDED.country,language=EXCLUDED.language,variant=EXCLUDED.variant,
           code=EXCLUDED.code,filename=EXCLUDED.filename,position=EXCLUDED.position,catalog=EXCLUDED.catalog,population=EXCLUDED.population,based_on=EXCLUDED.based_on,
-          supplied=EXCLUDED.supplied,redact=EXCLUDED.redact,removed_at=NULL,
+          supplied=EXCLUDED.supplied,redact=EXCLUDED.redact,source_rule=EXCLUDED.source_rule,removed_at=NULL,
           not_required=CASE WHEN $17 THEN EXCLUDED.not_required ELSE ctis.document.not_required END`,
-        [pid,d.id,d.name,d.part,d.country,d.language,d.variant,d.code,d.filename,i,json(d.catalog),d.population,d.based_on??null,d.supplied,d.redact??null,d.not_required??null,d.not_required!==undefined])
+        [pid,d.id,d.name,d.part,d.country,d.language,d.variant,d.code,d.filename,i,json(d.catalog),d.population,d.based_on??null,d.supplied,d.redact??null,d.not_required??null,d.not_required!==undefined,d.source_rule??null])
     await q('UPDATE ctis.document SET removed_at=now() WHERE project_id=$1 AND removed_at IS NULL AND NOT (id=ANY($2))',[pid,[...docIds]])
     await q('DELETE FROM ctis.cell_na WHERE project_id=$1',[pid])
     for(const x of na)await q('INSERT INTO ctis.cell_na VALUES($1,$2,$3) ON CONFLICT DO NOTHING',[pid,x.document,x.step])
@@ -799,6 +828,22 @@ const ops={
     // to go ahead with it (set_reference_use).
     if(refUsed&&!refUsed.approved&&!referenceDecided(board,doc,ref)&&!i.findings.some(f=>f.key==='reference-unapproved'))
       wordFindings.push({category:'decision',severity:'flagged',key:'reference-unapproved',text:'Adapted from '+ref.document+' ('+ref.name+') v'+(runOfVersion(board,ref.document,refUsed.step,refUsed.n)??refUsed.n)+', which is not approved yet. If '+ref.document+' changes before approval, this document shows Reference changed.'})
+    // P1-4: the cover letter's Draft names every document the plan marks Not required, with the reason: one that is not
+    // in its text is a comment that does not block.
+    if(docRow.code==='B1_cover-letter'&&stepRow.type==='draft'&&!docRow.supplied){
+      const said=contentText(content).toLowerCase()
+      for(const x of notRequiredOf(board,doc))if(!said.includes(x.name.toLowerCase())&&!(x.code&&said.includes(x.code.toLowerCase())))
+        wordFindings.push({category:'missing',severity:'flagged',key:'not-required-'+x.document,...(content.sections.some(y=>y.id==='S08')?{section:'S08'}:{}),
+          text:'The plan marks '+x.document+' '+x.name+(x.code?' ('+x.code+(x.variant?' '+x.variant:'')+')':'')+' as not required: '+x.reason+' Say so, with this reason, under Documents not submitted.'})
+    }
+    // P1-5: the wording of a licensed instrument is never drafted. A Draft that leaves its placeholder always carries the
+    // blocking comment asking for the licensed text (the assistant's own, or this one when it gave none).
+    if(stepRow.type==='draft'&&!docRow.supplied){
+      const m=/\[\[Licensed (?:text|instructions) of ([^\]]{1,300})\]\]/i.exec(contentText(content))
+      if(m&&!i.findings.some(f=>f.key==='licensed-text'))
+        wordFindings.push({category:'missing',severity:'input_required',key:'licensed-text',
+          text:'Give the licensed text of '+m[1].trim()+' from the licence holder: its wording cannot be drafted. Upload the licensed file on this document (it replaces the draft), or give it in the chat.'})
+    }
     const findings=[...i.findings,...wordFindings.filter(w=>!i.findings.some(f=>f.key===w.key))]
     await q(`INSERT INTO ctis.version(project_id,document_id,step_id,n,content,claims,fill,file_id,basis,resources,catalog,note,actor,actor_name,source,reference,supplied,checks,run,facts,compared)
       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`,
@@ -867,11 +912,29 @@ const ops={
     const i=c.input,q=c.q,pid=c.access.project.id,board=await loadBoard(q,c.access.project)
     const d=board.documents.find(x=>x.id===i.document)
     check(d&&c.access.canSeeDocument(i.document),'Document '+i.document+' not found',404)
-    check(d.supplied,i.document+' is not marked as supplied in the plan. Save the plan with supplied: true for it first.',409)
+    const wantsRedacted=!!(i.redacted_resource||i.redacted_file),givesFull=!!(i.resource||i.file||i.held_outside)
+    // P1-3: a generate_if_missing document is drafted only while the sponsor gives none; their file replaces it.
+    const rule=d.source_rule??(await currentCatalog(q)).sourceRule(d,{submission_type:c.access.project.submission_type})
+    const replaces=!d.supplied&&rule==='generate_if_missing'&&givesFull
+    check(d.supplied||replaces,rule==='generate'?i.document+' is always drafted (source rule generate): it takes no supplied file.'
+      :i.document+' is not marked as supplied in the plan. Save the plan with supplied: true for it first.',409)
     const first=applicableSteps(board,d.id)[0];check(first,i.document+' has no step that applies',409)
     requireEdit(c.access,d.id,first.id)
     const owner=c.access.project.owner_id,key=cell(d.id,first.id)
-    const wantsRedacted=!!(i.redacted_resource||i.redacted_file),givesFull=!!(i.resource||i.file||i.held_outside)
+    // The generated runs stay as History (the latest complete one is named in the answer); the row becomes Supplied, the
+    // assistant's open findings on them close, and an open revision request or run on them ends. Documents adapted from it
+    // or compared with it show Outdated (outdatedBy).
+    let replaced=null
+    if(replaces){
+      const info=runInfo(board,d.id)
+      replaced=info.complete?'v'+info.complete:info.latest?'v'+info.latest:null
+      await q('UPDATE ctis.document SET supplied=true WHERE project_id=$1 AND id=$2',[pid,d.id])
+      await q("UPDATE ctis.thread SET status='resolved',resolved_by='system',resolved_source='system',resolved_at=now() WHERE project_id=$1 AND document_id=$2 AND kind='finding' AND status='open'",[pid,d.id])
+      await q("UPDATE ctis.revision_request SET status='cancelled',done_at=now() WHERE project_id=$1 AND document_id=$2 AND status='requested'",[pid,d.id])
+      await q('DELETE FROM ctis.run_state WHERE project_id=$1 AND document_id=$2',[pid,d.id])
+      await audit(c,'document.replaced_by_supplied',d.id,{generated:replaced})
+      d.supplied=true
+    }
     if(wantsRedacted)check(needsRedaction(d),d.id+' is not published in CTIS, so it needs no redacted version.',409)
     if(!givesFull)check(board.current.get(key)?.supplied,'Give '+d.id+'\'s full file too (file or resource), or held_outside: true if the sponsor keeps the full version outside TrialAgents CTIS. The redacted version is recorded with it.',409)
     // A stored source of this project: its file, kind and text.
@@ -927,7 +990,7 @@ const ops={
     }
     await touch(c)
     const after=await loadBoard(q,c.access.project)
-    return {deliverable:d.id+'-'+first.id,n,supplied,...(redacted?{redacted}:{}),passages:chunks.length,
+    return {deliverable:d.id+'-'+first.id,n,supplied,...(redacted?{redacted}:{}),...(replaces?{replaced_generated:replaced}:{}),passages:chunks.length,
       ...(givesFull&&!i.held_outside&&kind==='pdf'?(st=>({text:st.text,note:readableNote(name,st)}))(textState(chunks.length,scan.scanned,scan.pages)):{note:null}),
       next:c.access.owner||c.access.projectRole==='editor'?nextStep(after):null}
   }},
@@ -1086,6 +1149,8 @@ const ops={
     const info=runInfo(board,doc),curN=board.current.get(key)?.n||0
     check(i.base===curN,'A newer version of '+i.deliverable+' exists.',409,{current:curN})
     check(step===info.last,'Only a final version can be restored. Earlier steps are checkpoints in History.',409)
+    // P1-3: the sponsor's file replaced the generated versions; they are History only.
+    check(!board.documents.find(x=>x.id===doc)?.supplied,doc+' is supplied by the sponsor: its generated versions are History and cannot be restored.',409)
     check(!info.inProgress,'A new version of '+doc+' is being made. Restore when it is finished or cancelled.',409)
     check(i.n<curN,'Choose an earlier version to restore')
     const n=curN+1,run=info.top+1
@@ -1191,18 +1256,21 @@ const ops={
   'document.history':{project:true,async run(c){
     const i=c.input,board=await loadBoard(c.q,c.access.project),d=board.documents.find(x=>x.id===i.document)
     check(d&&c.access.canSeeDocument(d.id),'Document '+i.document+' not found',404)
-    const rows=await c.q('SELECT step_id,n,run,note,actor_name,source,created_at,restored_from,(file_id IS NOT NULL) AS has_file FROM ctis.version WHERE project_id=$1 AND document_id=$2 ORDER BY run DESC NULLS LAST,created_at DESC,n DESC',[c.access.project.id,d.id])
+    const rows=await c.q('SELECT step_id,n,run,note,actor_name,source,created_at,restored_from,(file_id IS NOT NULL) AS has_file,(supplied IS NOT NULL) AS supplied FROM ctis.version WHERE project_id=$1 AND document_id=$2 ORDER BY run DESC NULLS LAST,created_at DESC,n DESC',[c.access.project.id,d.id])
     const info=runInfo(board,d.id),type=id=>board.steps.find(s=>s.id===id)
     const label=t=>({draft:'draft',checklist:'checklist',qc:'source-qc',style:'style'})[t?.type]??(t?.name??'').toLowerCase().replace(/\s+/g,'-')
     const runs=[]
+    // P1-3: a supplied document's current version is its file on the first step; generated runs before it are History.
+    const fileRun=d.supplied?board.current.get(cell(d.id,info.steps[0]))?.run??null:null
     for(const r of rows.filter(r=>c.access.canSeeStep(d.id,r.step_id))){
       let run=runs.find(x=>x.run===r.run)
       if(!run)runs.push(run={run:r.run,version:'v'+r.run,complete:r.run<=info.complete&&rows.some(x=>x.run===r.run&&x.step_id===info.last),checkpoints:[],
-        ...(board.cancelled.get(d.id)?.has(r.run)?{cancelled:true}:{})})
+        ...(board.cancelled.get(d.id)?.has(r.run)?{cancelled:true}:{}),...(r.supplied?{supplied:true}:{}),
+        ...(fileRun!=null&&!r.supplied&&r.run<fileRun?{replaced_by_supplied:true}:{})})
       run.checkpoints.push({deliverable:d.id+'-'+r.step_id,step:r.step_id,n:r.n,label:'v'+r.run+'·'+label(type(r.step_id)),note:r.note,by:r.actor_name,source:r.source,at:r.created_at,has_file:r.has_file,...(r.restored_from?{restored_from:r.restored_from}:{})})
     }
     for(const r of runs)r.checkpoints.sort((a,b)=>info.steps.indexOf(a.step)-info.steps.indexOf(b.step))
-    return {document:d.id,name:d.name,current:info.complete?'v'+info.complete:null,running:info.inProgress?'v'+info.latest:null,runs}
+    return {document:d.id,name:d.name,current:fileRun!=null?'v'+fileRun:info.complete?'v'+info.complete:null,running:!d.supplied&&info.inProgress?'v'+info.latest:null,runs}
   }},
   // REV-8: Changes since vN, section by section between the final versions of two runs (to: the current one).
   'version.compare':{project:true,async run(c){

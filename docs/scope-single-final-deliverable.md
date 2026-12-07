@@ -273,9 +273,9 @@ VIEW-1 to VIEW-6, VIEW-8, COM-1 to COM-5, REV-1 to REV-12, VER-4, VER-5, RED-1 t
 
 P1-1 to P1-5.
 
-- [ ] `check:catalog` fails for a Part I document without a source rule. (P1-1)
-- [ ] A plan built from the catalogue has no Part I row outside the four states. (P1-2)
-- [ ] Supplying a file for a generated `generate_if_missing` document moves its versions to History and marks dependents Outdated. (P1-3)
+- [x] `check:catalog` fails for a Part I document without a source rule. (P1-1)
+- [x] A plan built from the catalogue has no Part I row outside the four states. (P1-2)
+- [x] Supplying a file for a generated `generate_if_missing` document moves its versions to History and marks dependents Outdated. (P1-3)
 
 ## 13. Risks
 

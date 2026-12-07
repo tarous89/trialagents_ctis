@@ -46,8 +46,12 @@ final column(d):
   an open revision request                       -> REVISION_REQUESTED (approved: true when vN stays approved)
   the latest version approved                    -> APPROVED vN
   else                                           -> READY_FOR_REVIEW (open, blocking)
-  beside it: outdated (RUN-18: a compared fact sheet has a newer version), reference_changed
+  beside it: outdated (RUN-18: a compared fact sheet has a newer version; P1-3: a compared document, or the reference
+            it was adapted from, is now the sponsor's supplied file), reference_changed
 ```
+
+Part I rows (P1-2, release 4): the plan view gives each document `source`: `supplied`, `to_be_supplied`, `generated` or
+`not_required` (with its reason). `plan.save` keeps every Part I row in one of them through its `source_rule` (§12).
 
 - **Runs.** `runInfo` gives a document's latest run, its latest finished run (the last applicable step saved), the steps the latest run saved and the step it needs next. A step saves once per run, after the step before it in the same run, on `base` = the step's current checkpoint (RUN-3). Within a document "Source changed" no longer occurs (VER-6): a revision is a whole new run.
 - **Progress line** (BOARD-2). `project.read` returns `progress`: the most recent live run ("Running: #7 … — Source QC (step 2 of 3)"), or Paused or Failed with the reason; the board shows Continue (`run.continue`, which clears the refusals) for both (RUN-8, RUN-11).
@@ -234,7 +238,7 @@ Rebuild with `python3 prototype/source/build.py`. The prototype is a design refe
 
 Added 28 November 2026.
 
-**Supplied documents.** Most Part I documents (protocol, synopsis, IB, IMPD, GMP documents, labels, scientific advice) and some Part II documents (insurance certificate, CVs) are written by the sponsor long before the submission. TrialAgents does not draft them. The plan marks them `supplied: true`.
+**Supplied documents.** Most Part I documents (protocol, IB, IMPD, GMP documents, scientific advice; the source rules below say which) and some Part II documents (insurance certificate, CVs) are written by the sponsor long before the submission. TrialAgents does not draft them. The plan marks them `supplied: true`.
 
 - One merged cell over the step columns (BOARD-5): **To be supplied**, then **Supplied vN** with the file name, or **Held outside vN** when the user confirms the final file is ready but kept outside TrialAgents CTIS. The file is recorded on the first applicable step; no step runs on it, and the owner approves the supplied file itself.
 - The file arrives three ways: a person uploads it on the document in the workspace; the assistant uploads a file the user gave it in the chat (`save_ctis` `supply_document` with the file); or the assistant records it as held outside. A stored source can also be used.
@@ -242,6 +246,8 @@ Added 28 November 2026.
 - A supplied document waiting for its file never blocks the run: the stop summary lists it in `toBeSupplied` (the plan flag is `to_be_supplied`). A generated document `based_on` it does not start and shows **Needs source** (RUN-12).
 - **Not required** (BOARD-6): a document the applicability check decided against has one merged cell with the reason; the owner or an editor changes it (`document.requirement`). It is not published, so it needs no redacted version.
 - Documents that need writing (a synopsis or label in a member state's language) are normal documents `based_on` the approved English one, with all steps.
+- **Source rules** (release 4, P1-1 to P1-3; [CATALOG.md §3](CATALOG.md#part-i-source-rules)). Every Part I document has a `source_rule`, stored on `ctis.document` next to `supplied` (from the Part I checklist when the plan does not give it, and read from it for plans saved before release 4). `plan.save` refuses a `supplied` or `check_applicability` document without `supplied: true` (when it is not needed it also carries `not_required` with the reason) and a `generate` document with it. A `generate_if_missing` document is drafted while the sponsor gives none; `document.supply` on it, once drafted, sets `supplied`, records the file as a new version on the first step in a new run, keeps the drafted runs as History (`replaced_by_supplied` in `document.history`), closes the assistant's open findings, ends an open revision request or run, and answers `replaced_generated`. Documents adapted from it (`based_on`, drafted from a drafted version) or whose Checklist compared its fact sheet show Outdated; a supplied document gives no fact sheet and cannot restore its drafted runs, and a plan saved from an earlier reading cannot make it a draft again. The workspace offers a matching stored source on such a row ("Use … instead of the draft").
+- **Cover letter and licensed instruments** (P1-4, P1-5). The cover letter's step context lists the plan's Not required documents with their reasons (`not_required`); a Draft that names neither the name nor the code of one gets a non-blocking comment (`not-required-<document>`). The wording of a licensed instrument is never drafted (D4 template): a Draft that keeps a `[[Licensed text of …]]` or `[[Licensed instructions of …]]` placeholder carries a blocking comment (`licensed-text`), the assistant's or the server's.
 
 **Redacted documents.** CTIS publishes the protocol, synopsis and endpoint patient-facing documents (D1, D4), the SmPC (E2), recruitment documents (K1, K2) and subject information (L1, L2) in a version "for publication" (EMA/194159/2023 Annex I v2.2, Table II). The plan can override per document (`redact`).
 
