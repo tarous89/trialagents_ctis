@@ -1,5 +1,6 @@
 // Preview speed on a 40-document project (scope 0.1.21 §2.2): server time per op, and in Chromium the time from a click
-// on a plan cell to the document drawn and to the review panel ready, first open and reopen. Local dev server on an
+// on a plan cell to the document drawn and to the review panel ready, first open and reopen, with the view's own timings
+// (PERF-4: bridge reply, document drawn, review panel ready, payload size, cache hit). Local dev server on an
 // in-memory database: the numbers compare versions of the code; production adds network and database latency.
 // Each view request can be delayed to stand in for the assistant's bridge or the network (LATENCY=400, in ms).
 // node scripts/measure-preview.mjs   LATENCY=400 node scripts/measure-preview.mjs
@@ -47,7 +48,9 @@ for(const round of ['first open','reopen']){
   await page.click('[data-cell="'+target+'"]')
   await page.waitForFunction(()=>window.__marks.review!=null)
   const m=await page.evaluate(()=>window.__marks),r=x=>Math.round(x)
-  view[round]={'reader open (ms)':r(m.reader),'document drawn (ms)':r(m.document),'review panel ready (ms)':r(m.review)}
+  // PERF-4: the view's own timings of this opening (app/web/timing.js), as the assistant hosts log them.
+  const own=await page.evaluate(()=>window.ctisTimings)
+  view[round]={'reader open (ms)':r(m.reader),'document drawn (ms)':r(m.document),'review panel ready (ms)':r(m.review),'view timings':own}
   await page.click('[data-close-reader]');await page.waitForFunction(()=>!location.search.includes('deliverable'))
 }
 await browser.close();await dev.close()

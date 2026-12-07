@@ -133,7 +133,7 @@ export const inputs={
   'deviation.file':z.strictObject({document:documentId,n:z.int().positive().optional()}),
   'redaction.file':z.strictObject({document:documentId,n:z.int().positive().optional()}),
   'version.restore':z.strictObject({deliverable,n:z.int().positive(),base:z.int().positive()}),
-  'deliverable.read':z.strictObject({deliverable,n:z.int().positive().optional(),resources:z.boolean().optional()}),
+  'deliverable.read':z.strictObject({deliverable,n:z.int().positive().optional(),resources:z.boolean().optional(),known:z.int().positive().optional()}),
   'document.resources':z.strictObject({document:documentId}),
   'comment.create':z.strictObject({deliverable,text:text(4000).min(1),version:z.int().positive(),
     anchor:z.strictObject({section:sectionId.optional(),quote:text(2000).optional(),parts:z.array(z.unknown()).max(20).optional(),region:z.unknown().optional()}).default({}),

@@ -433,7 +433,16 @@ function setSidebar(show){
   Object.assign(nav,{state,render,go})
   if(host!=='browser')setSidebar(false)
   if(host==='browser')readUrl()
-  else{try{await window.ctisHost.ready}catch{};const t=await window.ctisHost.initial();if(t)Object.assign(state,{view:t.view,project:t.project,deliverable:t.deliverable})}
+  else{
+    // AUTH-7: the view connects again by itself a few times; if every attempt failed, it says so and offers Retry.
+    while(!(await window.ctisHost.ready.then(()=>true,()=>false))){
+      $('#page').innerHTML='<section class="panel empty-panel" data-connection-error><h2>The connection to '+E(window.ctisHost.name)+' failed</h2><p>Nothing is lost. Try again; if it keeps failing, reopen the workspace from the chat.</p><p><button type="button" class="primary btn" data-reconnect>Retry</button></p></section>'
+      await new Promise(r=>$('#page [data-reconnect]').addEventListener('click',r,{once:true}))
+      $('#page').innerHTML='<section class="panel empty-panel"><p class="muted">Connecting…</p></section>'
+      window.ctisHost.ready=window.ctisHost.reconnect()
+    }
+    const t=await window.ctisHost.initial();if(t)Object.assign(state,{view:t.view,project:t.project,deliverable:t.deliverable})
+  }
   try{state.account=await call('account.read')}catch(e){if(e.status===401){if(host==='browser'){location.replace('/auth?mode=login&ctis=1');return}$('#page').innerHTML='<section class="panel empty-panel"><h2>Sign in to TrialAgents CTIS</h2><p><a class="primary btn" href="'+(host==='browser'?'':'https://ctis.trialagents.com')+'/auth?mode=login&ctis=1">Sign in</a></p></section>';return}}
   await render()
   window.ctisHost?.mounted?.()

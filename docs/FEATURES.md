@@ -62,6 +62,8 @@ Hovering over a status underlines it. Clicking opens that deliverable.
 
 ## Opening a deliverable
 
+A deliverable opens at once with its name and status; the text follows. If it cannot be read, the window says so and offers **Retry**. A document opened before shows at once, and only what changed since is read again.
+
 A deliverable is one document at one step, for example the German consent form after Source QC. Every deliverable has a short code you can quote to the assistant, for example **D04-QC** (document D04, step Source QC). The code is shown next to the document name when the deliverable is open.
 
 **At the top:**

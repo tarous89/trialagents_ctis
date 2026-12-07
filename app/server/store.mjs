@@ -453,8 +453,10 @@ const ops={
     const board=await loadBoard(c.q,c.access.project),{doc,step,d,s,key}=deliverableOf(c,board,c.input.deliverable),pid=c.access.project.id
     const versions=await c.q('SELECT n,created_at,actor_name,source,restored_from,note FROM ctis.version WHERE project_id=$1 AND document_id=$2 AND step_id=$3 ORDER BY n',[pid,doc,step])
     const n=c.input.n??versions.at(-1)?.n
-    const version=n?await one(c.q,'SELECT n,content,claims,fill,file_id,basis,resources,catalog,note,past_issues,restored_from,supplied,checks,actor_name,source,created_at FROM ctis.version WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND n=$4',[pid,doc,step,n]):null
-    check(!c.input.n||version,'Version '+c.input.n+' not found',404)
+    // known: the version the view already holds (PERF-3). When it is the one to show, its body is not read or sent again.
+    const unchanged=!!n&&c.input.known===n&&versions.some(v=>v.n===n)
+    const version=n&&!unchanged?await one(c.q,'SELECT n,content,claims,fill,file_id,basis,resources,catalog,note,past_issues,restored_from,supplied,checks,actor_name,source,created_at FROM ctis.version WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND n=$4',[pid,doc,step,n]):null
+    check(!c.input.n||version||unchanged,'Version '+c.input.n+' not found',404)
     const threads=await threadsOf(c,doc,step)
     const status=documentStatuses(board,doc).find(x=>x.step===step)
     // A Checklist step shows the checklist itself: every item of the content template with its result.
@@ -469,7 +471,10 @@ const ops={
     const rq=openRevision(board,doc,step),revision=rq?{n:rq.n,by:rq.by,at:rq.at}:null
     // resources: false (the view) leaves the document's sources out; it loads them when the user opens them.
     const res=c.access.canSeeResources&&c.input.resources!==false?await effectiveResources(c.q,pid,doc):null
+    // stamp: the project's change stamp as of this read (workspace.stamp), so the view knows later whether to read again.
+    const stamp=(await one(c.q,'SELECT max(id)::text AS id FROM ctis.audit WHERE project_id=$1',[pid]))?.id??'0'
     return {deliverable:c.input.deliverable,document:d,step:s,status,flagged,revision,final:finalStatus(board,doc),versions,version,threads,
+      ...(unchanged?{version_unchanged:n}:{}),stamp,
       first_step:applicableSteps(board,doc)[0]?.id===step,redaction:redactionStatus(board,doc),
       role:c.access.role(doc,step),resources:res,can_see_resources:!!c.access.canSeeResources}
   }},

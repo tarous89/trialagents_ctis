@@ -1,7 +1,7 @@
 // Streamable HTTP MCP endpoint, as in Pipeline: one handler per assistant audience, the same tools and store.
 import {createHash,createHmac} from 'node:crypto'
 import {Server,createMcpHandler} from '@modelcontextprotocol/server'
-import {toolListFor,invoke,invokeWorkspaceRequest,instructions,origin,claudeWidgetUri,chatgptWidgetUri,legacyWidgetUris,workspaceRequestTool,workspaceReadTool} from './tools.mjs'
+import {toolListFor,invoke,invokeWorkspaceRequest,instructions,origin,claudeWidgetUri,chatgptWidgetUri,legacyWidgetUris,workspaceRequestTool,workspaceReadTool,viewTimings} from './tools.mjs'
 
 export const claudeResource='https://mcp.trialagents.com/ctis/claude'
 export const chatgptResource='https://mcp.trialagents.com/ctis/chatgpt'
@@ -86,6 +86,8 @@ export function ctisHttp({authorize,run,readWidget,audience=claudeResource,versi
         info.method='tools/call';info.tool=String(params.name).slice(0,80)
         // The view's tool runs one store op: its name says what the workspace asked for.
         if(params.name===workspaceRequestTool||params.name===workspaceReadTool){if(typeof params.arguments?.request?.op==='string')info.op=params.arguments.request.op.slice(0,40)
+          // PERF-4: the view's timings of its last opening, when it sent them (numbers only; never document text).
+          const timings=viewTimings.safeParse(params.arguments?.request?.timings);if(timings.success&&timings.data)info.view=timings.data
           return outcome(await invokeWorkspaceRequest(params.arguments,r=>retrying(()=>run(user,r,assistant+' workspace')),{readOnly:params.name===workspaceReadTool}))}
         // As in Pipeline: workspace_context ties later calls to a workspace shown in this conversation (open_ctis or a save).
         // The model cannot work it out, so a new conversation must open the workspace first. It is made from the person and
