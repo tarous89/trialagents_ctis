@@ -24,6 +24,8 @@ export function applicableSteps(board,documentId){
   return board.steps.filter(s=>!s.paused&&!board.na.has(cell(documentId,s.id)))
 }
 const docOf=(board,id)=>board.documents.find(d=>d.id===id)
+// The run of one step version.
+export const runOf=(board,documentId,step,n)=>board.versions?.get(documentId)?.find(v=>v.step===step&&v.n===n)?.run??null
 // Documents the assistant generates: not supplied by the sponsor, not decided as not required (BOARD-5, BOARD-6).
 export const generated=d=>!!d&&!d.supplied&&!d.not_required
 
@@ -138,8 +140,10 @@ export function finalStatus(board,documentId){
   if(d?.supplied){
     const first=info.steps[0],cur=board.current.get(cell(documentId,first))
     if(!cur)return {status:TO_BE_SUPPLIED,step:first}
-    const ok=approvals.filter(a=>a.step===first).at(-1)
-    if(ok&&ok.n===cur.n)return {status:APPROVED,step:first,version:cur.n,run:cur.run,supplied:true}
+    // Before BOARD-5 a supplied file was approved on its Checklist, a checkpoint of the same run (VER-7): that approval
+    // still holds for the file it was given on.
+    const ok=approvals.at(-1),okRun=ok&&(ok.step===first?(ok.n===cur.n?cur.run:null):runOf(board,documentId,ok.step,ok.n))
+    if(ok&&okRun!=null&&okRun===cur.run)return {status:APPROVED,step:first,version:cur.n,run:cur.run,supplied:true}
     return {status:cur.supplied?.held_outside?HELD_OUTSIDE:SUPPLIED,step:first,version:cur.n,run:cur.run}
   }
   const st=runState(board,documentId,info),fin=info.complete?board.current.get(cell(documentId,last)):null
@@ -192,7 +196,9 @@ export function redactionStatus(board,documentId){
   if(f.status!==APPROVED&&f.status!==SUPPLIED)return {status:'after_approval'}
   if(!r)return {status:'ready',version:f.version}
   const base={n:r.n,version:r.version_n,file:r.file_name??null,mime:r.file_mime??null}
-  return r.step_id===f.step&&r.version_n===f.version?{status:'done',...base}:{status:'outdated',...base,final:f.version}
+  // A redaction made from a supplied file's Checklist before BOARD-5 is of the same file when it is of the same run.
+  const same=r.step_id===f.step?r.version_n===f.version:d.supplied&&f.run!=null&&runOf(board,documentId,r.step_id,r.version_n)===f.run
+  return same?{status:'done',...base}:{status:'outdated',...base,final:f.version}
 }
 
 // The deviation statement: only where the document's content template is a required national template (needed).
