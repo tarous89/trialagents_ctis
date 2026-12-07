@@ -3,8 +3,8 @@ id: Part-I
 name: Part I planning checklist (all member states)
 part: I
 country: EU
-version: '1.1'
-effective: '2026-11-29'
+version: '1.2'
+effective: '2026-12-07'
 use_when: Part I documents of any CTIS application, and the national-language versions of Part I documents some member states require.
 reference: https://health.ec.europa.eu/medicinal-products/eudralex/eudralex-volume-10_en
 checked: '2026-11-28'
@@ -180,9 +180,9 @@ documents:
   source_rule: generate_if_missing
   national_notes: 'CTIS title: J2_Label AxMP_<PRODUCT>_<LANGUAGE>. National languages as for J1.'
 ---
-Most Part I documents exist long before the CTIS submission: the sponsor writes them (protocol, IB or SmPC, IMPD, GMP documents, scientific advice, PIP). TrialAgents lists them from the protocol or synopsis, checks that each one is ready to submit, and prepares the redacted version of the documents CTIS publishes. It drafts the ones with a content template, unless the sponsor supplies them: the cover letter (B1), the protocol synopsis (D1), the IMP and auxiliary product label texts (J1, J2), their national-language versions, the Greek protocol (a translation) and the Czech and Hungarian scientific summaries of the protocol.
+Most Part I documents exist long before the CTIS submission: the sponsor writes them (protocol, IB or SmPC, IMPD, GMP documents, scientific advice, PIP). TrialAgents lists them from the protocol or synopsis, checks that each one is ready to submit, and prepares the redacted version of the documents CTIS publishes. Each row's `source_rule` says where the document comes from: `supplied` (only the sponsor provides it; never drafted), `generate` (always drafted: the cover letter B1 and the protocol synopsis D1), `generate_if_missing` (drafted from the protocol when the sponsor gives none, and replaced by the sponsor's file if they give it: the endpoint patient-facing documents D4, the IMP and auxiliary product label texts J1 and J2, their national-language versions, the Greek protocol and the national synopses, including the Czech and Hungarian scientific summaries) or `check_applicability` (the assistant decides from the protocol whether it is needed; when it is, the sponsor supplies it: the QP declaration on GMP F2 and the PIP decision I2). Every Part I document of a plan is Supplied, To be supplied, drafted, or Not required with a reason; the cover letter names every Not required document with its reason.
 
-**Supplied documents.** Mark every document the sponsor provides as `supplied: true` in the plan. Its first step (Draft) records the sponsor's file ("Supplied"): the user uploads it in the workspace, gives it to the assistant, or confirms it is held outside TrialAgents CTIS. Its steps are normally Draft (Supplied) and Checklist; mark Source QC and Style not applicable. Supplied documents never block other documents.
+**Supplied documents.** Mark every document the sponsor provides as `supplied: true` in the plan. Its first step (Draft) records the sponsor's file ("Supplied"): the user uploads it in the workspace, gives it to the assistant, or confirms it is held outside TrialAgents CTIS. No step runs on it. Supplied documents never block other documents.
 
 **Generated documents.** National-language versions (a synopsis, a cover letter or a label in a member state's language) can be prepared by the assistant from the approved English document (`based_on`), with all steps: Draft, Source QC, Checklist where useful, and Style.
 
