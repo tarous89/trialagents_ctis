@@ -1789,3 +1789,9 @@ main#app{min-height:0;margin-block:0;align-self:stretch;overflow-y:auto;overflow
 .ctis #matrix td:has(.fnopen,.redfile){cursor:pointer}
 .ctis #matrix td:has(.fnopen,.redfile) .finalstate{cursor:pointer}
 .ctis #matrix td:has(.fnopen,.redfile):hover .fnopen .fnametxt,.ctis #matrix td:has(.fnopen,.redfile):hover .redfile .fnametxt,.ctis #matrix td:has(.redfile):hover .redfile .finalstate{text-decoration:underline;text-underline-offset:2px}
+/* Round 9 (December 2026): the plan header's Edit steps and Download all keep their labels on one line and never shrink;
+   the summary text beside them wraps instead (a long Populations line squeezed them into two lines). */
+.ctis .sheethead>div:first-child,.sheethead.ctis>div:first-child{flex:1 1 0;min-width:0}
+.ctis .sheethead .tools,.sheethead.ctis .tools{flex:none;flex-wrap:nowrap}
+.ctis .sheethead .tools .btn,.sheethead.ctis .tools .btn,.ctis .planbuttons button,.planbuttons.ctis button{white-space:nowrap;flex:none}
+@media(max-width:600px){.ctis .sheethead>div:first-child,.sheethead.ctis>div:first-child{flex-basis:100%}}
