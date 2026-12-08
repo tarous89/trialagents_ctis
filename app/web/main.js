@@ -448,7 +448,11 @@ document.addEventListener('click',async e=>{
   }catch(err){toast(err.message)}
 })
 document.addEventListener('click',e=>{
-  // A status (Done, Ready for review, …) only says where a document is: clicking it opens nothing.
+  // December 2026: a cell that holds one document (the final document, a redacted version, a deviation statement) opens
+  // it wherever it is clicked, its status included; its name is underlined while the cell is hovered.
+  const td=!e.defaultPrevented&&e.target.closest('#matrix td')
+  if(td&&!e.target.closest('button,a,input,select,textarea,label')){const op=td.querySelectorAll('.fnopen,.redfile');if(op.length===1){op[0].click();return}}
+  // A step's status (Done, Not started, …) only says where a document is: clicking it opens nothing.
   if(e.defaultPrevented||e.target.closest('button,a,input,select,textarea,label,.state,.finalstate,.stepcell,.tag'))return
   const row=e.target.closest('tr[data-row]');if(row&&state.project)go('plan',{project:state.project,deliverable:row.dataset.row})
 })
@@ -484,7 +488,10 @@ document.addEventListener('pointerout',e=>{if(e.target.closest?.('[data-cell]'))
 // seen), otherwise once a minute; once when the page is shown again; never while it is hidden. The stamp covers the
 // project shown, or (on the other pages) every project.
 const watch={stamp:null,scope:null,timer:null,until:0,busy:false,last:0,known:null}
-const EXPECT=180_000,FAST=4000,SLOW=60_000
+// December 2026: inside Claude and ChatGPT the view is not told about the assistant's saves in every host (ChatGPT sends
+// the open view no result of a later tool call), so it looks every 15 s, and every 4 s for 3 minutes once the user goes
+// to the chat (the view loses focus: they are probably asking for something) or a change came in.
+const EXPECT=180_000,FAST=4000,SLOW=host==='browser'?60_000:15_000
 const watchScope=()=>state.view==='plan'&&state.project?state.project:''
 // What is on screen was read at this stamp (project.read and project.list return it with their data).
 function noteStamp(scope,stamp){if(stamp==null)return;watch.scope=scope;watch.stamp=stamp}
@@ -528,6 +535,7 @@ window.addEventListener('ctis:write',e=>{if(handOffs.has(e.detail?.op))expectCha
 const lookNow=()=>{if(Date.now()-watch.last>3000)void checkChanges()}
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')lookNow()})
 window.addEventListener('focus',lookNow)
+if(host!=='browser')window.addEventListener('blur',expectChanges)
 
 // The sidebar starts hidden inside Claude and ChatGPT, where the workspace shares the chat's width; the menu button
 // left of the logo shows and hides it (as in TrialAgents Pipeline). The browser app starts with it shown.

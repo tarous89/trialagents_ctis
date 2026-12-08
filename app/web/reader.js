@@ -388,18 +388,28 @@ function docSidebar(card,guide,sel){
   const open=d.threads.filter(t=>t.status==='open').length
   const tabs=[['comments','Comments',open],...(cl?[['checklist','Checklist',null]]:[]),...(qc?[['qc','Source QC',null]]:[])]
   const head='<div class="sidetabs" role="tablist" aria-label="Review">'+tabs.map(([id,label,n])=>'<button type="button" role="tab" data-side-tab="'+id+'" aria-selected="'+(tab===id)+'" class="'+(tab===id?'on':'')+'">'+label+(n?' <span>'+n+'</span>':'')+'</button>').join('')+'</div>'
-  if(tab==='checklist'&&cl)return head+d.checklists.map(checklistTab).join('')
-  if(tab==='qc'&&qc)return head+qcTab(sel)
+  // December 2026: the tabs and the filters stay in place (.sidehead, sticky); only the items below them scroll.
+  const fixed=(...parts)=>'<div class="sidehead">'+parts.join('')+'</div>'
+  if(tab==='checklist'&&cl){
+    const one=d.checklists.length===1
+    return fixed(head,one?checklistSummary(cl):'')+d.checklists.map(x=>(one?'':checklistSummary(x))+checklistTab(x)).join('')
+  }
+  if(tab==='qc'&&qc){const [chips,body]=qcTab(sel);return fixed(head,chips)+body}
   const canComment=!!d.role&&!!d.version
   const filter=ctx.commentFilter??'open',test=commentFilters.find(f=>f[0]===filter)?.[2]??commentFilters[0][2]
   const chips='<div class="reviewfilters commentfilters" role="group" aria-label="Show">'+commentFilters.map(([f,label,fn])=>{const n=d.threads.filter(fn).length
     return (n||f===filter||f==='open')?'<button type="button" data-comment-filter="'+f+'" class="'+(filter===f?'on':'')+(f==='resolved'?' quiet':'')+'" aria-pressed="'+(filter===f)+'">'+label+' <span>'+n+'</span></button>':''}).join('')+'</div>'
   // Detached comments first (their section is gone), then by step and number.
   const shown=d.threads.filter(test).sort((a,b)=>(b.anchor_state==='detached')-(a.anchor_state==='detached')||stepOrder(a)-stepOrder(b)||a.number-b.number)
-  return head
-    +'<div class="railTop"><h3>Comments</h3>'+(canComment?'<button type="button" class="btn sm" data-new-thread title="Comment on the whole document">'+icon('message')+' Comment</button>':'')+'</div>'
-    +guide+(ctx.compose?composer():'')+chips
+  return fixed(head,'<div class="railTop"><h3>Comments</h3>'+(canComment?'<button type="button" class="btn sm" data-new-thread title="Comment on the whole document">'+icon('message')+' Comment</button>':'')+'</div>',chips)
+    +guide+(ctx.compose?composer():'')
     +(shown.length?shown.map(t=>card(t)).join(''):'<p class="nothreads">'+(filter==='open'?'No open comments. Select any words in the document to comment on them.':'Nothing here.')+'</p>')
+}
+// A checklist's counts (Input required 1, Passed 3, …): fixed above the list with the tabs.
+function checklistSummary(cl){
+  const label=x=>['passed','fixed'].includes(x.result)?'passed':x.result==='finding'?'required':x.result==='not_checked'?'flagged':'other'
+  const count=l=>cl.items.filter(x=>label(x)===l).length
+  return '<div class="stepsummary">'+['required','flagged','passed','other'].filter(count).map(l=>'<span class="sumchip r-'+l+'">'+(l==='other'?'Other':reviewLabel[l])+' '+count(l)+'</span>').join('')+'</div>'
 }
 function checklistTab(cl){
   const label=x=>['passed','fixed'].includes(x.result)?'passed':x.result==='finding'?'required':x.result==='not_checked'?'flagged':'other'
@@ -407,8 +417,7 @@ function checklistTab(cl){
   const count=l=>cl.items.filter(x=>label(x)===l).length
   const order=['required','flagged','passed','other']
   const items=[...cl.items].sort((a,b)=>order.indexOf(label(a))-order.indexOf(label(b)))
-  return '<div class="stepsummary">'+order.filter(count).map(l=>'<span class="sumchip r-'+l+'">'+(l==='other'?'Other':reviewLabel[l])+' '+count(l)+'</span>').join('')+'</div>'
-    +'<p class="panelhint">'+E(cl.name??'Checklist')+' of this version. Answer an item in the Comments tab.</p><ul class="checklisttab">'
+  return '<p class="panelhint">'+E(cl.name??'Checklist')+' of this version. Answer an item in the Comments tab.</p><ul class="checklisttab">'
     +items.map(x=>{const l=label(x),t=thread(x.id)
       return '<li class="checkrow r-'+l+'" data-check-row="'+E(x.id)+'"><div><span class="sev '+l+'">'+E(x.result==='fixed'?'Passed · corrected':l==='other'||x.result==='not_checked'?resultLabel[x.result]??x.result:reviewLabel[l])+'</span> <b>'+E(x.id)+'</b></div>'
         +'<p>'+inline(x.text||'')+'</p>'+(x.note?'<p class="muted">'+inline(x.note)+'</p>':'')
@@ -417,17 +426,17 @@ function checklistTab(cl){
 }
 const factStatus=c=>c.located===false?'Not found in the text':c.source?.checked===false?'Passage not found in the source':c.kind==='source'?'Verified in the source':kindLabel[c.kind]??c.kind
 function qcTab(sel){
-  if(!ctx.facts)return '<p class="nothreads">Loading the facts…</p>'
+  if(!ctx.facts)return ['','<p class="nothreads">Loading the facts…</p>']
   const claims=ctx.facts.claims,filter=ctx.factFilter??'all'
   const kinds=[['all','All',()=>true],['source','From a source',c=>c.kind==='source'],['standard','Standard wording',c=>c.kind==='standard'],['user','Supplied by you',c=>c.kind==='user'],['check','Needs a look',c=>c.located===false||c.source?.checked===false]]
   const chips='<div class="reviewfilters" role="group" aria-label="Show">'+kinds.map(([f,label,fn])=>{const n=claims.filter(fn).length;return n||f==='all'?'<button type="button" data-fact-filter="'+f+'" class="'+(filter===f?'on':'')+'" aria-pressed="'+(filter===f)+'">'+label+' <span>'+n+'</span></button>':''}).join('')+'</div>'
   const fn=kinds.find(k=>k[0]===filter)?.[2]??(()=>true)
-  return sourcesPanel(claims)+(sel?factCard(sel):'')
-    +'<div class="previewnote">'+icon('info')+' The text preview of this version. <button type="button" class="textbtn" data-side-tab="comments">Back to the Word file</button></div>'+chips
+  // December 2026: no source counts and no preview note above the facts; the Comments tab goes back to the Word file.
+  return [chips,(sel?factCard(sel):'')
     +'<ul class="factlist">'+claims.map((c,i)=>[c,i]).filter(([c])=>fn(c)).map(([c,i])=>{const s=c.source
       return '<li class="factrow k-'+E(c.kind)+(ctx.claim===i?' on':'')+'"><button type="button" class="link" data-claim="'+i+'">'+E(c.text)+'</button>'
         +'<small>'+E([kindLabel[c.kind]??c.kind,s&&[s.name,s.locator].filter(Boolean).join(' · ')].filter(Boolean).join(' · '))+'</small>'
-        +(s?.quote?'<q>'+E(s.quote)+'</q>':'')+(c.kind==='source'||c.located===false?'<span class="factstatus'+(c.located===false||s?.checked===false?' warn':'')+'">'+E(factStatus(c))+'</span>':'')+'</li>'}).join('')+'</ul>'
+        +(s?.quote?'<q>'+E(s.quote)+'</q>':'')+(c.kind==='source'||c.located===false?'<span class="factstatus'+(c.located===false||s?.checked===false?' warn':'')+'">'+E(factStatus(c))+'</span>':'')+'</li>'}).join('')+'</ul>']
 }
 async function openFacts(){
   const c=ctx,qc=(c.data.run_steps??[]).find(x=>(x.type==='qc'||x.view==='qc')&&x.n);if(!qc)return
@@ -451,6 +460,13 @@ function versionLabel(){
 // The approved version shown: Download is then the main action, in the bottom bar.
 function approvedShown(){const {data}=ctx,f=data.final,v=data.version;return !!v&&f.step===data.step.id&&f.status==='approved'&&(f.version===v.n||f.run===(v.run??v.n))}
 const downloadLink=cls=>'<a class="'+cls+'" href="'+downloadUrl(ctx.project,ctx.code,ctx.data.version.n)+'" title="Download this version'+(ctx.data.approve?.placeholders||!(ctx.data.final.approved||ctx.data.final.status==='approved')?' (its file name says DRAFT until it is approved and has no placeholders)':'')+'">'+icon('download')+' Download</a>'
+// December 2026: once approved, the final document downloads at once (the approved file, without DRAFT in its name). The
+// link goes the way every download link goes: the browser fetches it; inside Claude and ChatGPT the host saves it.
+function downloadApproved(n){
+  if(!ctx?.data?.version?.file_id)return
+  const a=document.createElement('a');a.href=downloadUrl(ctx.project,ctx.code,n);a.download='';a.hidden=true;a.dataset.autoDownload=''
+  document.body.appendChild(a);a.click();a.remove()
+}
 function reviewActions(){
   const {data}=ctx,role=data.role,canEdit=role==='owner'||role==='editor',v=data.version,f=data.final
   const latest=v&&v.n===data.versions.at(-1)?.n,isLast=f.step===data.step.id,run=v?.run??v?.n
@@ -840,8 +856,8 @@ document.addEventListener('click',async e=>{
       return await optimistic(ts=>{const t=ts.find(x=>tkey(x)===key);t.status='open'},()=>write('thread.reopen',{project:ctx.project,input:{deliverable,number}}),'Reopened #'+number)}
     // REV-1: the confirmation names the open blocking comments and the placeholders left in the file.
     if(d.signoff){b.disabled=true;await write('step.signoff',{project:ctx.project,input:{document:ctx.data.document.id,step:d.signoff,done:d.signoffDone==='1'}});return changed(d.signoffDone==='1'?'Marked done':'Marked not done')}
-    if(d.approve){if(ctx.data.approve?.n===+d.approve)return approveDialog();await write('approval.create',{project:ctx.project,input:{deliverable:ctx.code,n:+d.approve}});return backToPlan('Final document approved')}
-    if(d.approveConfirm){b.disabled=true;await write('approval.create',{project:ctx.project,input:{deliverable:ctx.code,n:+d.approveConfirm}});return backToPlan('v'+(ctx.data.approve?.version??'').replace(/^v/,'')+' approved')}
+    if(d.approve){if(ctx.data.approve?.n===+d.approve)return approveDialog();await write('approval.create',{project:ctx.project,input:{deliverable:ctx.code,n:+d.approve}});downloadApproved(+d.approve);return backToPlan('Final document approved')}
+    if(d.approveConfirm){b.disabled=true;await write('approval.create',{project:ctx.project,input:{deliverable:ctx.code,n:+d.approveConfirm}});downloadApproved(+d.approveConfirm);return backToPlan('v'+(ctx.data.approve?.version??'').replace(/^v/,'')+' approved')}
     if(d.cancelRevision!==undefined){b.disabled=true;await write('revision.cancel',{project:ctx.project,input:{deliverable:ctx.code}});ctx.data.revision=null;return changed('Revision cancelled')}
     if(d.versions!==undefined)return versionsDrawer()
     if(d.restore){closeDrawer();const code=d.restoreDeliverable??ctx.code

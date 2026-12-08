@@ -275,3 +275,8 @@ Added 28 November 2026.
 - `deliverable.read` adds `person_steps` (on the final version: name, instruction, done, can_mark), `version.view` and `version.checklist` for a custom step, and `run_steps[].view`; a custom checklist joins `checklists`, a custom qc step is the Source QC tab's source of facts.
 - `document.history` adds each run's `final` (deliverable, n, by, source, at) and `approved` (by, at) for the Versions panel.
 
+## Outdated and fact sheets (December 2026)
+
+- `version.save` at a Checklist takes `compared` (document ids): the fact sheets the assistant actually used. The server keeps those of the fact sheets offered (`factSheets`) as `{document, run, used: true}`; `status.mjs outdatedBy` reads only entries with `used`, so lists recorded earlier (every fact sheet offered) no longer make a document Outdated. The reference (`based_on`) check is unchanged.
+- The view polls `workspace.stamp` every 15 s inside an assistant (60 s in the browser) and every 4 s for 3 minutes after a hand-off, a tool result, or the view losing focus to the chat.
+
