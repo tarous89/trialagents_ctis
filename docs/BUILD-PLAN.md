@@ -169,7 +169,7 @@ Same structure as Pipeline, with `pipeline` replaced by `ctis`. Pipeline's custo
 | `https://ctis.trialagents.com/auth?mode=login&ctis=1` | `/auth?mode=login&pipeline=1` | Shared TrialAgents sign-in, returning to CTIS |
 | `https://ctis.trialagents.com/ctis-account` | `/pipeline-account` | Account page |
 | `https://ctis.trialagents.com/api/ctis` | `/api/pipeline` | App API. The workspace inside Claude is one bundled file served by the MCP server and uses no page or API on this host |
-| `https://ctis.trialagents.com/ctis-info/{about,support,privacy,terms,connectors}` | `/pipeline-info/…` | Public listing, legal and setup pages |
+| `https://ctis.trialagents.com/{about,support,privacy,terms,connectors}` (December 2026; was `/ctis-info/…`) | `/pipeline-info/…` | Public listing, legal and setup pages |
 | `https://mcp.trialagents.com/ctis/claude` | `/pipeline/claude` | MCP for Claude, forwarded to the web service |
 | `https://mcp.trialagents.com/ctis/chatgpt` | `/pipeline/chatgpt` | MCP for ChatGPT (later) |
 | `https://mcp.trialagents.com/.well-known/oauth-protected-resource/ctis/{claude,chatgpt}` | `…/pipeline/{claude,chatgpt}` | OAuth resource metadata |

@@ -36,7 +36,8 @@ test('Claude runs a submission over MCP: plan, loop, block, resume in a new conv
     const res=await post('tools/list',{},'bad');assert.equal(res.status,401)
     assert.ok(res.headers.get('www-authenticate').includes(metadataPath(claudeResource)))
     const meta=await protectedResource(undefined,claudeResource).json()
-    assert.equal(meta.resource,'https://mcp.trialagents.com/ctis/claude');assert.equal(meta.resource_documentation,'https://ctis.trialagents.com/ctis-info/connectors')
+    // Changed by design (December 2026): resource_documentation is the short URL ctis.trialagents.com/connectors, as Outsource's.
+    assert.equal(meta.resource,'https://mcp.trialagents.com/ctis/claude');assert.equal(meta.resource_documentation,'https://ctis.trialagents.com/connectors')
     // Claude registers with this issuer; the bare host's metadata belongs to another connector and refuses Claude's redirect URI.
     assert.deepEqual(meta.authorization_servers,['https://intel.trialagents.com/oauth/intel'])
     const adapter=await (await import('node:fs/promises')).readFile(new URL('../integration/shared-web/lib/adapter.ts',import.meta.url),'utf8')
