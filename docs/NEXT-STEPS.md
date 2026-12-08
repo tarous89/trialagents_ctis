@@ -39,7 +39,7 @@ You are finishing the CTIS single-final-deliverable work. Releases 1 to 4 are me
    - D4 (a licensed questionnaire) gets a `[[Licensed text of …]]` placeholder and a blocking finding.
    - Supplying a sponsor file for a `generate_if_missing` document moves the drafts to History.
    - The cover letter names every Not required document.
-   - Revise on a version with comments gives v2, and Changes since v1 shows the change.
+   - Revise on a version with comments gives v2; the version list shows v2 (latest) and v1, and v1 can be restored.
    - Redaction works on an approved version.
 3. Opening the workspace, approving and clicking Revise are a person's clicks. **Left for a person:** do those in the browser, then confirm that Revise and Approve sit in the bottom bar, below the comments.
 4. Do not touch other projects.

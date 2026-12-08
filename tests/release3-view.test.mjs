@@ -87,7 +87,13 @@ test('VIEW-4, VIEW-5, VIEW-6, COM-1, COM-4, REV-1, REV-2: the final version: act
   assert.equal(await page.locator('#review-sidebar .threadcard').count(),open.length)
   assert.ok(open.some(t=>t.deliverable==='D01-DR')&&open.some(t=>t.deliverable==='D01-CL'),'every step’s comments')
   assert.match(await page.locator('#review-sidebar .threadcard:has-text("site contact")').innerText(),/Assumed: The coordinating site’s study nurse/)
-  await page.click('[data-comment-filter="blocking"]');assert.equal(await page.locator('#review-sidebar .threadcard').count(),blocking,'flagged ones are not blocking')
+  // Changed by design (December 2026): the labels and filters are Critical, Minor and Team; Minor are the flagged ones.
+  await page.click('[data-comment-filter="minor"]');assert.equal(await page.locator('#review-sidebar .threadcard').count(),open.length-blocking,'flagged ones are Minor')
+  const counts={}
+  for(const f of ['critical','minor','team']){const chip=page.locator('[data-comment-filter="'+f+'"] span');counts[f]=await chip.count()?+(await chip.innerText()):0}
+  assert.equal(counts.critical+counts.team,blocking,'Critical and Team are the blocking ones');assert.equal(counts.critical+counts.minor+counts.team,open.length)
+  assert.deepEqual([...new Set(await page.locator('#review-sidebar .threadcard .sev').allInnerTexts())].every(x=>['Critical','Minor','Team'].includes(x)),true)
+  assert.equal(await page.locator('#review-sidebar .threadKind:has-text("Missing data"),#review-sidebar .threadKind:has-text("Decision needed"),#review-sidebar .threadKind:has-text("Conflicting")').count(),0)
   await page.click('[data-comment-filter="open"]')
   // COM-4: the Checklist tab asks nothing: no reply or resolve there; an unmet item links to its comment.
   await page.click('[data-side-tab="checklist"]');await page.waitForSelector('.checklisttab')
@@ -115,10 +121,10 @@ test('VIEW-4, VIEW-5, VIEW-6, COM-1, COM-4, REV-1, REV-2: the final version: act
   await page.waitForSelector('#overlay [data-docx] .docxrender')
   assert.ok(await page.locator('[data-revise]').isDisabled(),'nothing new since the request')
   assert.match(await page.locator('[data-revise]').getAttribute('title'),/Nothing new/)
-  // VIEW-4: the version picker and Changes since v1 (REV-8).
+  // VIEW-4: the version picker. Changed by design (December 2026): no Changes since vN button (version.compare is
+  // still checked in release3.test.mjs); the versions are the one list.
   assert.deepEqual(await page.locator('[data-version-pick] option').allInnerTexts(),['v2 (latest)','v1'])
-  await page.click('[data-compare]');await page.waitForSelector('.comparepanel')
-  assert.match(await page.locator('.comparepanel').innerText(),/Changes since v1.*Changed\s*Contact.*2 sections unchanged/s)
+  assert.equal(await page.locator('[data-compare],[data-history-panel]').count(),0)
   // A reply makes it new again.
   await page.locator('#review-sidebar .threadcard [data-reply]').first().click()
   await page.locator('[data-reply-form] textarea').first().fill('Use the study nurse.');await page.locator('[data-reply-form] textarea').first().press('Enter')
@@ -126,6 +132,8 @@ test('VIEW-4, VIEW-5, VIEW-6, COM-1, COM-4, REV-1, REV-2: the final version: act
   // The picker opens v1, read-only for approval and revision.
   await page.selectOption('[data-version-pick]','1');await page.waitForFunction(()=>/v1/.test(document.querySelector('.readertitle').textContent))
   assert.equal(await page.locator('[data-approve],[data-revise]').count(),0)
+  // An earlier version is restored from the bottom bar, as a new version.
+  assert.match(await page.locator('.readerBottom [data-restore="1"]').innerText(),/Restore v1/)
   assert.deepEqual(errors,[])
 })
 

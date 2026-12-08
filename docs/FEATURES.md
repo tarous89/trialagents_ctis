@@ -56,7 +56,7 @@ Each step cell shows where the document's current run stands:
 | **Done v2** | The step finished in version 2. |
 | **Not applicable** | The step is not part of the plan for this document. This is set in the plan, not in a document. |
 
-A document the sponsor supplies has one cell across the steps that says **Not applicable**; its tooltip says the sponsor must generate it, and that you can upload it under Sources or give it to Claude or ChatGPT for review. No step runs on it. Its final document column says **Not available** until the sponsor's file is there, then shows the file by its name (or **Held outside v1**). A document decided as not needed shows **Not required** with the reason; the owner or an editor can change it.
+A document the sponsor supplies has one cell across the steps that says **Not applicable**; its tooltip says the sponsor must generate it, and that you can upload it under Sources or give it to Claude or ChatGPT for review. No step runs on it. Its final document column says **Not available** until the sponsor's file is there. A source of the project that clearly is that document (by its type, name or file name: a protocol for the protocol, an IB for the IB) fills the row on its own as soon as it is recorded or uploaded, by you under Sources or by the assistant: the column then says **In sources** with the file's name, and nothing has to be asked. A file named as redacted is also recorded as the document's redacted version. **Held outside v1** is only for a file the sponsor keeps outside TrialAgents CTIS. The statuses are labels: clicking one opens nothing; the document's name or the file name opens it. A document decided as not needed shows **Not required** with the reason; the owner or an editor can change it.
 
 Every Part I document follows its source rule from the catalogue, so each is Supplied, Not available (supplied, not there yet), drafted, or Not required with a reason. Documents only the sponsor writes (protocol, IB, SmPC, DSMB charter, manufacturing and quality documents) are never drafted; the cover letter and synopsis always are; the QP declaration and the PIP decision are kept or marked Not required from the protocol. Questionnaires, diaries and scales for an endpoint, the labels and the national versions are **Drafted unless supplied**: when the sponsor's file arrives (given in the chat, or **Use … instead of the draft** on a matching stored source), it replaces the draft, the drafted versions stay in History, and documents adapted from it or compared with it show **Outdated**. The cover letter names every Not required document with its reason. A licensed questionnaire or scale (EQ-5D, SF-36 and the like) is never written out: the draft names it, its version, language and licence holder and asks for the licensed text; a single-item scale whose wording is in the protocol is drafted in full.
 
@@ -76,8 +76,8 @@ A row opens the document's latest version: the output of its last step. Each ste
 
 - Status, step, language and version.
 - A link such as "4 sources · 4 templates" that opens the sources and templates for this document in a side panel.
-- A version picker, **Changes since vN** (each section added, changed or removed since the previous version), **Download**, **History** and **Invite**.
-- The actions: **Cancel revision** (while a revision is requested or running; the previous version stays current), **Revise and continue** and **Approve vN**.
+- The version list (v2 (latest), v1, …), **Download** and **Invite**. Choose an earlier version to read it; an owner or editor can **Restore vN** from the bottom bar, as a new version.
+- The actions: **Cancel revision** (while a revision is requested or running; the previous version stays current), **Revise and continue** and **Approve vN**. Once a version is approved, **Download** is the main button at the bottom and **Revise and continue** is secondary.
 
 **In the middle:** the Word file itself, shown in the browser from the same file you download. Page breaks are approximate (the page count says so); download the file to see its pages. Missing details (`[[...]]`) are highlighted. A checkpoint, or a version without a Word file, shows its text.
 
@@ -104,9 +104,9 @@ Revise and Approve close the document and return to the plan.
 
 - Select any text in the document, including the title and headings, and choose **Comment**.
 - Findings from the assistant and comments from people share one numbered list per deliverable (#1, #2 …).
-- You can reply (press the Reply icon to open the reply box), mention someone with @, resolve and reopen. When mentioning, you can also invite someone new. Edit, Save and Cancel sit at the right under the text.
+- You can reply (press **Reply** to open the reply box), mention someone with @, resolve and reopen. When mentioning, you can also invite someone new. Edit, Save and Cancel sit at the right under the text.
 - **Resolving means ignore it.** The assistant does not raise a comment or finding you resolved again, does not ask about it, keeps the template's default wording and leaves any detail only you can give blank. If every comment of a requested revision was resolved, the revision closes without a new version.
-- Open comments are counted on the plan's final column. The assistant's findings are either Input required (blocking, for a person to answer) or Flagged (completed later). Neither stops the run.
+- Open comments are counted on the plan's final column. Each comment is labelled **Critical** (an assistant finding a person must answer), **Minor** (completed later) or **Team** (a person's comment), and the Comments tab filters by these. Neither stops the run.
 - An owner or editor can mark an answer to a blocking comment as applying to the whole project: the assistant then uses it for every later document.
 
 

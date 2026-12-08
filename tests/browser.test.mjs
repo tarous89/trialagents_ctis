@@ -81,10 +81,10 @@ test('Deliverable: threads, comment, resolve; checkpoints from History; Revise a
   await page.click('.fact.k-source');await page.waitForSelector('#review-sidebar .factcard')
   assert.match(await text('#review-sidebar .factcard'),/Woche 12.*EX-101 study protocol · v3\.0 · Schedule of activities.*The follow-up visit takes place at week 12/s)
   await page.click('[data-review-filter="all"]');await page.waitForSelector('#review-sidebar .threadcard')
-  // VER-2: History lists the run's checkpoints; the Draft opens from there and shows no sources.
-  await page.click('[data-history-panel]');await page.waitForSelector('#drawer .historylist')
-  assert.deepEqual(await page.locator('#drawer .checkpoints button').allInnerTexts(),['v1·draft','v1·source-qc'])
-  await page.click('#drawer [data-goto="D04-DR"]');await page.waitForFunction(()=>/D04-DR/.test(document.querySelector('#overlay .titlecode')?.textContent))
+  // Changed by design (December 2026): the view has a version list only, no History or Changes since buttons.
+  // A checkpoint still opens by its link: the Draft shows no sources.
+  assert.equal(await page.locator('[data-history-panel],[data-compare]').count(),0,'no History, no Changes since')
+  await page.goto(dev.url+'/?project='+dev.ids.ex101+'&deliverable=D04-DR');await page.waitForFunction(()=>/D04-DR/.test(document.querySelector('#overlay .titlecode')?.textContent))
   await page.waitForSelector('#review-sidebar h3')
   assert.equal(await page.locator('.fact, [data-review-filter="facts"], .claimtag').count(),0)
   await page.click('[data-close-reader]');await page.waitForFunction(()=>!location.search.includes('deliverable'))
@@ -93,21 +93,21 @@ test('Deliverable: threads, comment, resolve; checkpoints from History; Revise a
   await page.click('#matrix tr[data-row="D01-QC"] td.numcell');await page.waitForSelector('#review-sidebar h3')
   assert.match(await text('.readertitle'),/Source QC · English · v1/)
   // A Checklist checkpoint lists every item with its label: Input required first, Not applicable under a quiet Other.
-  await page.click('[data-history-panel]');await page.click('#drawer [data-goto="D01-CL"]');await page.waitForSelector('#review-sidebar .reviewfilters')
+  await page.goto(dev.url+'/?project='+dev.ids.ex101+'&deliverable=D01-CL');await page.waitForSelector('#review-sidebar .reviewfilters')
   assert.match(await text('#review-sidebar .reviewfilters'),/Input required\s*1.*Passed\s*3.*Other\s*1/s)
   // The checklist item and the finding raised with it (key check-C02) are one thread.
-  assert.match(await text('#review-sidebar .threadcard:has-text("primary endpoint")'),/Input required.*C02.*primary endpoint/s)
+  assert.match(await text('#review-sidebar .threadcard:has-text("primary endpoint")'),/Critical.*C02.*primary endpoint/s)
   assert.equal(await page.locator('[data-check-item="C02"]').count(),0)
   const status=await text('.readertitle')
   await page.click('[data-review-filter="passed"]');assert.equal(await page.locator('.reviewitem').count(),3)
   // Replying to a passed item opens its thread, flagged: the step's status does not change.
-  // The reply box opens from the item's Reply icon (scope 0.1.22 §4).
+  // The reply box opens from the item's Reply button (scope 0.1.22 §4).
   const passed=page.locator('.reviewitem.r-passed >> nth=0'),id=await passed.getAttribute('data-check-item')
-  assert.equal(await passed.locator('textarea').count(),0,'no reply box until the Reply icon is pressed')
+  assert.equal(await passed.locator('textarea').count(),0,'no reply box until Reply is pressed')
   await passed.locator('[data-reply]').click()
   await passed.locator('textarea').fill('Please keep this wording in the next version.');await passed.locator('textarea').press('Enter')
   await page.click('[data-review-filter="flagged"]');await page.waitForSelector('#review-sidebar .threadcard:has-text("keep this wording")')
-  assert.match(await text('#review-sidebar .threadcard:has-text("keep this wording")'),new RegExp('Flagged.*'+id.replace('.','\\.'),'s'))
+  assert.match(await text('#review-sidebar .threadcard:has-text("keep this wording")'),new RegExp('Minor.*'+id.replace('.','\\.'),'s'))
   assert.equal(await text('.readertitle'),status)
   await page.click('[data-close-reader]');await page.waitForFunction(()=>!location.search.includes('deliverable'))
   // Revise and continue on the approved final version: in the browser the request is kept on the server and the next

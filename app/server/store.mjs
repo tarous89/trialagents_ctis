@@ -105,6 +105,37 @@ async function withSourceSuggestions(c,view,board){
   return view
 }
 
+// A supplied document still waiting for its file takes a matching source of the project by itself (the protocol a
+// person uploads under Sources, or the assistant records): the plan shows it as In sources, with no extra step. Only one
+// clear match is taken; a file named as redacted is also recorded as the document's redacted version when it is published.
+const suppliesFromSources=new Set(['resource.record','resource.complete','resource.upload','resources.set','document.resources.set','plan.save'])
+async function autoSupply(c){
+  const q=c.q,done=[]
+  const pids=c.request.project?[c.request.project]
+    :c.input.resource?(await q('SELECT project_id FROM ctis.project_resource WHERE resource_id=$1',[c.input.resource])).map(r=>r.project_id):[]
+  for(const pid of pids){
+    let access;try{access=await projectAccess(q,c.user,pid,{lock:true})}catch{continue}
+    if(!(access.owner||access.projectRole==='editor')||!access.canSeeResources)continue
+    const board=await loadBoard(q,access.project)
+    const sources=await q(`SELECT r.id,r.name,r.type,r.version,f.name AS file_name FROM ctis.resource r JOIN ctis.project_resource pr ON pr.resource_id=r.id
+      JOIN ctis.file f ON f.id=r.file_id WHERE pr.project_id=$1 AND r.category='source' ORDER BY r.created_at DESC`,[pid])
+    if(!sources.length)continue
+    const used=new Set([...board.current.values()].map(v=>v.supplied?.resource).filter(Boolean))
+    for(const d of board.documents){
+      if(!d.supplied||d.not_required||!awaitingFile(board,d)||!access.canSeeDocument(d.id))continue
+      const fits=sources.filter(r=>!used.has(r.id)&&sourceMatches(d,r))
+      const full=fits.filter(r=>!isRedactedName(r.name)&&!isRedactedName(r.file_name)),pick=full.length===1?full[0]:!full.length&&fits.length===1?fits[0]:null
+      if(!pick)continue
+      const redacted=isRedactedName(pick.name)||isRedactedName(pick.file_name)
+      const c2={...c,access,input:{document:d.id,resource:pick.id,held_outside:false,sponsor_version:pick.version??'',note:'Taken from sources: '+(pick.file_name||pick.name),
+        ...(redacted&&needsRedaction(d)?{redacted_resource:pick.id}:{})}}
+      try{await ops['document.supply'].run(c2)}catch(e){if(e instanceof CtisError)continue;throw e}
+      used.add(pick.id);done.push({project:pid,document:d.id,source:pick.id,file:pick.file_name||pick.name,...(redacted?{redacted:true}:{})})
+    }
+  }
+  return done
+}
+
 function planView(c,board,cat=null){
   const a=c.access,b=visibleBoard(board,a)
   // Submission notes: what the country's planning checklist says others must fill in or sign.
@@ -120,7 +151,7 @@ function planView(c,board,cat=null){
     const rule=d.source_rule??cat?.sourceRule(d,{submission_type:a.project.submission_type})??null
     return {...d,source_rule:rule,source,published:needsRedaction(d),
       cells:statuses.map(s=>{const sup=s.step===applicableSteps(board,d.id)[0]?.id&&board.current.get(cell(d.id,s.step))?.supplied
-        return {...s,deliverable:d.id+'-'+s.step,issues:board.issues.get(cell(d.id,s.step))||0,flagged:board.flagged.get(cell(d.id,s.step))||0,...(sup?{supplied:{held_outside:!!sup.held_outside,name:sup.name??''}}:{})}}),
+        return {...s,deliverable:d.id+'-'+s.step,issues:board.issues.get(cell(d.id,s.step))||0,flagged:board.flagged.get(cell(d.id,s.step))||0,...(sup?{supplied:{held_outside:!!sup.held_outside,name:sup.name??'',...(sup.resource?{in_sources:true}:{})}}:{})}}),
       final:{...fin,...(mime?{ext:extOf(mime)}:{})},redaction:redactionStatus(board,d.id),submission_note:noteOf(d),deviation:deviationStatus(board,d.id,!!nationalOf(d)),...(awaitingFile(board,d)?{to_be_supplied:true}:{}),
       ...(inReferencePackage(board,d)?{reference_package:true}:{}),...(ref?{reference:{document:ref.document,approved:!!ref.approved||!!suppliedFile(board,ref.document)}}:{})}
   })
@@ -1724,7 +1755,9 @@ export function ctis(db,services={}){
       }
       const c={q,user,source,input,request,services}
       if(def.project)c.access=await projectAccess(q,user,request.project,{lock:!!def.write})
-      const result=JSON.parse(json(await def.run(c)))
+      let out=await def.run(c)
+      if(def.write&&suppliesFromSources.has(request.op)){const auto=await autoSupply(c);if(auto.length&&out&&typeof out==='object')out={...out,supplied_from_sources:auto}}
+      const result=JSON.parse(json(out))
       if(def.write)await q('INSERT INTO ctis.receipt(actor,key,digest,result) VALUES($1,$2,$3,$4)',[user.id,request.requestId,d,json(result)])
       return result
     })}

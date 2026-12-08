@@ -11,11 +11,11 @@ export const origin='https://ctis.trialagents.com'
 // with Claude's own domain. Earlier addresses still read (legacyWidgetUris) for conversations that hold them.
 // A new address whenever the view changes: Claude keeps a view it has read under its address, so an old view would show
 // new data (it showed "undefined" statuses after release 4 under v3).
-export const claudeWidgetUri='ui://trialagents-ctis/claude-workspace-v4.html'
-export const legacyWidgetUris=['ui://trialagents-ctis/claude-workspace-v1.html','ui://trialagents-ctis/claude-workspace-v2.html','ui://trialagents-ctis/claude-workspace-v3.html']
+export const claudeWidgetUri='ui://trialagents-ctis/claude-workspace-v5.html'
+export const legacyWidgetUris=['ui://trialagents-ctis/claude-workspace-v1.html','ui://trialagents-ctis/claude-workspace-v2.html','ui://trialagents-ctis/claude-workspace-v3.html','ui://trialagents-ctis/claude-workspace-v4.html']
 // ChatGPT's view: the same bundled workspace (dist/ctis-chatgpt.html) at its own address, with ChatGPT's metadata.
-export const chatgptWidgetUri='ui://trialagents-ctis/chatgpt-workspace-v2.html'
-export const legacyChatgptWidgetUris=['ui://trialagents-ctis/chatgpt-workspace-v1.html']
+export const chatgptWidgetUri='ui://trialagents-ctis/chatgpt-workspace-v3.html'
+export const legacyChatgptWidgetUris=['ui://trialagents-ctis/chatgpt-workspace-v1.html','ui://trialagents-ctis/chatgpt-workspace-v2.html']
 export const workspaceRequestTool='ctis_workspace_request'
 // The view's reads go through their own read-only tool, so hosts that ask before changes do not ask for them. The server
 // runs only these ops through it; everything else goes through ctis_workspace_request.
@@ -40,7 +40,7 @@ export const instructions='TrialAgents CTIS keeps CTIS submission projects: a pl
   +'If no readable file can be had and you can read the scanned pages yourself in this conversation, offer to read the scan in the chat (your own OCR) and extract the main study information: identifiers and versions, design, population, treatments, visits and assessments, endpoints, and the sections the documents need. Let the user choose: a readable file or pasted text is the most accurate; reading a scan can misread numbers and names. If they choose it, add what you extracted to the scanned source with save_ctis action complete_resource (text, origin assistant_extract, coverage), or, if the file is not recorded, record it with record_resource and text, named after the file plus " (read from scan)", with its type and version and the notes "Read by the assistant from a scanned PDF; check numbers against the original." Tell the user to check the key numbers. This happens in the chat only: TrialAgents CTIS itself does not read scans. '
   +'Never take facts from a file you or TrialAgents CTIS could not read, and never guess them. '
   +'Part I source rules: each Part I document is supplied (never drafted), generated (always drafted: cover letter, synopsis), generated if missing (drafted from the protocol until the sponsor gives a file, which replaces the drafts: supply it with supply_document) or checked for applicability (supplied, or not_required with the reason from the protocol); the plan stores source_rule and refuses a row outside these. Never write the wording of a licensed questionnaire or scale: name it, its version, language and licence holder, and raise a blocking finding asking for the licensed text. '
-  +'Supplied documents (most of Part I, and certificates or CVs in Part II) are not drafted: record the sponsor\'s file with save_ctis action supply_document; no step runs on them. A file the user shares that is one of the plan\'s supplied documents (the protocol, the IB, …) is that document: record it as a source and also supply it (resource). A sponsor-redacted file (for example …_redacted.pdf) is the document\'s redacted version: supply it as redacted_resource, so no redaction is needed; if it is the only file, add held_outside: true for the full version. '
+  +'Supplied documents (most of Part I, and certificates or CVs in Part II) are not drafted: record the sponsor\'s file with save_ctis action supply_document; no step runs on them. A file the user shares that is one of the plan\'s supplied documents (the protocol, the IB, …) is that document: record it as a source and also supply it (resource). A sponsor-redacted file (for example …_redacted.pdf) is the document\'s redacted version: supply it as redacted_resource, so no redaction is needed; if it is the only file, supply it as resource too, never held_outside. A source that clearly matches one supplied document is taken by the server on its own when it is recorded or uploaded (supplied_from_sources). '
   +'Where a document\'s content template is a required national template, its deviation statement is made after the final document is approved, when the user asks or clicks Create in the workspace: get_ctis_step with deviation, then save_ctis action save_deviation. '
   +'Redacted documents for publication are made only from an approved final version, and only when the user asks or clicks Redact: get_ctis_step with redaction, then save_ctis action save_redaction. Start from the terms of the earlier redaction (previous.terms) and apply the team\'s comments on it (comments). '
   +'When you name a document to the user, use its number as the workspace shows it and its name (#12 German IMP label, #4 Source QC), never its ID (D12, D04-QC); IDs are only for tool calls. '
@@ -118,7 +118,7 @@ const schemas={
     resource:uuid.optional().describe('supply_document: a stored source of the project that holds the file. complete_resource: the source to complete.'),
     file_base64:s.max(4*Math.ceil(8*1024*1024/3), 'Upload files over 8 MB in the browser app.').optional().describe('supply_document, record_resource, complete_resource: the file the user gave you (PDF, Word or text), base64, up to 8 MB in chat (larger files up to 25 MB in the browser app). Only if you can read the file\'s bytes; otherwise record your extract as text.'),
     file_name:s.max(4*Math.ceil(8*1024*1024/3), 'Upload files over 8 MB in the browser app.').optional().describe('supply_document, record_resource, complete_resource: the file name, with its extension.'),
-    held_outside:z.boolean().optional().describe('supply_document: true when the user confirms the final file is ready but kept outside TrialAgents CTIS (also when they gave only its redacted version).'),
+    held_outside:z.boolean().optional().describe('supply_document: true when the user confirms the final file is ready but kept outside TrialAgents CTIS (not when the file is in the sources: then give it as resource).'),
     redacted_resource:uuid.optional().describe('supply_document: a stored source that is the sponsor\'s own redacted version of this document, for publication (for example a file named …_redacted.pdf). Recorded as its redacted version, so no redaction is needed.'),
     redacted_file_base64:s.max(4*Math.ceil(8*1024*1024/3), 'Upload files over 8 MB in the browser app.').optional().describe('supply_document: the sponsor\'s redacted version as a file the user gave you, base64; with redacted_file_name.'),
     redacted_file_name:s.optional().describe('supply_document: the redacted file\'s name, with its extension.'),
@@ -218,9 +218,11 @@ function suggestionText(documents){
     d.suggested_source?d.id+' ('+d.name+') ← source '+d.suggested_source.resource+' "'+(d.suggested_source.file||d.suggested_source.name)+'"'+(d.suggested_source.redacted?' (a redacted version)':''):null,
     d.suggested_redacted&&d.suggested_redacted.resource!==d.suggested_source?.resource?d.id+' ('+d.name+') redacted version ← source '+d.suggested_redacted.resource+' "'+(d.suggested_redacted.file||d.suggested_redacted.name)+'"':null].filter(Boolean))
   if(!lines.length)return ''
-  return 'Already recorded sources look like supplied documents of the plan: '+lines.join('; ')+'. Unless the user says otherwise, record each with save_ctis action supply_document: the full file as resource; a redacted file as redacted_resource (and, if it is the only file, with held_outside: true for the full version). Tell the user what you matched. '
+  return 'Already recorded sources look like supplied documents of the plan: '+lines.join('; ')+'. Unless the user says otherwise, record each with save_ctis action supply_document: the full file as resource; a redacted file as redacted_resource, and, when it is the only file, also as resource (never held_outside for a file that is in the sources). A source that matches one document clearly is taken by the server on its own (supplied_from_sources in the result); tell the user what was matched. '
 }
 
+// Supplied documents the server took from the project's sources on its own (a clear match): say so, nothing to record.
+const autoSuppliedText=r=>r?.supplied_from_sources?.length?'Taken from the sources on its own, now shown as In sources: '+r.supplied_from_sources.map(x=>x.document+' ← "'+x.file+'"'+(x.redacted?' (also as its redacted version)':'')).join('; ')+'. Tell the user in a line; do not supply these again. ':''
 // A project created before its study code was known (TRIAL-1, "Trial 1"; earlier DRAFT-1): rename it from the protocol.
 export const isProvisionalCode=code=>/^(trial|draft)-?\d+$/i.test(String(code??''))
 function provisionalText(project){
@@ -231,7 +233,7 @@ function provisionalText(project){
 function redactedNameText(r){
   const name=r?.supplied?.name
   if(!name||r.redacted||!/redact/i.test(name))return ''
-  return 'The supplied file "'+name+'" is named as a redacted version but was recorded as the full document, so the plan still shows a redaction to make. If it is the sponsor\'s redacted version, supply it again as redacted_resource (with held_outside: true if the full version stays with the sponsor); ask the user if unsure. '
+  return 'The supplied file "'+name+'" is named as a redacted version but was recorded as the full document, so the plan still shows a redaction to make. If it is the sponsor\'s redacted version, supply it again as redacted_resource as well; ask the user if unsure. '
 }
 
 // What to say and do after a source is recorded or completed: repeat the receipt; reuse a duplicate; ask for the
@@ -324,8 +326,8 @@ const handlers={
         return {project:r.project,open:{view:'plan',project:a.project},documents:r.documents.map(d=>({id:d.id,name:d.name,code:d.code,variant:d.variant,country:d.country,language:d.language,filename:d.filename,
             ...(d.population?{population:d.population}:{}),...(d.based_on?{based_on:d.based_on}:{}),...(d.reference_package?{reference_package:true}:{})})),
           steps:r.steps.map(x=>x.id+' '+x.name),url:link(a.project),
-          ...(r.language_check?.length?{language_check:r.language_check}:{}),
-          next_hint:(r.language_check?.length?'Languages to confirm: the country checklists list '+r.language_check.map(g=>g.country+' '+g.code+(g.variant?' '+g.variant:'')+': '+g.missing.join(', ')).join('; ')+' as well. Add a document per language the sites need (for example by region in Belgium), or tell the user why it is not needed. ':'')
+          ...(r.language_check?.length?{language_check:r.language_check}:{}),...(r.supplied_from_sources?{supplied_from_sources:r.supplied_from_sources}:{}),
+          next_hint:autoSuppliedText(r)+(r.language_check?.length?'Languages to confirm: the country checklists list '+r.language_check.map(g=>g.country+' '+g.code+(g.variant?' '+g.variant:'')+': '+g.missing.join(', ')).join('; ')+' as well. Add a document per language the sites need (for example by region in Belgium), or tell the user why it is not needed. ':'')
             +suggestionText(r.documents)+'The plan is saved and the workspace shows it. Summarise it in a few lines. Ask only for what is missing of the protocol (or its synopsis) and the countries, at most these two questions; list your other assumptions for the user to correct, and mention that sponsor documents (IB, IMPD, labels, a reference participant information) may be shared optionally, never as a requirement. Save again with the answers. When the user says to start, call get_ctis_step with project '+a.project+'.'}
       }
       case 'record_resource':case 'complete_resource':{
@@ -339,7 +341,7 @@ const handlers={
         if(a.attachment_pending&&r.original==='pending')r.original_reason=a.attachment_pending
         const plan=a.project&&r.stored?await run({op:'project.read',project:a.project,input:{}}).catch(()=>null):null
         return {...r,open:a.project?{view:'plan',project:a.project}:{view:'projects'},url:link(a.project),
-          next_hint:sourceHint(r)+(plan?suggestionText(plan.documents)+provisionalText(plan.project):'')}
+          next_hint:sourceHint(r)+autoSuppliedText(r)+(plan?suggestionText(plan.documents)+provisionalText(plan.project):'')}
       }
       case 'save_version':{
         needs(a,['project','deliverable','base'])
