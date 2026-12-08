@@ -452,9 +452,9 @@ function versionLabel(){
   const {data}=ctx,v=data.version,run=v?.run??v?.n
   return data.final.step===data.step.id||supplyStep()?'v'+run:'v'+run+'·'+(checkpointNames[data.step.type]??data.step.id.toLowerCase())
 }
-// VIEW-4: Continue, Revise, Cancel revision and Approve sit in the top bar, with the version picker, Changes since vN and
-// Download. The bottom line says what the version is.
-function topActions(){
+// The top bar holds the reading tools (version picker, Changes since vN, Download, History, Invite). Continue, Cancel
+// revision, Revise and Approve stay in the bottom bar, after the comments, next to what the version is.
+function reviewActions(){
   const {data}=ctx,role=data.role,canEdit=role==='owner'||role==='editor',v=data.version,f=data.final
   const latest=v&&v.n===data.versions.at(-1)?.n,isLast=f.step===data.step.id,run=v?.run??v?.n
   const busy=['running','revision_running','paused','failed'].includes(f.status)
@@ -484,7 +484,7 @@ function bottom(){
   const {data}=ctx,f=data.final,isLast=f.step===data.step.id
   // Flagged items never block approval; they are named so nobody approves without knowing they are there.
   const carried=isLast&&data.flagged?.document?'<span class="flagnote">'+icon('flag')+plural(data.flagged.document,'flagged item')+' carried into the final document</span>':''
-  return '<div class="readerBottom"><span>'+E(supplyStep()?'Supplied file':isLast?stepOutput[data.step.type]??'':'Checkpoint '+versionLabel()+' · read-only')+'</span>'+carried+'</div>'
+  return '<div class="readerBottom"><span>'+E(supplyStep()?'Supplied file':isLast?stepOutput[data.step.type]??'':'Checkpoint '+versionLabel()+' · read-only')+'</span>'+carried+'<div class="actions" id="reader-actions">'+reviewActions()+'</div></div>'
 }
 // The versions of this deliverable, newest first: v2, v1 on the final version; v2·draft, … on a checkpoint.
 function versionPicker(){
@@ -509,8 +509,7 @@ function draw(){
     +(previousRun()?'<button type="button" class="btn sm'+(ctx.compare?' on':'')+'" data-compare="'+previousRun()+'" title="What changed in each section since v'+previousRun()+'">'+icon('clock')+' Changes since v'+previousRun()+'</button>':'')
     +(v?.file_id?'<a class="btn sm" href="'+downloadUrl(ctx.project,ctx.code,v.n)+'" title="Download this version'+(ctx.data.approve?.placeholders||!(ctx.data.final.approved||ctx.data.final.status==='approved')?' (its file name says DRAFT until it is approved and has no placeholders)':'')+'">'+icon('download')+' Download</a>':'')
     +(data.versions.length?'<button type="button" class="btn sm" data-history-panel title="Every version of this document and the checkpoints of each run">'+icon('clock')+' History</button>':'')
-    +(data.role==='owner'?'<button type="button" class="btn sm" data-invite title="Share this deliverable, its document or the project">'+icon('team')+' Invite</button>':'')
-    +'<span class="actions readeractions" id="reader-actions">'+topActions()+'</span></div></div>'
+    +(data.role==='owner'?'<button type="button" class="btn sm" data-invite title="Share this deliverable, its document or the project">'+icon('team')+' Invite</button>':'')+'</div></div>'
     +'<div class="reviewLayout"><div class="readingSurface">'+paper()+'</div><aside id="review-sidebar" class="reviewSidebar" aria-label="Review">'+sidebar()+'</aside></div>'
     +'<button type="button" class="selectionAction" id="selection-toolbar" hidden aria-label="Comment on the selected text">'+icon('message')+' Comment</button><div class="facttip" id="facttip" hidden role="tooltip"></div>'
     +'<div id="reader-bottom">'+bottom()+'</div></div>',{drawer:true,onClose:()=>{const done=ctx?.onClose;ctx=null;done?.()}})
@@ -587,7 +586,6 @@ function redrawSidebar(){
   const scroll=side.scrollTop,focused=document.activeElement?.closest?.('[data-reply-form]')?.dataset.replyForm
   side.innerHTML=sidebar();side.scrollTop=scroll
   const bar=$('#reader-bottom');if(bar)bar.innerHTML=bottom()
-  const acts=$('#reader-actions');if(acts)acts.innerHTML=topActions()
   if(ctx.compose)$('#thread-text')?.focus()
   else if(focused)side.querySelector('[data-reply-form="'+focused+'"] textarea')?.focus()
   refreshMarkers()

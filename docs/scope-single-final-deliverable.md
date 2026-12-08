@@ -136,7 +136,7 @@ The board keeps one column per step. Only documents the assistant generates fill
 | VIEW-1 | The main area renders the stored .docx of the version, in the browser, from the same bytes the user downloads. Today the Style view is HTML drawn from `app/shared/document-style.mjs`. The views make no network requests by design (`connectDomains: []`), so the renderer is bundled and the file arrives through the existing workspace read. | Change (`reader.js`; a bundled .docx renderer) |
 | VIEW-2 | The view shows the same content, order and styles as the file. Page breaks are approximate: a browser renderer does not paginate like Word, and the server has no Word-to-PDF converter. The view says so in a tooltip on the page count. | New ([open question 4](#14-open-questions)) |
 | VIEW-3 | `[[...]]` placeholders are highlighted. | Keep; make it work in the rendered view |
-| VIEW-4 | Top bar: version picker, **Changes since vN**, Download, Approve, Revise. | Change |
+| VIEW-4 | Top bar: version picker, **Changes since vN**, Download. Approve and Revise stay in the bottom bar, after the comments (agreed with the product owner, December 2026). | Change |
 | VIEW-5 | Sidebar tabs: **Checklist** (every item with its result; an unmet item links to its comment), **Source QC** (totals, then the facts, filterable; a fact shows source, locator, quote and status), **Comments** (filters Team, Assistant, Blocking, open or resolved; detached comments on top). One Review list per step exists today; this regroups it per version. | Change |
 | VIEW-6 | Comments always show beside the rendered document. Source QC and Checklist may switch the main area to the text preview of the same version, where facts are underlined. | Change |
 | VIEW-7 | The view opens at once with the document's name and shows an inline error with **Retry** when a read fails. The loading state never stays after a failure. | Change (`drawLoading` exists; add the error state) |
@@ -173,7 +173,7 @@ Redaction already removes the text from Word files and PDFs, clears properties a
 |---|---|---|
 | RED-1 | The board cell "Redacted v1" opens the document view on the redacted file instead of downloading it. | Change |
 | RED-2 | The sidebar adds a **Redactions** list: term, category and place. Clicking an entry scrolls to it. | New |
-| RED-3 | Download and Revise sit in the top bar. A team comment on a redaction is answered through Revise, which sends the redaction request with the comments. | Change |
+| RED-3 | Download sits in the top bar and Revise in the bottom bar, as in the document view. A team comment on a redaction is answered through Revise, which sends the redaction request with the comments. | Change |
 | RED-4 | The Redactions list contains the redacted text. It is returned only to people who can read the unredacted version, and is never in the download. | New (check `access.mjs`) |
 | RED-5 | Supplied documents are redacted the same way; the redacted copy is their only generated deliverable. | Keep |
 | RED-6 | "Out of date" stays as it is; redaction terms saved for the earlier version are offered again for the new one. | Change |

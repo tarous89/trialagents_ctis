@@ -1640,7 +1640,7 @@ main#app{min-height:0;margin-block:0;align-self:stretch;overflow-y:auto;overflow
 .ctis .docxrender ::highlight(ctis-comment){background:#fde7a6}
 .ctis .docxmarkers{margin-right:4px;font-size:.8rem}
 .ctis .pagecount{border-bottom:1px dotted currentColor;cursor:help}
-/* Release 3: the document view's top bar (VIEW-4), the final version's tabs (VIEW-5) and the review details (COM-1, REV). */
+/* Release 3: the document view's top bar (VIEW-4; Revise and Approve stay in the bottom bar), the final version's tabs (VIEW-5) and the review details (COM-1, REV). */
 .ctis .readerToolbar .actions{flex-wrap:wrap}
 .ctis .readeractions{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;margin-left:6px;padding-left:8px;border-left:1px solid var(--line)}
 .ctis .readeractions:empty{display:none}

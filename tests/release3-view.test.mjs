@@ -67,15 +67,20 @@ async function makeDocument(){
   return {project,w}
 }
 
-test('VIEW-4, VIEW-5, VIEW-6, COM-1, COM-4, REV-1, REV-2: the final version: top bar, tabs, the approve confirmation, Revise until nothing is new',{timeout:90000},async()=>{
+test('VIEW-4, VIEW-5, VIEW-6, COM-1, COM-4, REV-1, REV-2: the final version: actions at the bottom, tabs, the approve confirmation, Revise until nothing is new',{timeout:90000},async()=>{
   const {project,w}=await makeDocument()
   const read=await dev.run(alex(),{op:'deliverable.read',project,input:{deliverable:'D01-ST'}},'web')
   const open=read.threads.filter(t=>t.status==='open'),blocking=open.filter(t=>t.severity!=='flagged').length
   await page.goto(dev.url+'/?project='+project+'&deliverable=D01-ST')
   await page.waitForSelector('#overlay [data-docx] .docxrender section.docx')
-  // VIEW-4: Download, Approve and Revise in the top bar; nothing in the bottom line.
-  for(const sel of ['a:has-text("Download")','[data-approve]','[data-revise]'])assert.equal(await page.locator('#overlay .readerToolbar '+sel).count(),1,sel)
-  assert.equal(await page.locator('#overlay .readerBottom button').count(),0)
+  // VIEW-4: Download in the top bar; Approve and Revise stay in the bottom bar, after the comments, and not in the top bar.
+  assert.equal(await page.locator('#overlay .readerToolbar a:has-text("Download")').count(),1)
+  for(const sel of ['[data-approve]','[data-revise]']){
+    assert.equal(await page.locator('#overlay .readerBottom '+sel).count(),1,sel)
+    assert.equal(await page.locator('#overlay .readerToolbar '+sel).count(),0,sel)
+  }
+  const below=await page.evaluate(()=>{const b=document.querySelector('#overlay .readerBottom [data-revise]').getBoundingClientRect(),s=document.querySelector('#review-sidebar').getBoundingClientRect();return b.top>=s.bottom-1})
+  assert.ok(below,'Revise is below the comments')
   assert.match(await page.locator('[data-revise]').innerText(),new RegExp('Revise and continue\\s*'+read.revise.unanswered+' unanswered'),'REV-2: the assistant comments without an answer')
   // VIEW-5: Comments, Checklist and Source QC; Comments lists every step's comments, with what the assistant assumed (COM-1).
   assert.deepEqual(await page.locator('#review-sidebar .sidetabs [data-side-tab]').evaluateAll(b=>b.map(x=>x.dataset.sideTab)),['comments','checklist','qc'])
@@ -151,6 +156,8 @@ test('RED-1, RED-2, RED-3, RED-4, RED-6: a redacted file opens in the view; the 
   const shown=await page.locator('[data-redacted]').innerText()
   assert.ok(!shown.includes('Jane Doe')&&/coordinating site/.test(shown),'the redacted text')
   assert.equal(await page.locator('[data-redaction-view] .readerToolbar a:has-text("Download")').count(),1)
+  assert.equal(await page.locator('[data-redaction-view] .readerBottom [data-red-revise]').count(),1,'Revise is in the bottom bar')
+  assert.equal(await page.locator('[data-redaction-view] .readerToolbar [data-red-revise]').count(),0)
   // RED-2: term, category and place; a click goes there.
   assert.match(await page.locator('.redactionlist').innerText(),/Jane Doe\s*Name.*Contact/s)
   await page.click('.redactionlist [data-red-place="S02"]');await page.waitForSelector('[data-redacted] .redfocus')
