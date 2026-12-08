@@ -28,7 +28,11 @@ test('the ChatGPT plugin is the Claude plugin in ChatGPT’s format',async()=>{
   const servers=(await json('plugins/chatgpt/mcp.json')).mcpServers,claudeServers=(await json('plugins/claude/.mcp.json')).mcpServers
   assert.deepEqual(Object.keys(servers),Object.keys(claudeServers),'one server name: trialagents-ctis')
   assert.equal(servers['trialagents-ctis'].url,'https://mcp.trialagents.com/ctis/chatgpt')
-  assert.deepEqual(servers['trialagents-ctis'].extensions['com.openai'].auth,{type:'oauth',client:{mode:'dcr'},baseScopes:['mcp:tools']},'TrialAgents sign-in, no static headers')
+  // Changed by design (December 2026): OpenAI requires the three endpoint URLs next to dcr (mcp_auth_incomplete); still exactly
+  // these fields, so no static headers or secrets.
+  assert.deepEqual(servers['trialagents-ctis'].extensions['com.openai'].auth,{type:'oauth',client:{mode:'dcr'},
+    authorizationUrl:'https://intel.trialagents.com/oauth/authorize',tokenUrl:'https://intel.trialagents.com/oauth/token',
+    registrationUrl:'https://intel.trialagents.com/oauth/register',baseScopes:['mcp:tools']},'TrialAgents sign-in, no static headers')
   // Changed by design (December 2026): one review-case set of eight (five actions, three declined); plugin.json carries it.
   const options={features:await json('plugins/chatgpt/review/plugin-features.json')}
   assert.ok(chatgpt.extensions['com.openai'].interface.shortDescription.length<=30)

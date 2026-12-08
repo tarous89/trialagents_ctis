@@ -210,3 +210,12 @@ Using the app for your own projects is free. Sharing with other people is part o
 - They have the same structure and styling as the Outsource and Pipeline pages: the same five pages, the same headings on the connector guide and the privacy policy, the publisher line, the email link and the links to the other pages.
 - The content is current: the default steps include Checklist, the assistant does not stop for questions, steps can be done by a person, commenters and editors, the two emails people receive, ChatGPT from Plugins or a custom MCP server, and the Claude Code install commands.
 - Both plugin manifests, the Claude plugin README, the OAuth resource metadata and the app's links to the connector guide use the short URLs (Claude plugin 0.1.26, ChatGPT plugin 0.1.31).
+
+## ChatGPT submission fixes and plan buttons (December 2026, round 9)
+
+- The ChatGPT plugin's `mcp.json` names the OAuth endpoints (`authorizationUrl`, `tokenUrl`, `registrationUrl` on intel.trialagents.com) next to dynamic client registration, as OpenAI requires.
+- The listing and the About page say plainly that when you share a study-level file, the assistant can save it and its extracted text in the project; you can also upload in the app, and people control final approval, sharing and billing.
+- The eight review cases need no upload, seeded project or reset: each positive case gives a short fictional protocol synopsis in the prompt and creates its own new project (RX-201 to RX-205), so a reviewer can run them again with the same result.
+- `scripts/package-plugins.py --demo-recording-url <url>` adds the reviewer walkthrough to the ZIP; without it the dashboard's saved value is kept.
+- The plan header's **Edit steps** and **Download all** keep their labels on one line; the summary beside them wraps instead.
+- ChatGPT plugin 0.1.32 (the Claude plugin is unchanged at 0.1.26).

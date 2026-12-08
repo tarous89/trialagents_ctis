@@ -18,6 +18,7 @@ parser.add_argument("--output", type=Path, default=ROOT / "dist")
 parser.add_argument("--host", choices=("claude", "chatgpt"), help="Build only this host's archive")
 parser.add_argument("--browser-app-id", help="Build a private ChatGPT web test ZIP for this registered app ID")
 parser.add_argument("--review", choices=("plugin-features",), help="The ChatGPT review-case option to submit")
+parser.add_argument("--demo-recording-url", help="The reviewer walkthrough (review.demo_recording_url); without it the dashboard's saved value is kept")
 args = parser.parse_args()
 if args.browser_app_id is not None:
     if args.host == "claude" or not re.fullmatch(r"(?:asdk_app_|connector_|templated_apps_)[A-Za-z0-9][A-Za-z0-9_-]*", args.browser_app_id):
@@ -84,6 +85,12 @@ for host in ((args.host,) if args.host else ("claude", "chatgpt")):
             assert all({"description", "prompt"} <= c.keys() for c in cases["negative"])
         server = json.loads(payload["mcp.json"])["mcpServers"]["trialagents-ctis"]
         assert server["url"] == "https://mcp.trialagents.com/ctis/chatgpt" and server["extensions"]["com.openai"]["auth"]["type"] == "oauth", server
+        # OpenAI rejects a dcr auth block without its three endpoint URLs (mcp_auth_incomplete), even with discovery metadata.
+        auth = server["extensions"]["com.openai"]["auth"]
+        assert auth["client"]["mode"] == "dcr" and all(str(auth.get(k, "")).startswith("https://intel.trialagents.com/oauth/") for k in ("authorizationUrl", "tokenUrl", "registrationUrl")), auth
+        if args.demo_recording_url:
+            assert re.fullmatch(r"https://\S+", args.demo_recording_url), "--demo-recording-url must be an https URL"
+            ext["review"]["demo_recording_url"] = args.demo_recording_url
         assert ".app.json" not in payload and "apps" not in ext
         for key, source in (("logo", "chatgpt-mark-light.png"), ("composerIcon", "chatgpt-mark-light.png"),
                             ("logoDark", "chatgpt-mark-dark.png"), ("composerIconDark", "chatgpt-mark-dark.png")):

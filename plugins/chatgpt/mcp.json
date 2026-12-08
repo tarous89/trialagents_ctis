@@ -11,6 +11,9 @@
             "client": {
               "mode": "dcr"
             },
+            "authorizationUrl": "https://intel.trialagents.com/oauth/authorize",
+            "tokenUrl": "https://intel.trialagents.com/oauth/token",
+            "registrationUrl": "https://intel.trialagents.com/oauth/register",
             "baseScopes": [
               "mcp:tools"
             ]
