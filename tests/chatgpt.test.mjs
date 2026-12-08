@@ -90,9 +90,14 @@ test('ChatGPT exposes scoped operations and advertises the effect of replacing a
   // §5.10: the view's reads have their own read-only tool; the annotations say what each call can do (§2.3).
   assert.deepEqual(tools.ctis_workspace_read.annotations,{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:false})
   assert.equal(tools.ctis_workspace_read._meta['openai/visibility'],'private')
-  for(const name of ['ctis_reply','ctis_supply_document','ctis_record_resource','ctis_complete_resource','ctis_save_version','ctis_create_project'])
+  // Changed by design (December 2026, round 13, the OpenAI scan): ctis_complete_resource replaces a source's file or
+  // text, so it is destructive; ctis_record_resource adds only; ctis_start_run holds the run marking and resume that
+  // get_ctis_step used to write, so get_ctis_step is read-only.
+  for(const name of ['ctis_reply','ctis_supply_document','ctis_record_resource','ctis_save_version','ctis_create_project','ctis_start_run'])
     assert.equal(tools[name].annotations.destructiveHint,false,name)
-  for(const name of ['ctis_update_project','ctis_save_plan'])assert.equal(tools[name].annotations.destructiveHint,true,name)
+  for(const name of ['ctis_update_project','ctis_save_plan','ctis_complete_resource'])assert.equal(tools[name].annotations.destructiveHint,true,name)
+  assert.equal(tools.get_ctis_step.annotations.readOnlyHint,true);assert.ok(!tools.get_ctis_step.inputSchema.properties.resume)
+  assert.deepEqual(Object.keys(tools.ctis_start_run.inputSchema.properties).sort(),['deliverable','project','request_id','resume','workspace_context'].sort())
   // RUN-2: nothing stops a run, so there is nothing to move past.
   assert.ok(!tools.ctis_continue_past,'ctis_continue_past is removed');assert.ok(!tools.ctis_save_version.inputSchema.properties.continue_past)
   assert.match(tools.ctis_save_plan.description,/omitted/i)

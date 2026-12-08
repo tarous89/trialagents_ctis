@@ -110,6 +110,13 @@ test('§5.3: the same name and version is the same source; the same bytes are a 
   // The same file under another name: the source that already holds it.
   const copy=await call({action:'record_resource',project,category:'source',name:'Study protocol',type:'Protocol',version:'',file_base64:b64('Protocol text, version 2.0.'),file_name:'copy.txt'})
   assert.equal(copy.duplicate_of,first.resource);assert.equal(copy.resource,first.resource);assert.match(copy.next_hint,/already source/)
+  // Round 13 (the OpenAI scan): recording adds only. Recording it again with another file or text replaces nothing:
+  // the source is returned unchanged and the hint points to complete_resource, which replaces (and is destructive).
+  const before=(await store(owner,{op:'source.read',project,input:{resource:first.resource,from:1,count:20}})).passages.map(p=>p.text)
+  const again=await call({action:'record_resource',project,category:'source',name:'Protocol',type:'Protocol',version:'2.0',text:'# Design\nOpen-label.',file_base64:b64('Another file.'),file_name:'other.txt'})
+  assert.equal(again.resource,first.resource);assert.deepEqual(again.unchanged,['file','text'])
+  assert.match(again.next_hint,/nothing was replaced.*complete_resource/)
+  assert.deepEqual((await store(owner,{op:'source.read',project,input:{resource:first.resource,from:1,count:20}})).passages.map(p=>p.text),before,'the stored text is unchanged')
   // Another version stays its own source.
   const v3=await call({action:'record_resource',project,category:'source',name:'Protocol',type:'Protocol',version:'3.0',text:'Version 3.'})
   assert.notEqual(v3.resource,first.resource)
