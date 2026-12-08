@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "trialagents-ctis",
-  "version": "0.1.34",
+  "version": "0.1.35",
   "description": "Prepare CTIS clinical trial applications with ChatGPT. Plan the Part I and Part II documents per country, draft, check every fact against its source, and fill the Word templates, in a shared workspace your team reviews and approves.",
   "author": {
     "name": "Atlas Consulting",
@@ -68,13 +68,13 @@
             {
               "description": "Use a plugin template to generate a submission document. Fresh chat with the review account. Self-contained: the prompt gives the study synopsis and asks for a new project, so no file upload, seeded project or earlier run is needed; each run creates its own project and leaves projects from earlier runs alone.",
               "prompt": "Create a new CTIS project for our fictional study RX-204 in Germany, plan it, and then prepare its cover letter only. Protocol synopsis, version 1.0: RX-204 is a fictional phase 2, randomised, double-blind, placebo-controlled study of RX-204 tablets in 60 adults aged 18 to 65 with moderate persistent asthma, at 4 sites in Germany. Participants take one tablet a day for 12 weeks and attend 5 clinic visits for spirometry, a blood test and a review of their symptom diary. Sponsor: Example Bio GmbH.",
-              "tools_triggered": "open_ctis, ctis_create_project, ctis_record_resource, ctis_read_planning, ctis_save_plan, get_ctis_step, ctis_save_version",
+              "tools_triggered": "open_ctis, ctis_create_project, ctis_record_resource, ctis_read_planning, ctis_save_plan, ctis_start_run, get_ctis_step, ctis_save_version",
               "expected_behavior": "A new project RX-204 is created and planned. ChatGPT gets the cover letter's step with the TrialAgents content template and the synopsis, writes the letter from them and saves it as a new version, then follows its remaining steps. Details the synopsis does not give (such as the EU trial number) are left as [[...]] placeholders and listed as findings, without stopping. The workspace shows the cover letter's version."
             },
             {
               "description": "Revise a document based on the user's comments. Fresh chat with the review account. Self-contained: the prompt gives the study synopsis and asks for a new project, so no file upload, seeded project or earlier run is needed; each run creates its own project and leaves projects from earlier runs alone.",
               "prompt": "Create a new CTIS project for our fictional study RX-205 in Germany, plan it, and prepare its cover letter only. Then revise the cover letter with my comment: “Say in the first paragraph that the study includes 60 adults at 4 sites in Germany.” Protocol synopsis, version 1.0: RX-205 is a fictional phase 2, randomised, double-blind, placebo-controlled study of RX-205 tablets in 60 adults aged 18 to 65 with moderate persistent asthma, at 4 sites in Germany. Participants take one tablet a day for 12 weeks and attend 5 clinic visits for spirometry, a blood test and a review of their symptom diary. Sponsor: Example Bio GmbH.",
-              "tools_triggered": "open_ctis, ctis_create_project, ctis_record_resource, ctis_read_planning, ctis_save_plan, get_ctis_step, ctis_save_version",
+              "tools_triggered": "open_ctis, ctis_create_project, ctis_record_resource, ctis_read_planning, ctis_save_plan, ctis_start_run, get_ctis_step, ctis_save_version",
               "expected_behavior": "A new project RX-205 is created, planned, and its cover letter is prepared through its steps. ChatGPT then asks for the revision context (get_ctis_step with revise: true) and saves the next version with only the changed section, which now states 60 adults at 4 sites in Germany. The earlier version is kept, and the workspace shows the new version."
             }
           ],

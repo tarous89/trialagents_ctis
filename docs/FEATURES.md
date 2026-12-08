@@ -228,3 +228,9 @@ Using the app for your own projects is free. Sharing with other people is part o
 ## Round 12 (December 2026): ChatGPT sign-in
 
 - With the OAuth URLs named in the plugin, ChatGPT leaves out the `resource` parameter, and the shared sign-in refused the request ("Invalid authorization request"). As for Outsource, the ChatGPT plugin now names CTIS's own endpoints, `/oauth/ctis/authorize` and `/oauth/ctis/token`, which add the CTIS ChatGPT resource when it is missing and then run the shared sign-in unchanged. ChatGPT plugin 0.1.34.
+
+## Round 13 (December 2026): tool annotations (OpenAI scan)
+
+- `get_ctis_step` only reads. Marking the run Running and resuming a Failed run moved to a new save, `start_run` (ChatGPT `ctis_start_run`): the assistant calls it once when the user says to start, continue or resume (`resume: true`), then reads each step with `get_ctis_step`.
+- Recording a source adds only: a source already recorded (same name and version, or the same file) gets a file or text it still lacks, and nothing it has is replaced; the result lists what was left `unchanged`. Replacing a source's file or text is `complete_resource`, which ChatGPT now marks as destructive (it asks before it runs).
+- ChatGPT plugin 0.1.35, Claude plugin 0.1.28 (skill wording).

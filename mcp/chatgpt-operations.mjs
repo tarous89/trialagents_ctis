@@ -20,8 +20,8 @@ write('create_project','Create a new submission project.', ['code','name'], proj
 write('update_project','Change the supplied fields of an existing project. Their previous values are replaced.', ['project','revision'], ['code','name',...projectFields], true)
 write('save_plan','Replace the complete active plan. Omitted documents and steps are removed from the active plan. Prior revisions are retained.', ['project','revision','documents','steps'], ['planning','not_applicable'], true)
 const sourceContent = ['text','origin','coverage','part','parts','file','file_base64','file_name']
-write('record_resource','Record a study-level source or template with its text, its file, or both. The same name and version, or the same file, is the source already recorded. Exclude identifiable patient data.', ['category','name','type'], ['project','version','doc_date','notes','link','attach_to_project',...sourceContent])
-write('complete_resource','Add the file or text (in parts) to a source already recorded: the original it lacks, a newer file, or your extract. Exclude identifiable patient data.', ['resource'], ['project','notes',...sourceContent])
+write('record_resource','Record a new study-level source or template with its text, its file, or both. Adds only: a source already recorded with the same name and version, or the same file, is returned unchanged (a file or text it lacks is added); use ctis_complete_resource to replace. A recorded source that clearly matches a supplied document of the plan is also recorded as that document\'s file (supplied_from_sources). Exclude identifiable patient data.', ['category','name','type'], ['project','version','doc_date','notes','link','attach_to_project',...sourceContent])
+write('complete_resource','Add or replace the file or text (in parts) of a source already recorded: the original it lacks, a newer file, or your extract. A new file replaces the stored file and the text read from it; new text replaces the earlier text (or that part). Exclude identifiable patient data.', ['resource'], ['project','notes',...sourceContent], true)
 // The most frequent save adds a new version (history kept) and is not destructive. Moving past open Input required
 // findings on an earlier step is its own operation, so only that one needs the user's approval each time.
 const versionFields = ['content','changes','claims','findings','addressed','fill','note','facts','checks','compared']
@@ -42,7 +42,8 @@ read('planning','Read planning checklists and naming guidance.', [], ['countries
 read('catalog_item','Read a specified catalog item.', ['id'])
 read('catalog_search','Search the CTIS template and checklist catalog.', [], ['query','category','country','language','code'])
 read('sources','Find or read passages in stored project sources.', ['project'], ['resource','document','query','from','count','limit'])
-define('get_ctis_step','get_ctis_step',{},'Read the context for running or revising one deliverable.', ['project'], ['deliverable','revise','full','resume'])
+write('start_run','Start, continue or resume the plan run: marks the next deliverable Running in the workspace. With resume true (only when the user asks to resume) it first clears a Failed run, of the deliverable\'s document or every failed run. Then call get_ctis_step.', ['project'], ['deliverable','resume'])
+define('get_ctis_step','get_ctis_step',{},'Read, without changing anything, the context for running or revising one deliverable.', ['project'], ['deliverable','revise','full'])
 define('ctis_redaction_context','get_ctis_step',{},'Read the approved document and instructions for making a redacted copy.', ['project','redaction'])
 define('ctis_deviation_context','get_ctis_step',{},'Read the approved document and national template for a deviation statement.', ['project','deviation'])
 

@@ -246,20 +246,25 @@ test('RUN-3, RUN-11: refusals return the latest checkpoint and the next step; th
   assert.equal(saved.status.status,'done');assert.equal(saved.next.deliverable,'D07-QC','nothing stops the run (RUN-2)')
 })
 
-// December 2026 style: the Continue button is gone. When the user asks, the assistant resumes a failed run itself with
-// get_ctis_step resume: true, which clears the failure as run.continue does (only for the owner or an editor).
-test('Resume: get_ctis_step with resume: true clears a failed run so it runs again',async()=>{
+// December 2026 style: the Continue button is gone. When the user asks, the assistant resumes a failed run itself.
+// Changed by design (December 2026, round 13, the OpenAI scan): get_ctis_step is read-only, so resuming moved from
+// step.context resume: true to run.start (save_ctis action start_run) with resume: true; step.context refuses resume.
+test('Resume: save_ctis start_run with resume: true clears a failed run so it runs again; reading a step writes nothing',async()=>{
   const bad={deliverable:'D07-QC',base:0,content:doc(section('S01','Visita en la semana 12.')),findings:[{category:'comment',text:'A remark'}]}
   for(let k=0;k<3;k++)await assert.rejects(run(owner,w('version.save',bad),'Claude'),err(400,/Findings are only/))
   assert.equal((await run(owner,r('project.read'))).documents.find(d=>d.id==='D07').final.status,'failed')
   assert.notEqual((await run(owner,r('next.step'),'Claude')).deliverable,'D07-QC','a failed run is not offered without resume')
+  const before=(await pg.query('SELECT * FROM ctis.run_state ORDER BY project_id,document_id')).rows
   const plain=await run(owner,r('step.context',{deliverable:'D07-QC'}),'Claude')
   assert.equal(plain.deliverable,'D07-QC')
+  await run(owner,r('step.context'),'Claude')
+  assert.deepEqual((await pg.query('SELECT * FROM ctis.run_state ORDER BY project_id,document_id')).rows,before,'reading a step writes no run state')
   assert.equal((await run(owner,r('project.read'))).documents.find(d=>d.id==='D07').final.status,'failed','reading the step alone does not clear it')
-  await assert.rejects(run(reviewer,r('step.context',{resume:true}),'Claude'),err(403))
-  const resumed=await run(owner,r('step.context',{deliverable:'D07-QC',resume:true}),'Claude')
-  assert.equal(resumed.deliverable,'D07-QC','the run resumes where it stopped')
-  assert.notEqual((await run(owner,r('project.read'))).documents.find(d=>d.id==='D07').final.status,'failed')
+  await assert.rejects(run(owner,r('step.context',{deliverable:'D07-QC',resume:true}),'Claude'),err(400))
+  await assert.rejects(run(reviewer,w('run.start',{resume:true}),'Claude'),err(403))
+  const resumed=await run(owner,w('run.start',{deliverable:'D07-QC',resume:true}),'Claude')
+  assert.deepEqual(resumed.resumed,['D07']);assert.equal(resumed.next.deliverable,'D07-QC','the run resumes where it stopped');assert.equal(resumed.running,true)
+  assert.equal((await run(owner,r('project.read'))).documents.find(d=>d.id==='D07').final.status,'running')
   const {entries}=await run(owner,{op:'logs',input:{limit:10}})
   assert.ok(entries.some(e=>e.action==='run.continued'&&e.target==='D07'&&e.source==='Claude'))
 })

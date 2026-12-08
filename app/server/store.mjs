@@ -607,33 +607,48 @@ const ops={
     return {...await withSourceSuggestions(c2,planView(c2,board,cat),board),language_check:languageCheck(cat,documents,project)}
   }},
 
+  // Round 13 (December 2026): reading a step changes nothing (the OpenAI scan: get_ctis_step is read-only). Marking
+  // the run Running and resuming a Failed run moved to run.start (save_ctis action start_run).
   'step.context':{project:true,async run(c){
-    let board=await loadBoard(c.q,c.access.project);const canRun=c.access.owner||c.access.projectRole==='editor'
+    const board=await loadBoard(c.q,c.access.project);const canRun=c.access.owner||c.access.projectRole==='editor'
     if(c.input.deliverable){const [doc,step]=splitDeliverable(c.input.deliverable);check(c.access.canSeeStep(doc,step),'Deliverable '+c.input.deliverable+' not found',404)}
     else check(canRun,'Only the owner or a project editor can run the plan. Name a deliverable you can work on.',403)
-    // Resume (replaces the Continue button): the user asked the assistant to pick a stopped run up. A failure is cleared, as
-    // run.continue does, for the named document or, without a deliverable, for every failed run, so the run is offered again.
-    if(c.input.resume){
-      check(canRun,'Only the owner or a project editor can run the plan',403)
-      const doc=c.input.deliverable?splitDeliverable(c.input.deliverable)[0]:null
-      const cleared=await c.q("UPDATE ctis.run_state SET failed=false,refused=0,reason='' WHERE project_id=$1 AND failed AND ($2::text IS NULL OR document_id=$2) RETURNING document_id",[c.access.project.id,doc])
-      if(cleared.length){await touch(c);for(const x of cleared)await audit(c,'run.continued',x.document_id);board=await loadBoard(c.q,c.access.project)}
-    }
     let ctx
     try{ctx=await stepContext({q:c.q,project:c.access.project,board,catalog:await currentCatalog(c.q),deliverable:c.input.deliverable,revise:c.input.revise,full:c.input.full,canRun,
       answers:c.access.project.planning?.answers??[],factSheets:doc=>factSheets(c,board,doc)})}
     catch(e){check(false,e.message,e.status??500)}
-    // RUN-7: the run is touched when an assistant reads a step to run it. Only this document's run state row is written,
-    // so nothing else waits for it.
-    if(canRun&&ctx.deliverable&&!ctx.stop&&ctx.run&&assistantSource(c.source)){
+    return ctx
+  }},
+  // Round 13: the assistant starts or resumes the run (save_ctis action start_run). With resume (the user asked to
+  // resume), a failure is cleared as run.continue does, for the named document or, without a deliverable, every failed
+  // run. The deliverable the run goes on with is then marked Running (RUN-7); only this document's run state is written.
+  'run.start':{project:true,write:true,async run(c){
+    const canRun=c.access.owner||c.access.projectRole==='editor'
+    check(canRun,'Only the owner or a project editor can run the plan',403)
+    if(c.input.deliverable){const [doc,step]=splitDeliverable(c.input.deliverable);check(c.access.canSeeStep(doc,step),'Deliverable '+c.input.deliverable+' not found',404)}
+    let resumed=[]
+    if(c.input.resume){
+      const doc=c.input.deliverable?splitDeliverable(c.input.deliverable)[0]:null
+      resumed=(await c.q("UPDATE ctis.run_state SET failed=false,refused=0,reason='' WHERE project_id=$1 AND failed AND ($2::text IS NULL OR document_id=$2) RETURNING document_id",[c.access.project.id,doc])).map(x=>x.document_id)
+      for(const d of resumed)await audit(c,'run.continued',d)
+    }
+    const board=await loadBoard(c.q,c.access.project)
+    let ctx
+    try{ctx=await stepContext({q:c.q,project:c.access.project,board,catalog:await currentCatalog(c.q),deliverable:c.input.deliverable,canRun,
+      answers:c.access.project.planning?.answers??[],factSheets:doc=>factSheets(c,board,doc)})}
+    catch(e){check(false,e.message,e.status??500)}
+    let marked=false
+    if(ctx.deliverable&&!ctx.stop&&ctx.run&&assistantSource(c.source)){
       const [doc,step]=ctx.deliverable.split('-')
       await c.q(`INSERT INTO ctis.run_state(project_id,document_id,run,step_id,holder,at) VALUES($1,$2,$3,$4,$5,now())
         ON CONFLICT(project_id,document_id) DO UPDATE SET run=EXCLUDED.run,step_id=EXCLUDED.step_id,holder=EXCLUDED.holder,at=now(),
           refused=CASE WHEN ctis.run_state.run=EXCLUDED.run AND ctis.run_state.step_id=EXCLUDED.step_id THEN ctis.run_state.refused ELSE 0 END,
           failed=CASE WHEN ctis.run_state.run=EXCLUDED.run AND ctis.run_state.step_id=EXCLUDED.step_id THEN ctis.run_state.failed ELSE false END`,
         [c.access.project.id,doc,ctx.run,step,c.source])
+      marked=true
     }
-    return ctx
+    if(marked||resumed.length)await touch(c)
+    return {resumed,next:ctx.stop?{stop:true,summary:ctx.summary}:{deliverable:ctx.deliverable,run:ctx.run,...(ctx.revise?{revise:true}:{})},running:marked}
   }},
   'catalog.planning':{async run(c){
     const cat=await currentCatalog(c.q),out=cat.planning(c.input)
@@ -1494,10 +1509,23 @@ const ops={
     const attached=!!(c.access&&i.attach_to_project&&(c.access.owner||c.access.projectRole==='editor'))
     if(attached)await c.q('INSERT INTO ctis.project_resource VALUES($1,$2) ON CONFLICT DO NOTHING',[c.access.project.id,id])
     const row=existing??await one(c.q,'SELECT * FROM ctis.resource WHERE id=$1',[id])
-    const done=await completeSource(c,row,{...i,file:sameFile?undefined:i.file,notes:existing?i.notes||undefined:undefined})
+    // Round 13 (the OpenAI scan): recording adds only. A source recorded before gets what it still lacks (no file yet,
+    // no text yet, a part not received yet, no notes); what it has is never replaced: unchanged lists it, and replacing
+    // is save_ctis action complete_resource.
+    const unchanged=[],add={...i}
+    if(existing){
+      const textRows=(await one(c.q,"SELECT count(*)::int AS n FROM ctis.resource_text WHERE resource_id=$1 AND origin<>'file'",[existing.id])).n
+      const ex=existing.extract??{},newPart=!!i.part&&ex.parts===i.parts&&!(ex.received??[]).includes(i.part)
+      if(i.file&&!sameFile&&existing.file_id){unchanged.push('file');add.file=undefined}
+      if(sameFile)add.file=undefined
+      if(i.text&&textRows&&!newPart){unchanged.push('text');add.text=undefined}
+      if(i.notes&&existing.notes&&i.notes!==existing.notes)unchanged.push('notes')
+      add.notes=existing.notes?undefined:i.notes||undefined
+    }
+    const done=await completeSource(c,row,add)
     await audit(c,existing?'resource.completed':'resource.recorded',i.name,{id,category:i.category,version:i.version,attached,...(existing?{reused:true}:{}),
-      file:i.file?(done.reason?'pending':'stored'):undefined,text:i.text?(i.part?'part '+i.part+' of '+i.parts:'whole'):undefined},c.access?.project??{owner_id:ownerId,id:null})
-    return sourceResult(c,id,{...done,...(sameFile?{duplicate_of:sameFile.id}:{})},{attached,...(existing?{reused:true}:{})})
+      file:add.file?(done.reason?'pending':'stored'):undefined,text:add.text?(i.part?'part '+i.part+' of '+i.parts:'whole'):undefined,...(unchanged.length?{unchanged}:{})},c.access?.project??{owner_id:ownerId,id:null})
+    return sourceResult(c,id,{...done,...(sameFile?{duplicate_of:sameFile.id}:{})},{attached,...(existing?{reused:true}:{}),...(unchanged.length?{unchanged}:{})})
   }},
   // Adds what a source still lacks: its original file (or a newer one), or text in parts (an extract or pasted text).
   // For the assistant as for people: a retry or a later conversation completes the source instead of recording another.

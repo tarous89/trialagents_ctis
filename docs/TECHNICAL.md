@@ -28,7 +28,7 @@ This is the reference for building TrialAgents CTIS: the hosted app, its databas
 
 ## 2. Statuses
 
-Statuses are derived, never stored, so they cannot go stale. The one stored input is the run state (`ctis.run_state`: document, run, step, holder, time, refused saves, failed, reason), written by `step.context` for a run and by every `version.save` (RUN-7). Changed 7 December 2026 (single final deliverable, release 2): nothing a person must answer stops a run, so Waiting, Action required and "continued" are gone (BOARD-1).
+Statuses are derived, never stored, so they cannot go stale. The one stored input is the run state (`ctis.run_state`: document, run, step, holder, time, refused saves, failed, reason), written by `run.start` (save_ctis action `start_run`; `step.context` only reads since round 13) and by every `version.save` (RUN-7). Changed 7 December 2026 (single final deliverable, release 2): nothing a person must answer stops a run, so Waiting, Action required and "continued" are gone (BOARD-1).
 
 ```
 step cell(d, step):
