@@ -563,9 +563,17 @@ const ops={
   }},
 
   'step.context':{project:true,async run(c){
-    const board=await loadBoard(c.q,c.access.project),canRun=c.access.owner||c.access.projectRole==='editor'
+    let board=await loadBoard(c.q,c.access.project);const canRun=c.access.owner||c.access.projectRole==='editor'
     if(c.input.deliverable){const [doc,step]=splitDeliverable(c.input.deliverable);check(c.access.canSeeStep(doc,step),'Deliverable '+c.input.deliverable+' not found',404)}
     else check(canRun,'Only the owner or a project editor can run the plan. Name a deliverable you can work on.',403)
+    // Resume (replaces the Continue button): the user asked the assistant to pick a stopped run up. A failure is cleared, as
+    // run.continue does, for the named document or, without a deliverable, for every failed run, so the run is offered again.
+    if(c.input.resume){
+      check(canRun,'Only the owner or a project editor can run the plan',403)
+      const doc=c.input.deliverable?splitDeliverable(c.input.deliverable)[0]:null
+      const cleared=await c.q("UPDATE ctis.run_state SET failed=false,refused=0,reason='' WHERE project_id=$1 AND failed AND ($2::text IS NULL OR document_id=$2) RETURNING document_id",[c.access.project.id,doc])
+      if(cleared.length){await touch(c);for(const x of cleared)await audit(c,'run.continued',x.document_id);board=await loadBoard(c.q,c.access.project)}
+    }
     let ctx
     try{ctx=await stepContext({q:c.q,project:c.access.project,board,catalog:await currentCatalog(c.q),deliverable:c.input.deliverable,revise:c.input.revise,full:c.input.full,canRun,
       answers:c.access.project.planning?.answers??[],factSheets:doc=>factSheets(c,board,doc)})}

@@ -111,8 +111,10 @@ test(assistant+' shows the workspace, runs app-only requests and sends workflow 
   const tips=await frame.locator('.stepcell:has(.state.waiting)').evaluateAll(els=>els.map(e=>e.dataset.tip))
   assert.ok(tips.some(t=>t==='Ask '+assistant+' to generate this document.'),tips.join(' | '))
   await waiting.hover();assert.equal(await waiting.evaluate(e=>getComputedStyle(e,'::after').display),'block')
-  // BOARD-2: #7 has not moved for 20 minutes: Paused, with Continue.
-  assert.match(await frame.locator('.progressline').innerText(),/^Paused: #7 .+ — Source QC \(step 2 of 3\)/)
+  // BOARD-2: #7 has not moved for 20 minutes: Paused. Changed by design (December 2026 style): no banner and no Continue;
+  // the yellow Paused tag says where the run stopped and to ask the assistant to resume.
+  assert.equal(await frame.locator('.progressline[data-progress="paused"]').count(),0)
+  assert.match(await frame.locator('tr:has(td.numcell:text-is("#7")) .finalstate.paused').getAttribute('data-tip'),new RegExp('^Stopped at Source QC of v1, with nothing new for 10 minutes\\. Ask '+assistant+' to resume: it picks the run up there\\.$'))
   // Review: reply in place, comment on selected words, edit your own comment, resolve; each without reloading.
   // BOARD-3: the row opens #4's latest version, its final Style version.
   await frame.locator('tr[data-row="D04-ST"] td.numcell').click();await frame.locator('.threadcard').first().waitFor()
@@ -183,13 +185,9 @@ test(assistant+' shows the workspace, runs app-only requests and sends workflow 
   // People's actions run through the app-only tool and are recorded as the workspace in Claude.
   await frame.locator('tr[data-row="D04-ST"] td.numcell').click();await frame.locator('.readerBottom #reader-actions .tag:has-text("Revision requested")').waitFor() // VIEW-4: the actions are in the bottom bar
   await frame.locator('[data-close-reader]').click();await frame.locator('#review-sidebar').waitFor({state:'detached'})
-  // RUN-8: Continue on the paused run asks the assistant to pick it up (Ignore and continue is gone: RUN-2).
-  const sentContinue=messages.length
-  await frame.locator('.progressline [data-continue-run="D07"]').click()
-  for(let i=0;i<50&&messages.length===sentContinue;i++)await new Promise(r=>setTimeout(r,100))
-  assert.match(messages.at(-1),/^Continue #7 in TrialAgents CTIS project .+: call get_ctis_step with project [0-9a-f-]{36} and workspace_context [\w-]{24}, without a deliverable, and follow next until it says to stop\. If a call says to open the workspace first, call open_ctis with project [0-9a-f-]{36} and repeat the call yourself\.$/)
-  const {entries}=await store(user,{op:'logs',project:ids.ex101,input:{limit:5}})
-  assert.ok(entries.some(e=>e.action==='run.continued'&&e.source===assistant+' workspace'))
+  // Changed by design (December 2026 style): Continue is gone from the plan and the document view; the user asks the
+  // assistant to resume (get_ctis_step with resume: true, tests/store.test.mjs).
+  assert.equal(await frame.locator('[data-continue-run]').count(),0)
   assert.ok(calls.every(c=>c==='ctis_workspace_request'||typeof c==='string'))
   // Links open through Claude; nothing is fetched from the app origin.
   await frame.locator('a:has-text("Download all")').click();await new Promise(r=>setTimeout(r,200))

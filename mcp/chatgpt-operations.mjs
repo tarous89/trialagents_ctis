@@ -42,7 +42,7 @@ read('planning','Read planning checklists and naming guidance.', [], ['countries
 read('catalog_item','Read a specified catalog item.', ['id'])
 read('catalog_search','Search the CTIS template and checklist catalog.', [], ['query','category','country','language','code'])
 read('sources','Find or read passages in stored project sources.', ['project'], ['resource','document','query','from','count','limit'])
-define('get_ctis_step','get_ctis_step',{},'Read the context for running or revising one deliverable.', ['project'], ['deliverable','revise','full'])
+define('get_ctis_step','get_ctis_step',{},'Read the context for running or revising one deliverable.', ['project'], ['deliverable','revise','full','resume'])
 define('ctis_redaction_context','get_ctis_step',{},'Read the approved document and instructions for making a redacted copy.', ['project','redaction'])
 define('ctis_deviation_context','get_ctis_step',{},'Read the approved document and national template for a deviation statement.', ['project','deviation'])
 

@@ -1621,7 +1621,9 @@ main#app{min-height:0;margin-block:0;align-self:stretch;overflow-y:auto;overflow
 .ctis .finalstate.na{color:#8592a0;font-style:italic}
 .ctis .finalnote{display:block;font-size:.75rem;color:#5b6876;line-height:1.35;margin-top:2px}
 .ctis .finalnote .outdated{color:#8a4b00;font-weight:600}
-.ctis .continuebtn{margin-top:6px;gap:4px}
+.ctis .fn .finalstate.paused,.ctis .finalstate.paused{background:#fff1bf;color:#6b4e00;border:1px solid #f0d36b}
+.ctis .fn .finalstate.na{background:transparent;padding-left:0;padding-right:0}
+.ctis .finalstate.tipcell{cursor:help}
 .ctis .progressline{display:flex;align-items:center;gap:12px;margin:0 0 14px;padding:10px 14px;border:1px solid #cfdcef;border-radius:8px;background:#f2f7ff;color:#1a2a3f;font-size:.92rem}
 .ctis .progressline.stopped{border-color:#ecd6a0;background:#fff8e6}
 .ctis .progressline>span:nth-child(2){flex:1;min-width:0}
@@ -1688,3 +1690,5 @@ main#app{min-height:0;margin-block:0;align-self:stretch;overflow-y:auto;overflow
 .ctis .redplaces{font-size:.8rem;margin-top:4px;color:var(--mut)}
 .ctis .redactedtext{white-space:pre-wrap;font:inherit}
 .ctis [data-redacted] .redfocus{outline:2px solid #c79b2b;outline-offset:3px;border-radius:3px}
+.ctis .tag.pausedtag{background:#fff1bf;color:#6b4e00;border:1px solid #f0d36b}
+.ctis .readerBottom .tipcell::after{bottom:calc(100% + 6px);left:auto;right:0}

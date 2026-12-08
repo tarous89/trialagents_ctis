@@ -36,7 +36,7 @@ function stopText(s){
   const list=(label,xs)=>xs.length?label+' ('+xs.join(', ')+')':null
   const parts=[list('ready for review: the user reviews and approves them in TrialAgents CTIS, or asks for a revision',s.readyForReview),
     list('revision requested',s.revisionRequested),
-    s.failed.length?'failed after three refused saves ('+s.failed.map(f=>f.deliverable+(f.reason?': '+f.reason:'')).join('; ')+'; the user clicks Continue to retry)':null,
+    s.failed.length?'failed after three refused saves ('+s.failed.map(f=>f.deliverable+(f.reason?': '+f.reason:'')).join('; ')+'; when the user asks you to resume, call get_ctis_step with resume: true)':null,
     s.needsSource.length?'waiting for a supplied source ('+s.needsSource.map(n=>n.document+' needs '+n.source).join(', ')+')':null,
     list('supplied documents still to be supplied: the user uploads the file in the workspace, gives it to you, or confirms it is held outside TrialAgents CTIS',s.toBeSupplied),
     list('outdated, because a document they were compared with has a newer version',s.outdated),
