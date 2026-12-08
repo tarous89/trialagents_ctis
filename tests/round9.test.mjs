@@ -8,8 +8,9 @@ const json=async p=>JSON.parse(await read(p))
 test('mcp.json declares the three OAuth endpoint URLs with dcr (OpenAI mcp_auth_incomplete)',async()=>{
   const auth=(await json('plugins/chatgpt/mcp.json')).mcpServers['trialagents-ctis'].extensions['com.openai'].auth
   assert.equal(auth.client.mode,'dcr')
-  assert.equal(auth.authorizationUrl,'https://intel.trialagents.com/oauth/authorize')
-  assert.equal(auth.tokenUrl,'https://intel.trialagents.com/oauth/token')
+  // Changed by design (December 2026, round 12): CTIS's own endpoints, as Outsource's, add the resource ChatGPT leaves out.
+  assert.equal(auth.authorizationUrl,'https://intel.trialagents.com/oauth/ctis/authorize')
+  assert.equal(auth.tokenUrl,'https://intel.trialagents.com/oauth/ctis/token')
   assert.equal(auth.registrationUrl,'https://intel.trialagents.com/oauth/register')
 })
 

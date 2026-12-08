@@ -224,3 +224,7 @@ Using the app for your own projects is free. Sharing with other people is part o
 
 - Inside Claude and ChatGPT, the workspace opens a document only when all its steps are done (its final version). While the assistant is still working through a document's steps, the plan stays on screen and shows the progress; a document you opened yourself stays open. In the save result, `final_ready` says whether the save finished the run.
 - The ChatGPT plugin carries the reviewer walkthrough (`review.demo_recording_url`): ChatGPT plugin 0.1.33.
+
+## Round 12 (December 2026): ChatGPT sign-in
+
+- With the OAuth URLs named in the plugin, ChatGPT leaves out the `resource` parameter, and the shared sign-in refused the request ("Invalid authorization request"). As for Outsource, the ChatGPT plugin now names CTIS's own endpoints, `/oauth/ctis/authorize` and `/oauth/ctis/token`, which add the CTIS ChatGPT resource when it is missing and then run the shared sign-in unchanged. ChatGPT plugin 0.1.34.
