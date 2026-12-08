@@ -37,10 +37,13 @@ function draw(){
   const open=d.comments.filter(x=>x.status==='open').length
   const acts=[
     d.can_redact?'<button type="button" class="btn'+(open?' primary':'')+'" data-red-revise title="Ask '+E(window.ctisHost?.name??'the assistant')+' to redo the redaction from the comments">'+icon('send')+' Revise'+(open?' <small class="btncount">'+plural(open,'comment')+'</small>':'')+'</button>':'',
+    // December 2026: Download sits at the bottom, right of Revise; the main action unless comments are open or the
+    // final document changed.
+    d.file?'<a class="btn'+(open||d.offer?'':' primary')+'" href="'+redactedUrl(rv.project,doc.id,d.n)+'" title="Download the redacted file">'+icon('download')+' Download</a>':'',
     d.offer?'<button type="button" class="btn primary" data-red-again title="Redact the new final version with the '+plural(d.offer.terms,'term')+' of this one">'+icon('redo')+' Redact '+E(d.offer.final)+' with the same terms</button>':''].join('')
   modal('<div class="modalhead"><div><h2 id="overlaytitle">'+E(doc.name)+' <span class="titlecode">'+E(docNo(doc.id))+' · redacted</span></h2></div><button type="button" class="iconbtn" data-red-close aria-label="Close window">'+icon('close')+'</button></div>'
     +'<div class="modalbody" data-redaction-view><div class="readerToolbar"><div class="readertitle"><span class="state '+(out?'action':'isready')+'">'+(out?'Out of date':'Redacted')+'</span> <span>For publication · made from '+E(d.from.version)+(d.method==='supplied'?' · supplied by the sponsor':'')+'</span></div>'
-    +'<div class="actions">'+picker+(d.file?'<a class="btn sm" href="'+redactedUrl(rv.project,doc.id,d.n)+'" title="Download the redacted file">'+icon('download')+' Download</a>':'')+'</div></div>'
+    +'<div class="actions">'+picker+'</div></div>'
     +'<div class="reviewLayout"><div class="readingSurface">'+paper()+'</div><aside class="reviewSidebar" id="red-sidebar" aria-label="Redaction">'+sidebar()+'</aside></div>'
     +'<button type="button" class="selectionAction" id="red-selection" hidden aria-label="Comment on the selected text">'+icon('message')+' Comment</button>'
     +'<div class="readerBottom"><span>'+(out?'The final document changed after this redaction: redact the new final version before publishing.':'Redacted '+E(d.redactions.find(x=>x.n===d.n)?.version??'')+' by '+E(d.by)+' · '+fmtTime(d.at))+'</span><div class="actions">'+acts+'</div></div></div>',{drawer:true,onClose:()=>{rv=null}})

@@ -29,14 +29,17 @@ test('a status opens nothing; the file name opens the document; once approved, D
 
   await page.goto(dev.url+'/?project='+project)
   const row=page.locator('#matrix tr:has-text("Cover letter")');await row.waitFor()
-  // The status is a label: clicking it (or a step's status) opens nothing.
-  await row.locator('.finalcol .finalstate').click()
+  // A step's status is a label: clicking it opens nothing.
   await row.locator('.stepcell .state').first().click()
   await page.waitForTimeout(400)
-  assert.equal(await page.locator('#overlay[open]').count(),0,'a status opens nothing')
-  assert.equal(await row.locator('.finalcol .finalstate').evaluate(e=>getComputedStyle(e).cursor),'default')
-  // The file name opens the approved version; Download is the main action at the bottom, Revise secondary.
-  await row.locator('.finalcol .fnopen').click()
+  assert.equal(await page.locator('#overlay[open]').count(),0,'a step status opens nothing')
+  // Changed by design (December 2026, second round): a cell holding a document is clickable as a whole, its status
+  // included, and hovering it underlines the document's name.
+  assert.equal(await row.locator('.finalcol').evaluate(e=>getComputedStyle(e).cursor),'pointer')
+  await row.locator('.finalcol').hover()
+  assert.match(await row.locator('.finalcol .fnopen .fnametxt').evaluate(e=>getComputedStyle(e).textDecorationLine),/underline/)
+  // The approved version opens; Download is the main action at the bottom, Revise secondary.
+  await row.locator('.finalcol .finalstate').click()
   await page.waitForSelector('#overlay .readerBottom')
   assert.match(await page.locator('.readerBottom .primary').innerText(),/Download/)
   assert.equal(await page.locator('.readerBottom [data-revise].primary').count(),0,'Revise is secondary')

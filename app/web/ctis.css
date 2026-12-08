@@ -1780,3 +1780,12 @@ main#app{min-height:0;margin-block:0;align-self:stretch;overflow-y:auto;overflow
 #drawer .vmeta dt{color:#6a7889}
 #drawer .vmeta dd{margin:0}
 #drawer .versionsdrawer .rowbtns{margin-top:10px}
+/* December 2026: in the document's sidebar the tabs, the heading and the filters stay in place; only the list scrolls. */
+.ctis .reviewSidebar .sidehead{position:sticky;top:-17px;z-index:4;margin:-17px calc(-1*clamp(12px,1.5vw,24px)) 10px;padding:17px clamp(12px,1.5vw,24px) 8px;background:#f9faf9;border-bottom:1px solid #e3e9e4}
+.ctis .reviewSidebar .sidehead .sidetabs{margin-top:-4px}
+.ctis .reviewSidebar .sidehead .reviewfilters{margin-bottom:0}
+.ctis .reviewSidebar .sidehead .stepsummary{margin-bottom:0}
+/* December 2026: a cell holding one document is clickable as a whole; hovering anywhere in it underlines the name. */
+.ctis #matrix td:has(.fnopen,.redfile){cursor:pointer}
+.ctis #matrix td:has(.fnopen,.redfile) .finalstate{cursor:pointer}
+.ctis #matrix td:has(.fnopen,.redfile):hover .fnopen .fnametxt,.ctis #matrix td:has(.fnopen,.redfile):hover .redfile .fnametxt,.ctis #matrix td:has(.redfile):hover .redfile .finalstate{text-decoration:underline;text-underline-offset:2px}

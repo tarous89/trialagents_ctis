@@ -115,13 +115,15 @@ export function suppliedFile(board,documentId){
   const cur=first&&board.current.get(cell(documentId,first.id))
   return cur?{step:first.id,n:cur.n,run:cur.run}:null
 }
-// RUN-18: the documents whose fact sheets the final version was compared with and that have a newer version since.
+// RUN-18: the documents whose fact sheets the final version used (compared with and relied on) and that have a newer
+// version since; not every finished document whose fact sheet was offered.
 // P1-3: also when such a document, or the reference it was adapted from (based_on), is now a file the sponsor supplied.
 export function outdatedBy(board,documentId,info=runInfo(board,documentId)){
   const fin=info.last&&board.current.get(cell(documentId,info.last))
   if(!fin||fin.run!==info.complete)return []
   const out=[]
-  for(const c of fin.compared??[]){
+  // December 2026: only fact sheets the Checklist used (used: true); an earlier version listed every fact sheet offered.
+  for(const c of (fin.compared??[]).filter(x=>x.used)){
     const file=suppliedFile(board,c.document),now=file?file.run:runInfo(board,c.document).complete
     if(now>c.run)out.push({document:c.document,name:docOf(board,c.document)?.name??c.document,compared:c.run,now,...(file?{supplied:true}:{})})
   }

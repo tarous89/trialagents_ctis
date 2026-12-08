@@ -154,14 +154,16 @@ test('P1-3: supplying a file for a generated generate_if_missing document moves 
   assert.deepEqual(plan.documents.map(d=>[d.id,d.source_rule,d.source]),[['D01','generate_if_missing','generated'],['D02','generate_if_missing','generated'],['D03','generate','generated']])
   const content=text=>({title:'',sections:[{id:'S01',heading:'Label',blocks:[{type:'paragraph',text}]}]})
   const facts={names:[],dates:[],visit_schedule:[],contacts:[],compensation:[],insurance:[]}
-  const runAll=async(doc,text)=>{
+  // Changed by design (December 2026): a Checklist names the fact sheets it used (compared); only those make the document
+  // Outdated. The cover letter's Checklist used the label's facts.
+  const runAll=async(doc,text,compared)=>{
     await w('version.save',{deliverable:doc+'-DR',base:0,content:content(text)})
-    for(const s of ['CL','QC','ST'])await w('version.save',{deliverable:doc+'-'+s,base:0,...(s==='QC'?{facts}:{})})
+    for(const s of ['CL','QC','ST'])await w('version.save',{deliverable:doc+'-'+s,base:0,...(s==='QC'?{facts}:{}),...(s==='CL'&&compared?{compared}:{})})
   }
   // The English label, the Greek label adapted from it, and the cover letter whose Checklist compared the label's facts.
   await runAll('D01','For clinical trial use only. Store below 25 °C.')
   await runAll('D02','Μόνο για χρήση σε κλινική δοκιμή.')
-  await runAll('D03','Please find enclosed the application.')
+  await runAll('D03','Please find enclosed the application.',['D01'])
   plan=await r('project.read')
   const row=id=>plan.documents.find(d=>d.id===id)
   for(const id of ['D01','D02','D03'])assert.equal(row(id).final.status,'ready_for_review')

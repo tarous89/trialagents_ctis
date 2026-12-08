@@ -11,11 +11,11 @@ export const origin='https://ctis.trialagents.com'
 // with Claude's own domain. Earlier addresses still read (legacyWidgetUris) for conversations that hold them.
 // A new address whenever the view changes: Claude keeps a view it has read under its address, so an old view would show
 // new data (it showed "undefined" statuses after release 4 under v3).
-export const claudeWidgetUri='ui://trialagents-ctis/claude-workspace-v6.html'
-export const legacyWidgetUris=['ui://trialagents-ctis/claude-workspace-v1.html','ui://trialagents-ctis/claude-workspace-v2.html','ui://trialagents-ctis/claude-workspace-v3.html','ui://trialagents-ctis/claude-workspace-v4.html','ui://trialagents-ctis/claude-workspace-v5.html']
+export const claudeWidgetUri='ui://trialagents-ctis/claude-workspace-v7.html'
+export const legacyWidgetUris=['ui://trialagents-ctis/claude-workspace-v1.html','ui://trialagents-ctis/claude-workspace-v2.html','ui://trialagents-ctis/claude-workspace-v3.html','ui://trialagents-ctis/claude-workspace-v4.html','ui://trialagents-ctis/claude-workspace-v5.html','ui://trialagents-ctis/claude-workspace-v6.html']
 // ChatGPT's view: the same bundled workspace (dist/ctis-chatgpt.html) at its own address, with ChatGPT's metadata.
-export const chatgptWidgetUri='ui://trialagents-ctis/chatgpt-workspace-v4.html'
-export const legacyChatgptWidgetUris=['ui://trialagents-ctis/chatgpt-workspace-v1.html','ui://trialagents-ctis/chatgpt-workspace-v2.html','ui://trialagents-ctis/chatgpt-workspace-v3.html']
+export const chatgptWidgetUri='ui://trialagents-ctis/chatgpt-workspace-v5.html'
+export const legacyChatgptWidgetUris=['ui://trialagents-ctis/chatgpt-workspace-v1.html','ui://trialagents-ctis/chatgpt-workspace-v2.html','ui://trialagents-ctis/chatgpt-workspace-v3.html','ui://trialagents-ctis/chatgpt-workspace-v4.html']
 export const workspaceRequestTool='ctis_workspace_request'
 // The view's reads go through their own read-only tool, so hosts that ask before changes do not ask for them. The server
 // runs only these ops through it; everything else goes through ctis_workspace_request.
@@ -112,6 +112,7 @@ const schemas={
     claims:z.array(claim).optional().describe('Source QC: one per fact. text: the exact words in the document; source.resource and source.passage: the stored passage (read_ctis what: sources). The server adds the source name, version, location and quoted sentence. Not needed in other steps.'),findings:z.array(finding).optional().describe('Only what a person must act on: missing (information only the user can supply), conflict (sources contradict each other), decision (the user must choose). Usually none: fix everything else and say what you corrected in note. severity: flagged for details that can be filled in later without changing the content (names, signatures, dates, contact or site details, Word fields): the run continues; input_required (default) when the answer changes structure, scope or substantive content: the document stops for the user.'),addressed:z.array(addressed).optional(),
     fill:z.record(s,z.unknown()).optional().describe('save_version for a Style step: a value for each Word slot.'),
     note:s.optional().describe('save_version: one line on what you changed. In Style, name any verified fact you changed and why.'),
+    compared:z.array(s).optional().describe('save_version at a Checklist: the ids of the documents in fact_sheets you actually used (a difference you raised, or a fact you took from it). Leave out the others: only these mark this document Outdated when they change.'),
     facts:z.object({}).passthrough().optional().describe('save_version at Source QC: the fact sheet {names, dates, visit_schedule, contacts, compensation, insurance}, each a list of {label, value, section?}.'),
     thread:z.int().positive().optional().describe('reply: the finding or comment number.'),text:s.optional().describe('The reply text or the full study-level text of the recorded source.'),
     document:s.regex(/^D[0-9]{2,3}$/).optional().describe('supply_document, save_redaction, set_reference_use: the document id, for example D01.'),
@@ -346,7 +347,7 @@ const handlers={
       }
       case 'save_version':{
         needs(a,['project','deliverable','base'])
-        const r=await run({...base,op:'version.save',project:a.project,input:pick(a,['deliverable','base','content','changes','claims','findings','addressed','fill','note','facts','checks'])})
+        const r=await run({...base,op:'version.save',project:a.project,input:pick(a,['deliverable','base','content','changes','claims','findings','addressed','fill','note','facts','checks','compared'])})
         return {...r,open:{view:'plan',project:a.project,deliverable:a.deliverable},url:link(a.project,{deliverable:a.deliverable}),next_hint:nextText(r)}
       }
       case 'supply_document':{

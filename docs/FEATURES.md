@@ -193,3 +193,13 @@ Using the app for your own projects is free. Sharing with other people is part o
 
 - The sidebar starts hidden (the menu button left of the logo shows it) and closes again once a button in it is clicked, so the page gets the width next to the chat. The browser app keeps it open.
 
+## December 2026, second testing round
+
+- The document's sidebar keeps its tabs, heading and filters in place; only the list below them scrolls.
+- Approving a final document downloads it at once (the approved file, without DRAFT in its name).
+- A document shows **Outdated** only because of a document it used: the reference it was adapted from, or a document whose fact sheet its Checklist says it used (`compared` in save_version). A fact sheet that was only offered no longer counts, and the lists recorded before this change are not read as used.
+- The redacted version's **Download** is in the bottom bar, right of **Revise**.
+- A cell that holds a document (the final document, a redacted version, a deviation statement) opens it wherever it is clicked, its status included; hovering the cell underlines the document's name. A step's status still opens nothing.
+- The Source QC tab shows the facts and their filters only: no source counts above them and no preview note.
+- Inside Claude and ChatGPT the workspace looks for the assistant's changes every 15 seconds, and every 4 seconds for 3 minutes after the user goes to the chat, so a plan the assistant edits shows without reopening the workspace.
+

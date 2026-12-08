@@ -871,7 +871,10 @@ const ops={
     // RUN-14: the fact sheet (Source QC); RUN-15, RUN-18: the fact sheets a Checklist compared with, carried to the later
     // steps of the run so the final version knows them.
     const facts=stepRow.type==='qc'?(i.facts??null):(input&&prev?input.facts??null:null)
-    const compared=stepRow.type==='checklist'?(await factSheets(c,board,doc)).map(f=>({document:f.document,run:f.run})):(prev?input?.compared??[]:[])
+    // December 2026: only the fact sheets the Checklist says it used (i.compared) are kept, marked used; earlier versions
+    // recorded every fact sheet offered, and those are no longer read as used (outdatedBy).
+    const usedSheets=new Set(i.compared??[])
+    const compared=stepRow.type==='checklist'?(await factSheets(c,board,doc)).filter(f=>usedSheets.has(f.document)).map(f=>({document:f.document,run:f.run,used:true})):(prev?input?.compared??[]:[])
     // Catalog items used, and for a Style step the filled Word file.
     const cat=await currentCatalog(q),guide=cat.contentTemplate(docRow)
     const used=[...i.catalog,...(guide?[{id:guide.id,version:guide.version}]:[])]

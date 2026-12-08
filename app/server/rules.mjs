@@ -124,6 +124,9 @@ export const inputs={
     note:text(1000).default(''), facts:factSheet.optional(),
     // Checklist results, kept apart from the document text.
     // source_qc: a fact-comparison item left to the Source QC step.
+    // December 2026: at a Checklist, the documents whose fact sheets the assistant actually used (a difference raised or a
+    // fact taken from it). Only these make the document Outdated when they change.
+    compared:z.array(documentId).max(300).optional(),
     checks:z.array(z.strictObject({id:text(60).min(1),label:text(300).optional(),result:z.enum(['passed','fixed','finding','not_applicable','source_qc']),note:text(1000).default(''),section:sectionId.optional()})).max(500).default([])
   }).refine(v=>!(v.content&&v.changes),'send either content or changes, not both'),
   // A supplied document's file: uploaded here, a stored source, or confirmed as held outside TrialAgents CTIS.

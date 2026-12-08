@@ -173,7 +173,9 @@ test('RED-1, RED-2, RED-3, RED-4, RED-6: a redacted file opens in the view; the 
   await page.click('#matrix [data-open-redaction="D01"]');await page.waitForSelector('[data-redaction-view] [data-redacted] .docxrender section.docx')
   const shown=await page.locator('[data-redacted]').innerText()
   assert.ok(!shown.includes('Jane Doe')&&/coordinating site/.test(shown),'the redacted text')
-  assert.equal(await page.locator('[data-redaction-view] .readerToolbar a:has-text("Download")').count(),1)
+  // Changed by design (December 2026): Download is in the bottom bar, right of Revise.
+  assert.equal(await page.locator('[data-redaction-view] .readerToolbar a:has-text("Download")').count(),0)
+  assert.deepEqual(await page.locator('[data-redaction-view] .readerBottom .actions>*').evaluateAll(l=>l.map(x=>x.dataset.redRevise!==undefined?'revise':/Download/.test(x.textContent)?'download':'other')).then(a=>a.filter(x=>x!=='other')),['revise','download'])
   assert.equal(await page.locator('[data-redaction-view] .readerBottom [data-red-revise]').count(),1,'Revise is in the bottom bar')
   assert.equal(await page.locator('[data-redaction-view] .readerToolbar [data-red-revise]').count(),0)
   // RED-2: term, category and place; a click goes there.

@@ -24,7 +24,7 @@ write('record_resource','Record a study-level source or template with its text, 
 write('complete_resource','Add the file or text (in parts) to a source already recorded: the original it lacks, a newer file, or your extract. Exclude identifiable patient data.', ['resource'], ['project','notes',...sourceContent])
 // The most frequent save adds a new version (history kept) and is not destructive. Moving past open Input required
 // findings on an earlier step is its own operation, so only that one needs the user's approval each time.
-const versionFields = ['content','changes','claims','findings','addressed','fill','note','facts','checks']
+const versionFields = ['content','changes','claims','findings','addressed','fill','note','facts','checks','compared']
 write('save_version','Save a new version of a deliverable and its findings; earlier versions are kept. Addressed findings can change review state.', ['project','deliverable','base'], versionFields)
 write('reply','Post a reply to the selected comment or finding; earlier replies are kept. People mentioned are notified.', ['project','deliverable','thread','text'], [])
 write('supply_document','Record the supplied file, or that it is held outside, as a new version of the document; earlier versions are kept. For a generate_if_missing document the sponsor\'s file replaces the drafted versions (History).', ['project','document'], ['resource','file','file_base64','file_name','held_outside','redacted_resource','redacted_file','redacted_file_base64','redacted_file_name','sponsor_version','note'])
