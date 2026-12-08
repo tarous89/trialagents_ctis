@@ -64,6 +64,9 @@ test('Claude runs a submission over MCP: plan, loop, block, resume in a new conv
     assert.deepEqual(tools.map(x=>x.name),['open_ctis','read_ctis','get_ctis_step','save_ctis'])
     // Changed by design (December 2026): only open_ctis shows the view; saves no longer open another one, the open view follows them.
     assert.deepEqual(tools.filter(x=>x._meta.ui?.resourceUri).map(x=>x.name),['open_ctis'],'only opening shows the workspace view')
+    const opener=tools.find(x=>x.name==='open_ctis').description
+    assert.match(opener,/Open it once per conversation/,'open_ctis tells Claude to open the workspace once')
+    assert.doesNotMatch(opener,/Saves show it/,'saves no longer show the workspace')
     for(const x of tools){
       assert.equal(x.inputSchema.type,'object');assert.ok(!x.inputSchema.oneOf&&!x.inputSchema.anyOf)
       assert.equal(x.annotations.readOnlyHint,x.name!=='save_ctis',x.name)
