@@ -32,12 +32,12 @@ Claude reads with three read-only tools (`open_ctis`, `read_ctis`, `get_ctis_ste
 
 ## Privacy and data
 
-Do not enter patient-level data. Your projects, documents and stored sources stay in your TrialAgents account, hosted in Frankfurt, and are used only to provide the service. See the [privacy policy](https://ctis.trialagents.com/ctis-info/privacy) and [terms](https://ctis.trialagents.com/ctis-info/terms).
+Do not enter patient-level data. Your projects, documents and stored sources stay in your TrialAgents account, hosted in Frankfurt, and are used only to provide the service. See the [privacy policy](https://ctis.trialagents.com/privacy) and [terms](https://ctis.trialagents.com/terms).
 
 ## Help
 
-- Setup, permissions and troubleshooting: https://ctis.trialagents.com/ctis-info/connectors
-- Support: https://ctis.trialagents.com/ctis-info/support
-- About: https://ctis.trialagents.com/ctis-info/about
+- Setup, permissions and troubleshooting: https://ctis.trialagents.com/connectors
+- Support: https://ctis.trialagents.com/support
+- About: https://ctis.trialagents.com/about
 
 Published by Atlas Consulting. Contact: contact@trialagents.com

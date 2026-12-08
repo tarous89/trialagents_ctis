@@ -25,7 +25,7 @@ export const metadataPath=audience=>'/.well-known/oauth-protected-resource'+new 
 export function protectedResource(issuer='https://intel.trialagents.com/oauth/intel',audience=claudeResource){
   return Response.json({
     resource:audience,authorization_servers:[issuer],scopes_supported:['mcp:tools'],bearer_methods_supported:['header'],
-    resource_documentation:origin+'/ctis-info/connectors',resource_policy_uri:origin+'/ctis-info/privacy',resource_tos_uri:origin+'/ctis-info/terms'
+    resource_documentation:origin+'/connectors',resource_policy_uri:origin+'/privacy',resource_tos_uri:origin+'/terms'
   },{headers:{'Cache-Control':'no-store'}})
 }
 

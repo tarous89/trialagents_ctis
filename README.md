@@ -46,7 +46,7 @@ Use Node 24. `npm ci` then `npm test` (the browser tests use Chromium through `p
 | `app/server/api.mjs` | The browser app's API (`/api/ctis`, downloads, Download all) |
 | `app/server/billing.mjs`, `app/server/mail.mjs` | Team plan through Stripe (checkout, portal, webhook); email notifications (outbox and delivery) |
 | `plugins/claude/`, `.claude-plugin/marketplace.json` | The Claude plugin (`trialagents-ctis`, one skill `ctis`) and its marketplace entry; package with `python3 scripts/package-plugins.py` |
-| `integration/shared-web/` | What the shared web service adds for CTIS: the embedded account page and the public info pages (`/ctis-info/about`, `connectors`, `support`, `privacy`, `terms`) |
+| `integration/shared-web/` | What the shared web service adds for CTIS: the embedded account page and the public info pages (`ctis.trialagents.com/about`, `connectors`, `support`, `privacy`, `terms`; served from `app/ctis-info/[section]`) |
 | `app/web/` | The browser app: shell, Projects, Plan, the deliverable reader, Sources, Templates, Settings. Styles and icons come from the approved prototype |
 | `catalog/` | The catalog itself (see its README) |
 

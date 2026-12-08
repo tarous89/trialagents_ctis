@@ -203,3 +203,10 @@ Using the app for your own projects is free. Sharing with other people is part o
 - The Source QC tab shows the facts and their filters only: no source counts above them and no preview note.
 - Inside Claude and ChatGPT the workspace looks for the assistant's changes every 15 seconds, and every 4 seconds for 3 minutes after the user goes to the chat, so a plan the assistant edits shows without reopening the workspace.
 
+
+## Public pages (December 2026)
+
+- The public pages are at **ctis.trialagents.com/about**, **/connectors**, **/support**, **/privacy** and **/terms**, the same URL pattern as Outsource (outsource.trialagents.com/about, …). The older addresses (`/ctis-info/<section>`) redirect to them, so links in plugins already installed keep working.
+- They have the same structure and styling as the Outsource and Pipeline pages: the same five pages, the same headings on the connector guide and the privacy policy, the publisher line, the email link and the links to the other pages.
+- The content is current: the default steps include Checklist, the assistant does not stop for questions, steps can be done by a person, commenters and editors, the two emails people receive, ChatGPT from Plugins or a custom MCP server, and the Claude Code install commands.
+- Both plugin manifests, the Claude plugin README, the OAuth resource metadata and the app's links to the connector guide use the short URLs (Claude plugin 0.1.26, ChatGPT plugin 0.1.31).

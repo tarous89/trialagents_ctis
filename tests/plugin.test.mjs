@@ -16,7 +16,8 @@ test('plugin manifest, connection and marketplace agree',async()=>{
   const plugin=await json('plugins/claude/.claude-plugin/plugin.json'),market=await json('.claude-plugin/marketplace.json')
   assert.equal(plugin.name,'trialagents-ctis');assert.equal(market.plugins[0].name,plugin.name);assert.equal(market.plugins[0].version,plugin.version)
   assert.equal(market.plugins[0].source,'./plugins/claude')
-  for(const k of ['homepage','privacyPolicyUrl','termsOfServiceUrl','supportUrl','documentationUrl'])assert.match(plugin[k],/^https:\/\/ctis\.trialagents\.com\/ctis-info\/(about|privacy|terms|support|connectors)$/,k)
+  // Changed by design (December 2026): the public pages moved to short URLs (ctis.trialagents.com/<section>), as Outsource's.
+  for(const k of ['homepage','privacyPolicyUrl','termsOfServiceUrl','supportUrl','documentationUrl'])assert.match(plugin[k],/^https:\/\/ctis\.trialagents\.com\/(about|privacy|terms|support|connectors)$/,k)
   assert.deepEqual((await json('plugins/claude/.mcp.json')).mcpServers,{'trialagents-ctis':{type:'http',url:'https://mcp.trialagents.com/ctis/claude'}})
   assert.ok((await read(plugin.icon.replace(/^/,'plugins/claude/'))).subarray(0,8).equals(Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a])))
 })
