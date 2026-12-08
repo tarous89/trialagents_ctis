@@ -137,7 +137,8 @@ test('ChatGPT runs a submission over its own endpoint and is recorded as ChatGPT
 
   // The view: same bundled workspace, ChatGPT's address and metadata.
   const listed=(await rpc('resources/list')).resources
-  assert.deepEqual(listed.map(r=>r.uri),['ui://trialagents-ctis/chatgpt-workspace-v1.html'])
+  assert.deepEqual(listed.map(r=>r.uri),['ui://trialagents-ctis/chatgpt-workspace-v2.html']) // changed by design: a new address for the new view
+  assert.equal((await rpc('resources/read',{uri:'ui://trialagents-ctis/chatgpt-workspace-v1.html'})).contents[0].text,'<html>chatgpt view</html>','v1 still reads')
   const view=(await rpc('resources/read',{uri:listed[0].uri})).contents[0]
   assert.equal(view.text,'<html>chatgpt view</html>');assert.equal(view.mimeType,'text/html;profile=mcp-app')
   for(const m of [listed[0]._meta,view._meta]){

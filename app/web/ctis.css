@@ -1692,3 +1692,7 @@ main#app{min-height:0;margin-block:0;align-self:stretch;overflow-y:auto;overflow
 .ctis [data-redacted] .redfocus{outline:2px solid #c79b2b;outline-offset:3px;border-radius:3px}
 .ctis .tag.pausedtag{background:#fff1bf;color:#6b4e00;border:1px solid #f0d36b}
 .ctis .readerBottom .tipcell::after{bottom:calc(100% + 6px);left:auto;right:0}
+/* December 2026: status and language read lighter, yet stronger than the grey subtitles under them. */
+.ctis .outlang,.outlang.ctis{font-weight:400}
+.ctis .state.done,.ctis .state.running,.ctis .state.waiting,.ctis .fn .finalstate,.ctis .finalstate,.ctis .stepcell .state{font-weight:450}
+.ctis .fn .finalstate.draftstate{background:transparent;color:#53645a;padding-left:0;padding-right:0;font-weight:450}

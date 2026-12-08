@@ -1,8 +1,8 @@
 ---
 id: planning
 name: Planning a submission
-version: 1.7
-effective: 2026-12-07
+version: 1.8
+effective: 2026-12-08
 use_when: Before saving or changing a project's document plan.
 applies_to: [planning]
 ---
@@ -16,7 +16,7 @@ Always save a rough plan before asking anything. Never open with questions: the 
 
 1. Take what the user and their documents give you; for everything else assume the defaults below and mark each as an assumption.
 2. Save the draft plan (section 4), so it shows in the workspace.
-3. Then, in the chat, summarise it in a few lines and ask the open questions together, at most five, each with the answer you assumed, so the user can just confirm or correct.
+3. Then, in the chat, summarise it in a few lines. Ask only for what the plan needs and you do not have: the protocol (or at least its synopsis) and the countries where the trial will be submitted, at most these two questions. List your other assumptions in a line or two for the user to correct. Never ask for documents the sponsor supplies (IB, IMPD, labels, certificates, a reference participant information): mention once that the user may share them, optionally, for review or as a starting point.
 4. Save again with the answers. Repeat until the user says to start.
 
 Defaults when not given: submission type initial application; the member states the user named (if none, a plan of Part I only, and ask for the countries); each country's main official language; one population, "All study participants", unless the protocol clearly shows more (section 2); Part I in the plan; the first country named as the reference package, in its main language; `country_format`; steps Draft, Checklist, Source QC, Style. For a new project without a study code, use the protocol's code, or the provisional code `TRIAL-1` with the name "Trial 1"; as soon as the protocol gives the study code and title, update the project with them. Document filenames do not contain the study code, so nothing else changes when it does.
