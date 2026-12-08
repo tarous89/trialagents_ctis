@@ -219,3 +219,8 @@ Using the app for your own projects is free. Sharing with other people is part o
 - `scripts/package-plugins.py --demo-recording-url <url>` adds the reviewer walkthrough to the ZIP; without it the dashboard's saved value is kept.
 - The plan header's **Edit steps** and **Download all** keep their labels on one line; the summary beside them wraps instead.
 - ChatGPT plugin 0.1.32 (the Claude plugin is unchanged at 0.1.26).
+
+## Round 11 (December 2026)
+
+- Inside Claude and ChatGPT, the workspace opens a document only when all its steps are done (its final version). While the assistant is still working through a document's steps, the plan stays on screen and shows the progress; a document you opened yourself stays open. In the save result, `final_ready` says whether the save finished the run.
+- The ChatGPT plugin carries the reviewer walkthrough (`review.demo_recording_url`): ChatGPT plugin 0.1.33.

@@ -126,11 +126,14 @@ test('Claude runs a submission over MCP: plan, loop, block, resume in a new conv
     const doc=(t)=>({title:'',sections:[{id:'S01',heading:'Summary',blocks:[{type:'paragraph',text:t}]}]})
     let r=await save({action:'save_version',project,deliverable:'D01-DR',base:0,content:doc('Adults aged 18 or older.')})
     assert.match(r.next_hint,/next is D01-QC/)
+    // Round 11: a step that does not finish the run keeps the plan on screen; the document opens once all steps are done.
+    assert.equal(r.final_ready,false);assert.deepEqual(r.open,{view:'plan',project});assert.doesNotMatch(r.url,/deliverable=/)
     const qc=await call('get_ctis_step',{project})
     assert.equal(qc.input.deliverable,'D01-DR');assert.equal(qc.input.content.sections[0].blocks[0].text,'Adults aged 18 or older.')
     r=await save({action:'save_version',project,deliverable:'D01-QC',base:0,content:doc('Adults aged 18 or older.'),
       claims:[{section:'S01',text:'adults aged 18 or older',kind:'source',source:{name:'EX-101 protocol',version:'3.0',locator:'§4.1',quote:'Adults aged 18 years or older.'}}]})
     assert.match(r.next_hint,/next is D04-DR/)
+    assert.equal(r.final_ready,true);assert.deepEqual(r.open,{view:'plan',project,deliverable:'D01-QC'},'the last step opens the final version')
     const d04=await call('get_ctis_step',{project})
     assert.deepEqual(d04.styling.instructions.map(x=>x.from),['design','default','L1_SIS-ICF'])
     r=await save({action:'save_version',project,deliverable:'D04-DR',base:0,content:doc('Reisekosten bis 50 € pro Besuch.'),

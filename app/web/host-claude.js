@@ -128,7 +128,10 @@ app.ontoolresult=result=>{
   target={view:next.view,project:next.project??null,deliverable:next.deliverable??null}
   gotTarget(target)
   // The first result is picked up by main.js's start; later ones (a save shown in the same view) navigate.
-  if(!first&&nav.state)void nav.go(target.view,{project:target.project,deliverable:target.deliverable,fresh:true})
+  // Round 11: a step save that does not finish its run points at the plan only. If the user has a document of that
+  // plan open, it stays open (the watch refreshes the plan behind it and the open document).
+  const keepOpen=!target.deliverable&&nav.state?.view==='plan'&&nav.state.project===target.project&&!!nav.state.deliverable
+  if(!first&&nav.state&&!keepOpen)void nav.go(target.view,{project:target.project,deliverable:target.deliverable,fresh:true})
 }
 app.onhostcontextchanged=ctx=>{fit(ctx);void showNextToChat(ctx)}
 app.onteardown=async()=>({})

@@ -974,7 +974,10 @@ const ops={
     const carried=flaggedCount(after,doc)
     const notFound=claims.filter(x=>x.located===false).map(x=>({section:x.section,text:x.text}))
     const unchecked=claims.filter(x=>x.kind==='source'&&x.source?.checked===false).map(x=>({section:x.section,text:x.text,passage:x.source.passage}))
-    return {deliverable:i.deliverable,n,run,version:'v'+run,status:documentStatuses(after,doc).find(x=>x.step===step),findings:saved,...(ignored.length?{ignored}:{}),flagged:{step:after.flagged.get(cell(doc,step))||0,document:carried},
+    // Round 11: final_ready says this save finished the run (its last applicable step): only then does the workspace
+    // inside the assistant open the document; earlier steps keep the plan on screen.
+    const finalReady=runInfo(after,doc).complete===run
+    return {deliverable:i.deliverable,n,run,version:'v'+run,final_ready:finalReady,status:documentStatuses(after,doc).find(x=>x.step===step),findings:saved,...(ignored.length?{ignored}:{}),flagged:{step:after.flagged.get(cell(doc,step))||0,document:carried},
       ...(stepRow.type==='qc'?{quotes}:{}),...(compared.length&&stepRow.type==='checklist'?{compared}:{}),
       ...(notFound.length?{claims_not_in_text:notFound.slice(0,20)}:{}),...(unchecked.length?{claims_passage_missing:unchecked.slice(0,20)}:{}),file:fileId?docRow.filename+'_v'+run+'.docx':null,
       next:c.access.owner||c.access.projectRole==='editor'?nextStep(after,{prefer:doc}):null}

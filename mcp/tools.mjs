@@ -348,7 +348,10 @@ const handlers={
       case 'save_version':{
         needs(a,['project','deliverable','base'])
         const r=await run({...base,op:'version.save',project:a.project,input:pick(a,['deliverable','base','content','changes','claims','findings','addressed','fill','note','facts','checks','compared'])})
-        return {...r,open:{view:'plan',project:a.project,deliverable:a.deliverable},url:link(a.project,{deliverable:a.deliverable}),next_hint:nextText(r)}
+        // Round 11: the document opens in the workspace only once all its steps are done (the final version); while
+        // a step of the run is still to come, the plan stays on screen and shows the run's progress.
+        const finalDeliverable=r.final_ready?r.deliverable??a.deliverable:null
+        return {...r,open:{view:'plan',project:a.project,...(finalDeliverable?{deliverable:finalDeliverable}:{})},url:link(a.project,finalDeliverable?{deliverable:finalDeliverable}:{}),next_hint:nextText(r)}
       }
       case 'supply_document':{
         needs(a,['project','document'])

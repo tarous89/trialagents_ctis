@@ -38,3 +38,8 @@ test('plan header: Edit steps and Download all stay on one line',async()=>{
   assert.match(css,/\.ctis \.sheethead \.tools \.btn,[^{]*\{white-space:nowrap;flex:none\}/)
   assert.match(css,/\.ctis \.sheethead \.tools,\.sheethead\.ctis \.tools\{flex:none;flex-wrap:nowrap\}/)
 })
+
+test('round 11: the ChatGPT review carries the walkthrough recording',async()=>{
+  const review=(await json('plugins/chatgpt/plugin.json')).extensions['com.openai'].review
+  assert.equal(review.demo_recording_url,'https://youtu.be/8J1m2QCfza8')
+})
