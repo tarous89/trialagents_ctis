@@ -56,13 +56,13 @@ Each step cell shows where the document's current run stands:
 | **Done v2** | The step finished in version 2. |
 | **Not applicable** | The step is not part of the plan for this document. This is set in the plan, not in a document. |
 
-A document supplied by the sponsor has one cell across the steps: **To be supplied**, **Supplied v1** with the file's name, or **Held outside v1**. No step runs on it. A document decided as not needed shows **Not required** with the reason; the owner or an editor can change it.
+A document the sponsor supplies has one cell across the steps that says **Not applicable**; its tooltip says the sponsor must generate it, and that you can upload it under Sources or give it to Claude or ChatGPT for review. No step runs on it. Its final document column says **Not available** until the sponsor's file is there, then shows the file by its name (or **Held outside v1**). A document decided as not needed shows **Not required** with the reason; the owner or an editor can change it.
 
-Every Part I document follows its source rule from the catalogue, so each is Supplied, To be supplied, drafted, or Not required with a reason. Documents only the sponsor writes (protocol, IB, SmPC, DSMB charter, manufacturing and quality documents) are never drafted; the cover letter and synopsis always are; the QP declaration and the PIP decision are kept or marked Not required from the protocol. Questionnaires, diaries and scales for an endpoint, the labels and the national versions are **Drafted unless supplied**: when the sponsor's file arrives (given in the chat, or **Use … instead of the draft** on a matching stored source), it replaces the draft, the drafted versions stay in History, and documents adapted from it or compared with it show **Outdated**. The cover letter names every Not required document with its reason. A licensed questionnaire or scale (EQ-5D, SF-36 and the like) is never written out: the draft names it, its version, language and licence holder and asks for the licensed text; a single-item scale whose wording is in the protocol is drafted in full.
+Every Part I document follows its source rule from the catalogue, so each is Supplied, Not available (supplied, not there yet), drafted, or Not required with a reason. Documents only the sponsor writes (protocol, IB, SmPC, DSMB charter, manufacturing and quality documents) are never drafted; the cover letter and synopsis always are; the QP declaration and the PIP decision are kept or marked Not required from the protocol. Questionnaires, diaries and scales for an endpoint, the labels and the national versions are **Drafted unless supplied**: when the sponsor's file arrives (given in the chat, or **Use … instead of the draft** on a matching stored source), it replaces the draft, the drafted versions stay in History, and documents adapted from it or compared with it show **Outdated**. The cover letter names every Not required document with its reason. A licensed questionnaire or scale (EQ-5D, SF-36 and the like) is never written out: the draft names it, its version, language and licence holder and asks for the licensed text; a single-item scale whose wording is in the protocol is drafted in full.
 
-The final document column says what a person can do: **Ready for review** (with the number of open and blocking comments), **Revision requested**, **Revision running**, **Approved v1**, **Paused** or **Failed** (with **Continue**), **Needs source** (it waits for a document the sponsor has not supplied), **To be supplied**, **Not started**. **Outdated** shows beside it when a document it was compared with has a newer version (or became the sponsor's file), and **Reference changed** when it was drafted from a reference version that has since been approved. When a revision is asked for on an approved version, the approval stays until the new version is approved.
+The final document column says what a person can do: **Ready for review** (with the number of open and blocking comments), **Revision requested**, **Revision running**, **Approved v1**, **Paused** (yellow) or **Failed**, whose tooltip says where the run stopped and to ask Claude or ChatGPT to resume, **Needs source** (it waits for a document the sponsor has not supplied), **Not available** (a sponsor document not supplied yet), **Not started**. **Outdated** shows beside it when a document it was compared with has a newer version (or became the sponsor's file), and **Reference changed** when it was drafted from a reference version that has since been approved. When a revision is asked for on an approved version, the approval stays until the new version is approved.
 
-While the assistant works, a line above the plan says what is running: "Running: #7 Subject information sheet — Source QC (step 2 of 3)". If nothing moved for 10 minutes it says **Paused**, and **Continue** asks the assistant to pick it up.
+While the assistant works, a line above the plan says what is running: "Running: #7 Subject information sheet — Source QC (step 2 of 3)". If nothing moved for 10 minutes, the line goes away and the document's final column says **Paused**. There is no Continue button: ask Claude or ChatGPT to resume, and it picks the run up where it stopped.
 
 Clicking a row opens the document's latest version.
 
@@ -77,7 +77,7 @@ A row opens the document's latest version: the output of its last step. Each ste
 - Status, step, language and version.
 - A link such as "4 sources · 4 templates" that opens the sources and templates for this document in a side panel.
 - A version picker, **Changes since vN** (each section added, changed or removed since the previous version), **Download**, **History** and **Invite**.
-- The actions: **Continue** (when the run is Paused or Failed), **Cancel revision** (while a revision is requested or running; the previous version stays current), **Revise and continue** and **Approve vN**.
+- The actions: **Cancel revision** (while a revision is requested or running; the previous version stays current), **Revise and continue** and **Approve vN**.
 
 **In the middle:** the Word file itself, shown in the browser from the same file you download. Page breaks are approximate (the page count says so); download the file to see its pages. Missing details (`[[...]]`) are highlighted. A checkpoint, or a version without a Word file, shows its text.
 
@@ -93,9 +93,9 @@ A checkpoint has one **Review** list for its step: checklist results, facts that
 
 **What the actions do:**
 
-Revise, Approve and Continue close the document and return to the plan.
+Revise and Approve close the document and return to the plan.
 
-- **Continue**: asks the assistant to pick the run up where it stopped.
+- **Paused** or **Failed**: the tag's tooltip says where the run stopped; ask the assistant to resume.
 - **Revise and continue** (on the final version): asks for a new version, a new run of the whole document from its first step, and then lets the plan carry on. It is available when something is new since the last revision: an answer, a team comment, or a changed source or reference document; the button says how many assistant comments are unanswered. The request is kept in TrialAgents CTIS ("Revision requested"), so the next run in Claude or ChatGPT picks it up first, in this chat or a new one; inside an assistant it also asks the assistant to start. The revision changes only the sections it needs to; everything else stays exactly as it was. An assistant comment it answers closes; a team comment it answers is marked **Addressed in vN** for you to resolve. Comments you add while it runs stay open on the new version.
 - **Approve vN** (only on the current final version, only for the owner). Open comments do not prevent it: you confirm first, seeing how many blocking comments are open and how many placeholders are left. The approval stays on that version until you approve a newer one.
 - **Download**: a version that is not approved, or still has placeholders, downloads with DRAFT in its file name.
@@ -158,7 +158,7 @@ Using the app for your own projects is free. Sharing with other people is part o
 - The project appears under **Shared with you**.
 - They see only what is shared: one document's row, or one deliverable, or the whole project.
 - They see sources and templates only when the whole project is shared.
-- With **Can comment** they can read and comment. With **Can edit** they can also use Revise, Continue and the not-required decision.
+- With **Can comment** they can read and comment. With **Can edit** they can also use Revise and the not-required decision, and ask their assistant to resume a run.
 - Only the owner can share further and approve final documents.
 
 ## Settings

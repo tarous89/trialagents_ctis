@@ -6,7 +6,7 @@ This file defines what Claude and ChatGPT see: the plugins, their one skill, the
 
 1. **Few permission prompts.** A user approves one write tool once ("Always allow") and can then run a whole submission. Reads are marked read-only so they can be allowed together.
 2. **Claude always knows what to do next.** Every result says the next call. Every step's context comes from the server, never from chat history, so a run can resume in any conversation.
-3. **People decide.** Approval, Continue, the not-required decision, sharing and billing are not tools. Only a person can do them, in the app.
+3. **People decide.** Approval, the not-required decision, sharing and billing are not tools. Only a person can do them, in the app.
 
 ## 2. Plugin
 
@@ -116,7 +116,7 @@ Changed 7 December 2026 (single final deliverable, release 2): a document's step
 
 **Nothing stops** (RUN-2). Findings and comments are comments on the version: `input_required` ones count as blocking on the final column, `flagged` ones are completed later; neither stops the run, which continues with the default the assistant assumed or a `[[...]]` placeholder. `continue_past`, Ignore and continue and ChatGPT's `ctis_continue_past` are removed. Empty Word fields and images that could not be added after a Style save are flagged. A person answers in the thread (optionally for the whole project, RUN-19), resolves, or asks for a revision.
 
-**Running, Paused, Failed** (RUN-7). `step.context` for a run and every `version.save` record the run state (`ctis.run_state`: document, run, step, holder, time). Under 10 minutes old the run shows Running; older, **Paused**; after three refused saves, **Failed**. The board's progress line and the document view show **Continue** for Paused and Failed (RUN-8): it clears the refusals (`run.continue`) and, inside an assistant, posts the continue message into the chat.
+**Running, Paused, Failed** (RUN-7). `step.context` for a run and every `version.save` record the run state (`ctis.run_state`: document, run, step, holder, time). Under 10 minutes old the run shows Running; older, **Paused**; after three refused saves, **Failed**. The progress line shows only a run that is moving; Paused (yellow) and Failed show on the document's final column and in the document view, with a tooltip naming the step where it stopped and asking the user to have the assistant resume. There is no Continue button (December 2026): when the user asks, the assistant calls `get_ctis_step` with `resume: true` (and the deliverable to resume one document), which clears the refusals as `run.continue` did, records `run.continued`, and returns the step. A Paused run needs no flag: `get_ctis_step` without a deliverable picks it up.
 
 **No cascade within a document** (VER-6). A revision is a whole new run, so a document's later steps never show "Source changed". Other documents compared with this one show **Outdated** when it gets a newer version (RUN-18).
 
@@ -170,7 +170,7 @@ Why the server writes the file rather than Claude: Claude can only edit a .docx 
 | Comment (on selected words or the whole document), reply in place (also on a checklist item or a fact: it opens a flagged thread with key `check-<id>`), edit your own, resolve | Yes; shown at once and saved behind, one request each | Yes |
 | Opening a document | Shows the document's name and status at once, then the text; if the read fails, an inline error with **Retry** (the loading state never stays). A document opened before shows from the cache at once: its body is kept per version, its review state with the project's change stamp; one `workspace.stamp` read says whether anything changed, and only then the review state is read again, without the body unless a new version came. Sources load when opened | Same |
 | Connection | If the handshake with Claude or ChatGPT fails, the view connects again by itself (after 1, 3 and 6 s), then offers Retry; a read that fails is tried once more, on a new connection if the bridge dropped; the view lands on the project and document the assistant opened | Not applicable |
-| Continue (Paused or Failed) | Clears the run's refusals, then posts "Continue #7 in TrialAgents CTIS project …: call get_ctis_step … and follow next until it says to stop." into the chat | Clears them; the user asks Claude or ChatGPT |
+| Paused or Failed | The yellow Paused (or Failed) tag's tooltip says where the run stopped and to ask the assistant to resume; no button | Same |
 | Not required | Owner or editor changes the decision and its reason on the row | Yes |
 | Approve, Share, Download (a file not approved or with placeholders says DRAFT in its name), History, Restore (final versions), Duplicate, Upload | Yes | Yes |
 | Email | Only a mention in a comment and being given access to a project (COM-5) | Same |

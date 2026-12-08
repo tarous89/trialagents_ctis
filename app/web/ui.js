@@ -27,9 +27,9 @@ export const statusLabel={not_started:'Not started',running:'Running',done:'Done
 export const statusClass={not_started:'waiting',running:'running',done:'done',not_applicable:'na'}
 export const finalLabel={not_started:'Not started',needs_source:'Needs source',running:'Running',paused:'Paused',failed:'Failed',
   ready_for_review:'Ready for review',revision_requested:'Revision requested',revision_running:'Revision running',approved:'Approved',
-  to_be_supplied:'To be supplied',supplied:'Supplied',held_outside:'Held outside',not_required:'Not required'}
+  to_be_supplied:'Not available',supplied:'Supplied',held_outside:'Held outside',not_required:'Not required'}
 // The final column's tone: what needs a person (action), what is moving (running) and what is settled (good).
-export const finalClass={ready_for_review:'action',failed:'action',paused:'action',needs_source:'action',to_be_supplied:'action',
+export const finalClass={ready_for_review:'action',failed:'action',paused:'paused',needs_source:'action',to_be_supplied:'na',
   running:'running',revision_running:'running',revision_requested:'running',approved:'good',supplied:'good',held_outside:'good',not_required:'na',not_started:'waiting'}
 export const categories={
   missing:{label:'Missing data',who:'AI',icon:'fileGap',color:'#925900',bg:'#fff1cf',description:'Information or source evidence is missing.'},

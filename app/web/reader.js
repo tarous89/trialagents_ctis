@@ -459,8 +459,6 @@ function reviewActions(){
   const latest=v&&v.n===data.versions.at(-1)?.n,isLast=f.step===data.step.id,run=v?.run??v?.n
   const busy=['running','revision_running','paused','failed'].includes(f.status)
   const btns=[]
-  // RUN-8: a paused or failed run shows Continue here as on the plan.
-  if(canEdit&&['paused','failed'].includes(f.status))btns.push('<button type="button" class="btn" data-continue-run="'+E(data.document.id)+'" title="'+(f.status==='failed'?'Try the step that failed again':'Pick the run up where it stopped')+'">'+icon('play')+' Continue</button>')
   // REV-11: a requested or running revision can be cancelled; the previous version stays current.
   if(canEdit&&isLast&&(data.revision||(busy&&f.version)))btns.push('<button type="button" class="btn" data-cancel-revision title="Cancel the revision: v'+(f.run??run)+' stays the current version and anything the revision made stays in History">'+icon('close')+' Cancel revision</button>')
   // Approval is the owner's click on the final version; open comments do not prevent it (RUN-2, REV-1).
@@ -477,7 +475,10 @@ function reviewActions(){
   }
   if(approvable)btns.push('<button type="button" class="btn primary" data-approve="'+v.n+'" title="Approve v'+run+' as the final document'+(f.blocking?' ('+plural(f.blocking,'blocking comment')+' still open)':'')+'">'+icon('check')+' Approve v'+run+'</button>')
   if(isLast&&(f.status==='approved'||f.approved))btns.unshift('<span class="tag good">Approved v'+(f.run??f.version)+'</span>')
-  if(busy&&isLast)btns.unshift('<span class="tag">'+E({running:'Running',revision_running:'Revision running',paused:'Paused',failed:'Failed'}[f.status])+(f.running?': v'+f.running.run:'')+'</span>')
+  // Paused and Failed say where the run stopped; the user asks the assistant to resume (there is no Continue button).
+  const asker=host==='browser'?'Claude or ChatGPT':window.ctisHost?.name??'the assistant'
+  const stopTip=['paused','failed'].includes(f.status)?'Stopped at '+(f.running?(nav.state?.plan?.steps?.find(s=>s.id===f.running.step)?.name??f.running.step)+' of v'+f.running.run:'its last step')+(f.status==='failed'?(f.reason?': '+f.reason:'')+' (refused three times)':', with nothing new for 10 minutes')+'. Ask '+asker+' to resume: it picks the run up there.':''
+  if(busy&&isLast)btns.unshift('<span class="tag'+(f.status==='paused'?' pausedtag':'')+(stopTip?' tipcell':'')+'"'+(stopTip?' tabindex="0" data-tip="'+E(stopTip)+'" aria-label="'+E(stopTip)+'"':'')+'>'+E({running:'Running',revision_running:'Revision running',paused:'Paused',failed:'Failed'}[f.status])+(f.running?': v'+f.running.run:'')+'</span>')
   return btns.join('')
 }
 function bottom(){
@@ -770,11 +771,6 @@ async function openClaim(i){
   try{await loadPassage(c)}catch{/* the quote is shown instead */}
   if(ctx?.code===code&&ctx.claim===i)redrawSidebar()
 }
-function continueMessage(document){
-  const plan=nav.state?.plan?.project,wc=window.ctisHost?.workspaceContext
-  return 'Continue '+docNo(document)+' in TrialAgents CTIS'+(plan?' project '+plan.name:'')+': call get_ctis_step with project '+ctx.project+(wc?' and workspace_context '+wc:'')+', without a deliverable, and follow next until it says to stop.'
-    +reopenLine()
-}
 document.addEventListener('click',async e=>{
   if(!ctx)return
   // While the reader is still loading, only closing it does anything.
@@ -836,13 +832,6 @@ document.addEventListener('click',async e=>{
       return await optimistic(ts=>{const t=ts.find(x=>tkey(x)===key);t.status='resolved'},()=>write('thread.resolve',{project:ctx.project,input:{deliverable,number}}),'Resolved #'+number)}
     if(d.reopen){const key=d.reopen,{deliverable,number}=splitKey(key)
       return await optimistic(ts=>{const t=ts.find(x=>tkey(x)===key);t.status='open'},()=>write('thread.reopen',{project:ctx.project,input:{deliverable,number}}),'Reopened #'+number)}
-    if(d.continueRun){
-      const r=await write('run.continue',{project:ctx.project,input:{document:d.continueRun}})
-      const msg=host!=='browser'?continueMessage(d.continueRun):null
-      backToPlan(msg?null:'Ask Claude or ChatGPT to continue the plan: it picks '+docNo(d.continueRun)+' up at '+r.next+'.')
-      if(msg)await askAssistant(msg)
-      return
-    }
     // REV-1: the confirmation names the open blocking comments and the placeholders left in the file.
     if(d.approve){if(ctx.data.approve?.n===+d.approve)return approveDialog();await write('approval.create',{project:ctx.project,input:{deliverable:ctx.code,n:+d.approve}});return backToPlan('Final document approved')}
     if(d.approveConfirm){b.disabled=true;await write('approval.create',{project:ctx.project,input:{deliverable:ctx.code,n:+d.approveConfirm}});return backToPlan('v'+(ctx.data.approve?.version??'').replace(/^v/,'')+' approved')}

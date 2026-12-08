@@ -97,7 +97,7 @@ else the row without variants).
 | `generate_if_missing` | Drafted from the protocol when the sponsor gives none; replaced if they do. | Drafted, or `supplied: true` when the sponsor has it. A file supplied later replaces the drafts: they move to History and dependents show Outdated | Endpoint questionnaires, diaries and scales (D4); labels (J1, J2); the Greek protocol; national synopses |
 | `check_applicability` | The assistant decides from the protocol whether it is needed. | `supplied: true`, with `not_required` and the reason when not needed | QP declaration on GMP, PIP decision |
 
-So every Part I row is Supplied, To be supplied, drafted, or Not required with a reason (`source` in the plan view).
+So every Part I row is Supplied, Not available (supplied, not there yet), drafted, or Not required with a reason (`source` in the plan view).
 Sponsor-only documents need no content template; `generate` and `generate_if_missing` rows without one are warned about.
 The cover letter's Draft names every Not required document with its reason (`B1_cover-letter` S08). The D4 template never
 drafts a licensed instrument's wording: the Draft names the instrument, version, language and licence holder and raises a

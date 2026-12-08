@@ -246,6 +246,24 @@ test('RUN-3, RUN-11: refusals return the latest checkpoint and the next step; th
   assert.equal(saved.status.status,'done');assert.equal(saved.next.deliverable,'D07-QC','nothing stops the run (RUN-2)')
 })
 
+// December 2026 style: the Continue button is gone. When the user asks, the assistant resumes a failed run itself with
+// get_ctis_step resume: true, which clears the failure as run.continue does (only for the owner or an editor).
+test('Resume: get_ctis_step with resume: true clears a failed run so it runs again',async()=>{
+  const bad={deliverable:'D07-QC',base:0,content:doc(section('S01','Visita en la semana 12.')),findings:[{category:'comment',text:'A remark'}]}
+  for(let k=0;k<3;k++)await assert.rejects(run(owner,w('version.save',bad),'Claude'),err(400,/Findings are only/))
+  assert.equal((await run(owner,r('project.read'))).documents.find(d=>d.id==='D07').final.status,'failed')
+  assert.notEqual((await run(owner,r('next.step'),'Claude')).deliverable,'D07-QC','a failed run is not offered without resume')
+  const plain=await run(owner,r('step.context',{deliverable:'D07-QC'}),'Claude')
+  assert.equal(plain.deliverable,'D07-QC')
+  assert.equal((await run(owner,r('project.read'))).documents.find(d=>d.id==='D07').final.status,'failed','reading the step alone does not clear it')
+  await assert.rejects(run(reviewer,r('step.context',{resume:true}),'Claude'),err(403))
+  const resumed=await run(owner,r('step.context',{deliverable:'D07-QC',resume:true}),'Claude')
+  assert.equal(resumed.deliverable,'D07-QC','the run resumes where it stopped')
+  assert.notEqual((await run(owner,r('project.read'))).documents.find(d=>d.id==='D07').final.status,'failed')
+  const {entries}=await run(owner,{op:'logs',input:{limit:10}})
+  assert.ok(entries.some(e=>e.action==='run.continued'&&e.target==='D07'&&e.source==='Claude'))
+})
+
 test('every change is in Logs with who and through which client',async()=>{
   const {entries}=await run(owner,{op:'logs',input:{limit:100}})
   const actions=new Set(entries.map(e=>e.action))

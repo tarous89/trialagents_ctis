@@ -192,7 +192,7 @@ export const inputs={
     link:z.url().refine(u=>/^https?:/.test(u),'must be http or https').optional()}),
   'resource.file':z.strictObject({id:uuid}),
   'preferences.save':z.strictObject(Object.fromEntries(['draft','finding','comment','invite','approval','source'].map(k=>[k,z.boolean().optional()]))),
-  'step.context':z.strictObject({deliverable:deliverable.optional(),revise:z.boolean().default(false),full:z.boolean().default(false)}),
+  'step.context':z.strictObject({deliverable:deliverable.optional(),revise:z.boolean().default(false),full:z.boolean().default(false),resume:z.boolean().default(false)}),
   'catalog.planning':z.strictObject({countries:z.array(country).max(30).default([]),submission_type:text(200).default('')}),
   'catalog.search':z.strictObject({query:text(200).default(''),category:z.enum(['planning','content','styling','workflow']).optional(),country:country.optional(),language:z.string().regex(/^[a-z]{2}$/).optional(),code:text(80).optional()}),
   'catalog.item':z.strictObject({id:z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,80}$/)}),
