@@ -9,10 +9,13 @@ export const origin='https://ctis.trialagents.com'
 // A new address whenever the view's metadata changes: Claude keeps what it first read for an address. v1 was first
 // served with a wrong domain (then none) and v2 with a wrong domain, so neither displays; v3 has only ever been served
 // with Claude's own domain. Earlier addresses still read (legacyWidgetUris) for conversations that hold them.
-export const claudeWidgetUri='ui://trialagents-ctis/claude-workspace-v3.html'
-export const legacyWidgetUris=['ui://trialagents-ctis/claude-workspace-v1.html','ui://trialagents-ctis/claude-workspace-v2.html']
+// A new address whenever the view changes: Claude keeps a view it has read under its address, so an old view would show
+// new data (it showed "undefined" statuses after release 4 under v3).
+export const claudeWidgetUri='ui://trialagents-ctis/claude-workspace-v4.html'
+export const legacyWidgetUris=['ui://trialagents-ctis/claude-workspace-v1.html','ui://trialagents-ctis/claude-workspace-v2.html','ui://trialagents-ctis/claude-workspace-v3.html']
 // ChatGPT's view: the same bundled workspace (dist/ctis-chatgpt.html) at its own address, with ChatGPT's metadata.
-export const chatgptWidgetUri='ui://trialagents-ctis/chatgpt-workspace-v1.html'
+export const chatgptWidgetUri='ui://trialagents-ctis/chatgpt-workspace-v2.html'
+export const legacyChatgptWidgetUris=['ui://trialagents-ctis/chatgpt-workspace-v1.html']
 export const workspaceRequestTool='ctis_workspace_request'
 // The view's reads go through their own read-only tool, so hosts that ask before changes do not ask for them. The server
 // runs only these ops through it; everything else goes through ctis_workspace_request.
@@ -23,9 +26,9 @@ export const viewReads=new Set(['account.read','preferences.read','project.list'
 export const link=(project,{deliverable}={})=>origin+'/'+(project?'?project='+project+(deliverable?'&deliverable='+encodeURIComponent(deliverable):''):'')
 
 export const instructions='TrialAgents CTIS keeps CTIS submission projects: a plan of documents (rows, named by regulatory code such as L1_SIS-ICF) and steps (columns), with versions, findings and comments. '
-  +'Your first answer in a TrialAgents CTIS conversation shows the workspace: call open_ctis before any other TrialAgents CTIS tool (with the project when the user names one), and pass the workspace_context it returns to every later call; calls without it do not run. If a call answers that it has not run and says to open the workspace, call open_ctis with the project (and deliverable) it names and repeat the call yourself in the same answer; never ask the user to click again. '
+  +'Your first answer in a TrialAgents CTIS conversation shows the workspace: call open_ctis before any other TrialAgents CTIS tool (with the project when the user names one), and pass the workspace_context it returns to every later call; calls without it do not run. Open it once: saves do not show the workspace again, and the one shown follows them (a project you create, the plan, new versions). Call open_ctis again only when the user asks to see the workspace or another project. If a call answers that it has not run and says to open the workspace, call open_ctis with the project (and deliverable) it names and repeat the call yourself in the same answer; never ask the user to click again. '
   +'To plan: read_ctis with what=planning, then save_ctis action save_plan; the plan shows in the workspace next to the chat and the user asks for changes or says to start. '
-  +'Draft first, then ask: never open with questions. Always save a rough plan first, assuming what you do not know (the planning guide gives the defaults), so the workspace shows it; then ask the open questions in the chat, each with the answer you assumed, and save again with the answers. A plan always goes into the workspace with save_plan, never as a table, list or spreadsheet in the chat. If the catalog cannot be read, plan from your knowledge of CTIS, save it anyway and say so. '
+  +'Draft first, then ask: never open with questions. Always save a rough plan first, assuming what you do not know (the planning guide gives the defaults), so the workspace shows it; then ask in the chat only for what the plan needs and you do not have: the protocol (or at least its synopsis) and the countries where the trial will be submitted; at most these two questions. List what you assumed in a line or two for the user to correct. Never ask for documents the sponsor supplies (IB, IMPD, labels, certificates, a reference participant information); mention once that the user may share them, optionally, for review or as a starting point. Save again with the answers. A plan always goes into the workspace with save_plan, never as a table, list or spreadsheet in the chat. If the catalog cannot be read, plan from your knowledge of CTIS, save it anyway and say so. '
   +'To run: get_ctis_step (without a deliverable it returns the next one), do the work, save with save_ctis action save_version, and follow the returned next in the same answer, without waiting for the user: through every step of a document (Draft, Checklist, Source QC, Style), then on to the next document, until next says to stop. Nothing stops a run: where a person must answer or decide, assume the standard default or leave a [[...]] placeholder, raise it as a finding (with the default you wrote in assumed), and go on; the user reviews the finished version (v1, v2, …) and asks for a revision there. '
   +'A revision the user asked for in the workspace (Revise) comes before the next new document: get_ctis_step without a deliverable returns the document\'s first step with revise: true. It is a new version made from the current one: send changes (only the sections you change), every other section is copied unchanged and content is refused; answer each open comment in addressed (an assistant comment closes, a team comment is marked addressed for a person to resolve), then follow next through the remaining steps, unless the user asked for that revision only. If a save fails or times out during a revision, read the deliverable: if the next version exists the save went through; otherwise retry with the same request_id. Never ask the user to click again. If a TrialAgents CTIS call fails with a connector, network or session error, or times out, it did not reach TrialAgents CTIS and nothing is lost (a requested revision stays requested): call it again yourself with the same arguments (the same request_id for a save), up to three times a few seconds apart; if it still fails, call open_ctis with the project (and deliverable) and try once more; only then tell the user, in one line, and say the request is kept. Never report a revision as interrupted before retrying, and never ask the user to click again. A finding or comment a person resolved is ignored (resolved_by_people in the step context): never raise it again, ask about it or answer it; keep the default or standard wording where it asked for information or a decision, and leave a detail only the user could supply blank ([[...]]). If a requested revision then needs no change, save with changes holding no sections: the request closes without a new version. A document adapted from a reference that is not approved yet is drafted from the reference\'s current version without asking; the version gets a comment naming it. If the user says to go ahead with unapproved references, record it with save_ctis action set_reference_use so that comment is left out. '
   +'Source QC also saves facts, the document\'s fact sheet (names, dates, visit_schedule, contacts, compensation, insurance); the Checklist step compares the document with the fact_sheets of documents already finished and raises each difference as a finding. Apply project_answers (a person\'s answers for the whole project) and do not ask them again. Within a run, get_ctis_step names the content template and the source list by digest after the first step: use what you already have, or call it with full: true. '
@@ -128,8 +131,12 @@ const schemas={
   })
 }
 
-// Tools whose result opens the workspace view in the conversation.
-export const showsWorkspace=new Set(['open_ctis','save_ctis'])
+// The tool whose result opens the workspace view in the conversation: open_ctis only, once per answer. A save no longer
+// opens another view (three views in one answer: create project, save plan, …); the open view follows the saves itself
+// (app/web/main.js, live changes), and moves to a project the assistant has just created.
+export const showsWorkspace=new Set(['open_ctis'])
+// Results that carry the workspace_context for later calls.
+const carriesContext=new Set(['open_ctis','save_ctis'])
 const titles={open_ctis:'Open TrialAgents CTIS',read_ctis:'Read TrialAgents CTIS',get_ctis_step:'Get the next CTIS step',save_ctis:'Save to TrialAgents CTIS'}
 const descriptions={
   open_ctis:'Show the TrialAgents CTIS workspace in the conversation: your projects, a project plan, or one deliverable. Call it first in every conversation, before any other TrialAgents CTIS tool, and when the user asks to see the workspace; pass the returned workspace_context to later calls. Saves show it on their own.',
@@ -146,7 +153,7 @@ const workspaceRequest=z.strictObject({request:z.strictObject({op:z.string().reg
   revision:z.int().min(0).optional(),requestId:uuid.optional(),timings:viewTimings.optional()})})
 export const toolList=[...Object.keys(schemas).map(name=>({name,title:titles[name],description:descriptions[name],
   inputSchema:z.toJSONSchema(schemas[name],{target:'draft-7',io:'input'}),securitySchemes:oauth,
-  // open_ctis and every save show the workspace view, opened where the result points (view, project, deliverable).
+  // open_ctis shows the workspace view, opened where the result points (view, project, deliverable).
   _meta:{securitySchemes:oauth,...(showsWorkspace.has(name)?{ui:{resourceUri:claudeWidgetUri}}:{})},
   annotations:name==='save_ctis'?{readOnlyHint:false,destructiveHint:false,idempotentHint:true,openWorldHint:false}:read})),
   {name:workspaceReadTool,title:'Workspace read',description:'Read data for the open TrialAgents CTIS workspace view. Read-only.',
@@ -319,7 +326,7 @@ const handlers={
           steps:r.steps.map(x=>x.id+' '+x.name),url:link(a.project),
           ...(r.language_check?.length?{language_check:r.language_check}:{}),
           next_hint:(r.language_check?.length?'Languages to confirm: the country checklists list '+r.language_check.map(g=>g.country+' '+g.code+(g.variant?' '+g.variant:'')+': '+g.missing.join(', ')).join('; ')+' as well. Add a document per language the sites need (for example by region in Belgium), or tell the user why it is not needed. ':'')
-            +suggestionText(r.documents)+'The plan is saved and the workspace shows it. Summarise it in a few lines and ask the open questions, each with the answer you assumed; save again with the answers. When the user says to start, call get_ctis_step with project '+a.project+'.'}
+            +suggestionText(r.documents)+'The plan is saved and the workspace shows it. Summarise it in a few lines. Ask only for what is missing of the protocol (or its synopsis) and the countries, at most these two questions; list your other assumptions for the user to correct, and mention that sponsor documents (IB, IMPD, labels, a reference participant information) may be shared optionally, never as a requirement. Save again with the answers. When the user says to start, call get_ctis_step with project '+a.project+'.'}
       }
       case 'record_resource':case 'complete_resource':{
         const complete=a.action==='complete_resource'
@@ -487,13 +494,11 @@ export async function invoke(name,args,run,context,assistant,fetcher=fetch){
     const result=await handlers[name](a,run)
     let prefetch=result[prefetchKey]
     delete result[prefetchKey]
-    // ChatGPT shows the workspace only for open_ctis (toolListFor), so its saves carry nothing for a view.
-    if(!prefetch&&name==='save_ctis'&&result.open?.project&&assistant!=='ChatGPT')prefetch=await viewPrefetch(run,result.open)
     if(pending.file){Object.assign(result,{original:'pending',original_reason:pending.file.reason})
       if(a.action==='supply_document')result.next_hint='The attachment could not be read ('+pending.file.reason+'). '+(result.next_hint??'')}
     if(pending.redacted_file){Object.assign(result,{redacted_original:'pending',redacted_original_reason:pending.redacted_file.reason})
       result.next_hint='The redacted file could not be read ('+pending.redacted_file.reason+'); pass that attachment again as redacted_file. '+(result.next_hint??'')}
-    if(context&&showsWorkspace.has(name))result.workspace_context=context
+    if(context&&carriesContext.has(name))result.workspace_context=context
     if(staleRead&&result&&typeof result==='object'&&!Array.isArray(result)){result.workspace_context=context
       result.workspace_context_note='The workspace_context you sent was from an earlier view. Use this one for every later call, saves included.'}
     return {content:[{type:'text',text:JSON.stringify(result)}],structuredContent:{result},...(prefetch?{_meta:{'trialagents/prefetch':prefetch}}:{})}

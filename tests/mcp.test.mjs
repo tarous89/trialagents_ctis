@@ -47,7 +47,9 @@ test('Claude runs a submission over MCP: plan, loop, block, resume in a new conv
     const listed=(await rpc('resources/list')).resources[0],read=(await rpc('resources/read',{uri:listed.uri})).contents[0]
     assert.equal(listed.mimeType,'text/html;profile=mcp-app');assert.equal(read.text,'<html><head></head><body>workspace</body></html>')
     for(const meta of [listed._meta,read._meta])assert.deepEqual(meta.ui,{domain:expected,csp:{connectDomains:[],resourceDomains:[]}})
-    assert.equal(listed.uri,'ui://trialagents-ctis/claude-workspace-v3.html','an address never served with another domain')
+    // Changed by design (December 2026): v4, so Claude reads the new view instead of the one it kept under v3.
+    assert.equal(listed.uri,'ui://trialagents-ctis/claude-workspace-v4.html','an address never served with another domain')
+    assert.equal((await rpc('resources/read',{uri:'ui://trialagents-ctis/claude-workspace-v3.html'})).contents[0].text,read.text,'v3 still reads')
     const old=(await rpc('resources/read',{uri:'ui://trialagents-ctis/claude-workspace-v1.html'})).contents[0]
     assert.equal(old.uri,'ui://trialagents-ctis/claude-workspace-v1.html');assert.equal(old.text,read.text,'conversations holding the old address still get the view')
     const init=await rpc('initialize',{protocolVersion:'2025-11-25',clientInfo:{name:'test',version:'1'},capabilities:{}})
@@ -60,7 +62,8 @@ test('Claude runs a submission over MCP: plan, loop, block, resume in a new conv
     assert.deepEqual(appOnly.map(x=>x.name),['ctis_workspace_read','ctis_workspace_request'],'the workspace view’s own tools are hidden from the model')
     assert.equal(appOnly[0].annotations.readOnlyHint,true,'the view reads without a prompt')
     assert.deepEqual(tools.map(x=>x.name),['open_ctis','read_ctis','get_ctis_step','save_ctis'])
-    assert.deepEqual(tools.filter(x=>x._meta.ui?.resourceUri).map(x=>x.name),['open_ctis','save_ctis'],'opening and every save show the workspace view')
+    // Changed by design (December 2026): only open_ctis shows the view; saves no longer open another one, the open view follows them.
+    assert.deepEqual(tools.filter(x=>x._meta.ui?.resourceUri).map(x=>x.name),['open_ctis'],'only opening shows the workspace view')
     for(const x of tools){
       assert.equal(x.inputSchema.type,'object');assert.ok(!x.inputSchema.oneOf&&!x.inputSchema.anyOf)
       assert.equal(x.annotations.readOnlyHint,x.name!=='save_ctis',x.name)

@@ -95,7 +95,7 @@ export function refreshPlan(project=state.project){
 // ---------- Projects ----------
 async function projectsPage(){
   const {projects,shared,archived=[],stamp}=await call('project.list')
-  noteStamp('',stamp)
+  noteStamp('',stamp);watch.known??=new Set(projects.map(p=>p.id))
   const docs=projects.reduce((n,p)=>n+p.documents,0),approved=projects.reduce((n,p)=>n+p.approved,0),action=projects.reduce((n,p)=>n+p.need_action,0)
   const track=p=>'<span class="mini-track" aria-hidden="true">'+Array.from({length:10},(_,i)=>'<i class="'+(p.documents&&i<Math.round(10*p.approved/p.documents)?'past':'')+'"></i>').join('')+'</span>'
   const row=p=>'<tr><td><button type="button" class="link" data-project="'+p.id+'">'+E(p.name)+'</button><small class="sub">'+E([p.code,p.sponsor].filter(Boolean).join(' · '))+'</small></td>'
@@ -232,6 +232,8 @@ async function planPage(){
     const tip=stopTip||supplyTip
     const state='<span class="finalstate '+(finalClass[s.status]??'')+(s.status==='approved'?' isready':'')+(tip?' tipcell':'')+'"'+(tip?' data-tip="'+E(tip)+'"':'')+'>'+label+(s.status==='approved'&&run?' v'+run:'')+'</span>'
     const sub=notes.map(n=>'<small class="finalnote">'+n+'</small>').join('')
+    // Not drafted yet: a plain "Draft" with the file name it will have; nothing to open.
+    if(s.status==='not_started')return '<td class="lastcol finalcol"><span class="fn" title="Not drafted yet"><span class="finalstate draftstate">Draft</span><span class="fnametxt">'+E(name).replace(/_/g,'_<wbr>')+'</span>'+sub+'</span></td>'
     const open=latest(d)
     if(!open||['to_be_supplied','not_required'].includes(s.status))
       return '<td class="lastcol finalcol"><span class="fn"'+(tip?' tabindex="0" aria-label="'+E(label+'. '+tip)+'"':'')+'>'+state+(s.step&&s.status!=='not_required'&&s.status!=='to_be_supplied'?'<span class="fnametxt">'+E(name).replace(/_/g,'_<wbr>')+'</span>':'')+sub+'</span></td>'
@@ -446,7 +448,7 @@ document.addEventListener('pointerout',e=>{if(e.target.closest?.('[data-cell]'))
 // a status: every 4 s while it expects the assistant (for 3 minutes after work is handed to it, a tool result, or a change
 // seen), otherwise once a minute; once when the page is shown again; never while it is hidden. The stamp covers the
 // project shown, or (on the other pages) every project.
-const watch={stamp:null,scope:null,timer:null,until:0,busy:false,last:0}
+const watch={stamp:null,scope:null,timer:null,until:0,busy:false,last:0,known:null}
 const EXPECT=180_000,FAST=4000,SLOW=60_000
 const watchScope=()=>state.view==='plan'&&state.project?state.project:''
 // What is on screen was read at this stamp (project.read and project.list return it with their data).
@@ -473,6 +475,11 @@ export async function checkChanges(){
     if(state.view==='plan'&&state.project){
       await refreshPlan(state.project)
       if(state.deliverable)await refreshReader(state.project)
+    }else if(state.view==='projects'&&host!=='browser'&&watch.known){
+      // Inside an assistant the one open view follows the run: a project the assistant has just created opens its plan.
+      const {projects}=await call('project.list'),made=projects.find(p=>!watch.known.has(p.id))
+      for(const p of projects)watch.known.add(p.id)
+      if(made)go('plan',{project:made.id,fresh:true});else await render()
     }else if(state.view!=='settings'&&!document.querySelector('#overlay[open],#drawer[open]')&&!document.activeElement?.closest?.('#page form'))await render()
   }catch{/* the next check tries again */}
   finally{watch.busy=false;nextWatch()}

@@ -1,7 +1,7 @@
 // Streamable HTTP MCP endpoint, as in Pipeline: one handler per assistant audience, the same tools and store.
 import {createHash,createHmac} from 'node:crypto'
 import {Server,createMcpHandler} from '@modelcontextprotocol/server'
-import {toolListFor,invoke,invokeWorkspaceRequest,instructions,origin,claudeWidgetUri,chatgptWidgetUri,legacyWidgetUris,workspaceRequestTool,workspaceReadTool,viewTimings} from './tools.mjs'
+import {toolListFor,invoke,invokeWorkspaceRequest,instructions,origin,claudeWidgetUri,chatgptWidgetUri,legacyWidgetUris,legacyChatgptWidgetUris,workspaceRequestTool,workspaceReadTool,viewTimings} from './tools.mjs'
 
 export const claudeResource='https://mcp.trialagents.com/ctis/claude'
 export const chatgptResource='https://mcp.trialagents.com/ctis/chatgpt'
@@ -18,7 +18,7 @@ export const chatgptWidgetMeta={ui:{domain:origin,csp:{connectDomains:[],resourc
   'openai/widgetCSP':{connect_domains:[],resource_domains:[],redirect_domains:[origin,'https://checkout.stripe.com','https://billing.stripe.com']},
   'openai/ui':{preferredDisplayMode:'fullscreen',availableDisplayModes:['fullscreen']}}
 const viewFor=audience=>assistantFor(audience)==='ChatGPT'
-  ?{uri:chatgptWidgetUri,accepted:[chatgptWidgetUri],meta:chatgptWidgetMeta}
+  ?{uri:chatgptWidgetUri,accepted:[chatgptWidgetUri,...legacyChatgptWidgetUris],meta:chatgptWidgetMeta}
   :{uri:claudeWidgetUri,accepted:[claudeWidgetUri,...legacyWidgetUris],meta:{ui:{domain:claudeDomain(audience),csp:{connectDomains:[],resourceDomains:[]}}}}
 export const metadataPath=audience=>'/.well-known/oauth-protected-resource'+new URL(audience).pathname
 
@@ -30,9 +30,9 @@ export function protectedResource(issuer='https://intel.trialagents.com/oauth/in
 }
 
 const chatgptInstructions = 'Use study-level information only. Before any tool call, decline identifiable patient material and request a de-identified study-level replacement. Never forward the file, text, identifiers or extracts. '
-  + 'First call open_ctis; pass its workspace_context to later calls. If a call answers that it has not run and says to open the workspace, call open_ctis with the project (and deliverable) it names and repeat the call yourself in the same answer; never ask the user to click again. For a named project in a fresh chat, use ctis_read_projects to resolve its ID. Create a rough plan first, then ask about assumptions. '
+  + 'First call open_ctis; pass its workspace_context to later calls. If a call answers that it has not run and says to open the workspace, call open_ctis with the project (and deliverable) it names and repeat the call yourself in the same answer; never ask the user to click again. For a named project in a fresh chat, use ctis_read_projects to resolve its ID. Create a rough plan first; then ask only for the protocol (or its synopsis) and the countries if you do not have them, list your other assumptions, and offer sponsor documents as optional. '
   + 'Shared workflow guides use shorthand: save_ctis action X means call ctis_X; read_ctis what X means call ctis_read_X. For redaction or deviation context use ctis_redaction_context or ctis_deviation_context. '
-  + 'Saves do not show the workspace: after the last save of an answer, call open_ctis once with the project (and the deliverable saved), never between saves. This replaces the shared guides\' "do not call open_ctis after a save". '
+  + 'Saves do not show the workspace, and the workspace you opened follows them (a project you create, the plan, new versions): open it once, and call open_ctis again only when the user asks to see the workspace or another project. '
   + 'When the user attaches a file (the protocol, IB, a template), pass the attachment object itself (never its name) as file to ctis_record_resource (and to ctis_supply_document when it is a plan document; redacted_file for a sponsor-redacted version), so it is stored and searchable. If the attachment cannot be read, the source is still recorded with its original pending: add your extract of what the documents need as text with ctis_complete_resource (origin assistant_extract, coverage, in parts if long), or pass the attachment again there. Each result has a one-line receipt (name · text · original): repeat it to the user. '
   + 'Before asking for a file, read the project\'s sources (ctis_read_sources without a query) and reuse what is stored; complete a recorded source with ctis_complete_resource instead of recording it again. Ask the user to upload the original only when a step needs it and it is pending, or a passage is unreadable. Take each step\'s instructions and sources from get_ctis_step, not from earlier messages; a document given in this conversation that is not stored yet, record or complete from here first. '
   + 'Scanned PDFs are not read by TrialAgents CTIS: when a result or source says text: no_text or partial, tell the user its note plainly and ask for a text-based PDF or Word (.docx) file, or for the synopsis pasted into the chat (record it with ctis_record_resource text, origin pasted). '
