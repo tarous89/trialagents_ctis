@@ -17,7 +17,7 @@ You are finishing the CTIS single-final-deliverable work. Releases 1 to 4 are me
 **1. Ship the bottom-bar fix**
 1. Check CI on tarous89/trialagents_ctis PR 26 (`claude/reader-actions-bottom` into `claude/scope-0-2-0`). Run `node --test tests/*.test.mjs` (140 tests) and `npm run check:catalog` locally. Merge it once both pass.
 2. Wait for CI on tarous89/intel_agent_app PR 390 (`claude/stage-ctis-actions-bottom` into `main`) to finish. Merge it if only the `presentation` job fails: that failure is the known memory gate (step 5). Merge nothing else that fails.
-3. Wait about 5 minutes, then fetch `https://ctis.trialagents.com/`. The ctis.js it loads must have changed hash and contain `id="reader-actions"` inside the `readerBottom` markup.
+3. Wait about 5 minutes, then fetch `https://ctis.trialagents.com/`. The ctis.js it loads must have changed hash and contain `<div class="actions" id="reader-actions">` right after the bottom line's `</span>`.
 4. Repeat the endpoint checks of RELEASE.md §3 step 2, for `/ctis/claude` and `/ctis/chatgpt`.
 
 **2. Claude plugin 0.1.21**
