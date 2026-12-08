@@ -4,19 +4,23 @@ Prepare CTIS clinical trial applications with Claude. TrialAgents CTIS keeps eac
 
 ## What you can do
 
-- **Plan a submission.** "Prepare a CTIS initial application for our study in Germany and Spain." Claude uses the TrialAgents planning checklists for each country, names every document by its regulatory code, and shows the plan for you to adjust.
-- **Run the documents.** "Start." Claude drafts each document from the TrialAgents content templates and your sources, checks every fact against its source passage, and fills the Word template or authority form. It stops on a document where a person is needed and moves on to the next.
-- **Pick up later.** "Continue EX-101" works in any conversation: the plan, versions and open questions are kept in TrialAgents CTIS.
-- **Revise.** "Revise D04-QC" sends Claude your comments and any changed sources; it changes only what is needed.
+- **Plan a submission.** "Prepare a CTIS initial application for our study in Germany and Spain." Claude saves a first plan at once in the workspace, from the TrialAgents planning checklists for Part I and each country's Part II, with every document named by its regulatory code. It then asks at most five questions, each with the answer it assumed. Part I documents follow their source rule: the sponsor supplies them, Claude always drafts them (the cover letter, the synopsis), Claude drafts them only until the sponsor's file arrives, or Claude checks whether they apply.
+- **Run the documents.** "Start." Claude drafts each document from the TrialAgents content templates and your sources, runs its checklist, checks every fact against its source passage, and fills the Word template. Nothing stops the run: where a person must decide, Claude writes the standard default or a `[[...]]` placeholder, leaves a comment, and goes on to the next document.
+- **Review one final version per document.** Each document has one final version (v1, v2, …), shown as the Word file in the workspace with its comments, checklist and Source QC beside it. Earlier versions and the checkpoints of each run are in History, and **Changes since vN** shows what changed.
+- **Revise or approve.** Reply to the comments, then click **Revise and continue** at the bottom of the document: Claude makes the next version from your comments and changed sources, and changes only the sections that need it. When the version is right, the owner clicks **Approve**.
+- **Supplied files.** Upload the sponsor's final file on the document, or give it to Claude. A sponsor file for a document Claude drafted only because it was missing (a questionnaire, a label) replaces the drafts, which stay in History.
+- **Redact for publication.** From an approved final version, click Redact: Claude lists what to redact by category, and your team comments and asks for a revision as for any document.
+- **Pick up later.** "Continue EX-101" works in any conversation: the plan, versions and comments are kept in TrialAgents CTIS.
 
 In Claude on the web, desktop and mobile, the workspace opens in the conversation. In Claude Code, Claude answers in text and gives you a link.
 
 ## Getting started
 
-1. Install the plugin from the Claude directory, or in Claude Code run:
+1. Install the plugin from the Claude directory, or, if your organization shares it, from your organization's plugins in Claude. In Claude Code you can add this repository as a marketplace and install it:
 
    ```
-   /plugin install trialagents-ctis --marketplace tarous89/trialagents_ctis
+   /plugin marketplace add tarous89/trialagents_ctis
+   /plugin install trialagents-ctis@trialagents-ctis
    ```
 
 2. When asked, sign in with your TrialAgents account (or create one) and approve the connection.
@@ -24,7 +28,7 @@ In Claude on the web, desktop and mobile, the workspace opens in the conversatio
 
 ## Permissions
 
-Claude reads with three read-only tools (`open_ctis`, `read_ctis`, `get_ctis_step`) and saves with one tool, `save_ctis`, so Claude asks for permission at most four times. To skip the prompts, set the TrialAgents CTIS tools to Always allow in Claude's connector settings. Every save is a new version or record; nothing is overwritten or deleted. Approving final documents, sharing, billing and uploading files are done by people in TrialAgents CTIS, never by Claude. Every change made through Claude is recorded as Claude in the project's Logs.
+Claude reads with three read-only tools (`open_ctis`, `read_ctis`, `get_ctis_step`) and saves with one tool, `save_ctis`, so Claude asks for permission at most four times. To skip the prompts, set the TrialAgents CTIS tools to Always allow in Claude's connector settings. Every save is a new version or record; nothing is overwritten or deleted. Approving final documents, sharing and billing are done by people in TrialAgents CTIS, never by Claude. Every change made through Claude is recorded as Claude in the project's Logs.
 
 ## Privacy and data
 
