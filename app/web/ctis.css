@@ -1740,3 +1740,43 @@ main#app{min-height:0;margin-block:0;align-self:stretch;overflow-y:auto;overflow
 /* Comment cards take their colour from how much they matter: Critical, Minor, Team. */
 .ctis .threadcard.r-required.finding{--tone:#aa3643;--tint:#ffe7e9}
 .ctis .threadcard.r-flagged.finding{--tone:#925900;--tint:#fff1cf}
+
+/* December 2026: popups give each line room. Radio choices, fields, hints and notes are spaced apart, with readable line
+   height, so a choice, its field and its hint read as separate lines (the "Is #N required?" popup, Edit plan steps). */
+.ctis #overlay .modalbody .note{line-height:1.55;margin:0 0 4px}
+.ctis #overlay .modalbody .chk{display:flex;align-items:center;gap:9px;margin-top:18px;line-height:1.45;font-weight:500;white-space:normal}
+.ctis #overlay .modalbody .chk input{margin:0;width:16px;height:16px;flex:none;accent-color:var(--teal)}
+.ctis #overlay .modalbody .field{margin-top:16px;line-height:1.45}
+.ctis #overlay .modalbody .chk+.field{margin:10px 0 0 26px}
+.ctis #overlay .modalbody .field>input:not([type=radio]):not([type=checkbox]),.ctis #overlay .modalbody .field>textarea,.ctis #overlay .modalbody .field>select{margin-top:7px}
+.ctis #overlay .modalbody .hint{display:block;margin-top:7px;line-height:1.5;font-size:12.5px;font-weight:400;color:#6a7889}
+.ctis #overlay .modalbody .rowbtns{margin-top:22px}
+.ctis #overlay .modalbody output:empty{display:none}
+/* Edit plan steps: who does each step, and the Add a step form. */
+.ctis .performer{display:inline-flex;align-items:center;margin-left:6px;padding:1px 8px;border-radius:999px;font-size:11.5px;font-weight:500;vertical-align:1px}
+.ctis .performer.byassistant{background:#e7f0f7;color:#2d5878}
+.ctis .performer.byperson{background:#fbefd9;color:#7a4b06}
+.ctis #overlay fieldset.addstep{border:1px solid #dfe6ee;border-radius:9px;padding:6px 16px 16px;margin-top:18px}
+.ctis #overlay fieldset.addstep legend{padding:0 6px;font-weight:600;font-size:13.5px}
+.ctis #overlay .field[role=radiogroup]>span{display:block;color:inherit;font-weight:600}
+.ctis #overlay .field[role=radiogroup] .req{display:inline;color:var(--mut);font-weight:400}
+.ctis #overlay label.radio{display:flex;align-items:center;gap:9px;margin-top:8px;min-height:0;padding:0;font-weight:450;color:inherit}
+.ctis #overlay label.radio input{width:16px;height:16px;margin:0;flex:none;accent-color:var(--teal)}
+.ctis #overlay label.radio:has(input:disabled){opacity:.5}
+/* A step done by a person: To do on the final version until marked done. */
+.ctis .state.todo{display:inline-flex;align-items:center;min-height:24px;padding:3px 10px;border-radius:999px;background:#fbefd9;color:#7a4b06;font-size:.82rem;font-weight:450}
+.ctis .readerBottom .persondone{border-color:#b9dcc7;color:#185e3e}
+/* December 2026: the Versions panel, sliding in over the document: each version with its dates, approval and actions. */
+#drawer .versionsdrawer{list-style:none;margin:12px 0 0;padding:0;display:flex;flex-direction:column;gap:10px}
+#drawer .versionsdrawer .versionrow{display:block;border:1px solid #dfe6ee;border-radius:9px;padding:11px 13px;background:#fff}
+#drawer .versionsdrawer .versionrow.on{border-color:#13785e;box-shadow:0 0 0 1px #13785e inset}
+#drawer .versionsdrawer .vhead{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+#drawer .versionsdrawer .vhead strong{font-size:15px;margin-right:4px}
+#drawer .vbadge{display:inline-flex;padding:1px 8px;border-radius:999px;font-size:11.5px;font-weight:500;background:#eef2f6;color:#4a5866}
+#drawer .vbadge.current{background:#e7f0f7;color:#2d5878}
+#drawer .vbadge.approved{background:#def3e6;color:#185e3e}
+#drawer .vbadge.notapproved{background:#fbefd9;color:#7a4b06}
+#drawer .vmeta{display:grid;grid-template-columns:auto 1fr;gap:3px 10px;margin:8px 0 0;font-size:12.5px;line-height:1.45}
+#drawer .vmeta dt{color:#6a7889}
+#drawer .vmeta dd{margin:0}
+#drawer .versionsdrawer .rowbtns{margin-top:10px}

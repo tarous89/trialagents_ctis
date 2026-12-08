@@ -33,6 +33,10 @@ CREATE TABLE IF NOT EXISTS ctis.step (
  paused boolean NOT NULL DEFAULT false, removed_at timestamptz,
  PRIMARY KEY(project_id,id)
 );
+-- Who does a step (December 2026): the assistant runs it, or a person does it on the final version and marks it done
+-- (ctis.step_signoff). review_view is the review sidebar a custom assistant step's versions show (comments, checklist, qc).
+ALTER TABLE ctis.step ADD COLUMN IF NOT EXISTS performer text NOT NULL DEFAULT 'assistant';
+ALTER TABLE ctis.step ADD COLUMN IF NOT EXISTS review_view text;
 CREATE TABLE IF NOT EXISTS ctis.cell_na (
  project_id uuid NOT NULL, document_id text NOT NULL, step_id text NOT NULL,
  PRIMARY KEY(project_id,document_id,step_id),
@@ -342,3 +346,10 @@ ALTER TABLE ctis.document ADD COLUMN IF NOT EXISTS source_rule text;
 DO $$ BEGIN
   ALTER TABLE ctis.document ADD CONSTRAINT document_source_rule_check CHECK(source_rule IN ('supplied','generate','generate_if_missing','check_applicability'));
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+
+-- A person marked a step done by a person on a document's final version (one row per run; deleted when undone).
+CREATE TABLE IF NOT EXISTS ctis.step_signoff (
+ project_id uuid NOT NULL REFERENCES ctis.project ON DELETE CASCADE, document_id text NOT NULL, step_id text NOT NULL,
+ run integer NOT NULL, actor text NOT NULL, actor_name text NOT NULL DEFAULT '', note text NOT NULL DEFAULT '', at timestamptz NOT NULL DEFAULT now(),
+ PRIMARY KEY(project_id,document_id,step_id,run)
+);

@@ -20,7 +20,8 @@ const read=f=>readFile(new URL('dist/'+f,root),'utf8')
 test('the Claude view is self-contained and uses Claude wording',async()=>{
   execFileSync(process.execPath,[fileURLToPath(new URL('scripts/build.mjs',root))],{stdio:'ignore'})
   const html=await read('ctis-claude.html')
-  for(const phrase of ['ctis_workspace_request','Open TrialAgents app','Revise and continue'])assert.ok(html.includes(phrase),phrase)
+  // Changed by design (December 2026): the button is Revise (was Revise and continue).
+  for(const phrase of ['ctis_workspace_request','Open TrialAgents app','Revise</b>'])assert.ok(html.includes(phrase),phrase)
   assert.ok(!/<script[^>]+src=/.test(html),'no external scripts');assert.ok(!html.includes('/ctis-assets/'))
 })
 
@@ -158,12 +159,13 @@ test(assistant+' shows the workspace, runs app-only requests and sends workflow 
   // The change check (workspace.stamp) sees only this view's own changes: it reads nothing again.
   const ops=calls.slice(before).filter(op=>op!=='workspace.stamp')
   assert.deepEqual(ops,['thread.reply','comment.create','comment.edit','thread.resolve'])
-  // What to do, above the comments; Revise is "Revise and continue" and says exactly what to call.
+  // What to do, above the comments; Revise says exactly what to call. Changed by design (December 2026): the button reads
+  // Revise (was Revise and continue).
   if(assistant==='ChatGPT')assert.equal(await clickLink(frame.locator('[data-invite]')),'https://ctis.trialagents.com/?project='+ids.ex101+'&deliverable=D04-ST&action=invite')
   const revise=frame.locator('[data-revise]')
   assert.ok(!(await revise.isDisabled()))
-  assert.match(await frame.locator('.reviewGuide').innerText(),/open comment.*Revise and continue/s)
-  assert.match(await revise.innerText(),/Revise and continue/)
+  assert.match(await frame.locator('.reviewGuide').innerText(),/open comment.*click Revise\b/s)
+  assert.match(await revise.innerText(),/^\s*Revise\b/);assert.doesNotMatch(await revise.innerText(),/continue/)
   // A reply sent with Enter and Revise and continue clicked at once: the message waits until the reply is saved.
   hold=Promise.withResolvers()
   await frame.locator('.threadcard [data-reply]').first().click()
@@ -194,7 +196,11 @@ test(assistant+' shows the workspace, runs app-only requests and sends workflow 
   assert.match(links.at(-1),/^https:\/\/ctis\.trialagents\.com\/api\/ctis\/export\?project=/)
   if(assistant==='ChatGPT'){
     await frame.locator('.sidebar-toggle').click()
-    await frame.locator('[data-tab="settings"]').first().click()
+    assert.ok(!(await frame.locator('#rail').isHidden()),'the menu button shows the sidebar')
+    await frame.locator('#rail [data-tab="settings"]').first().click()
+    // December 2026: inside the assistant, the sidebar closes once one of its buttons is clicked.
+    await frame.locator('#rail').waitFor({state:'hidden'})
+    assert.equal(await frame.locator('.sidebar-toggle').getAttribute('aria-expanded'),'false')
     await frame.locator('[data-settings-section="Team"]').click()
     assert.equal(await clickLink(frame.locator('[data-manage-team]')),'https://ctis.trialagents.com/?tab=settings&section=Team')
     await frame.locator('[data-settings-section="Billing"]').click()

@@ -29,8 +29,9 @@ test('the ChatGPT plugin is the Claude plugin in ChatGPT’s format',async()=>{
   assert.deepEqual(Object.keys(servers),Object.keys(claudeServers),'one server name: trialagents-ctis')
   assert.equal(servers['trialagents-ctis'].url,'https://mcp.trialagents.com/ctis/chatgpt')
   assert.deepEqual(servers['trialagents-ctis'].extensions['com.openai'].auth,{type:'oauth',client:{mode:'dcr'},baseScopes:['mcp:tools']},'TrialAgents sign-in, no static headers')
-  // Two review-case options; plugin.json carries the plugin-features one.
-  const options={features:await json('plugins/chatgpt/review/plugin-features.json'),workflow:await json('plugins/chatgpt/review/assistant-workflow.json')}
+  // Changed by design (December 2026): one review-case set of eight (five actions, three declined); plugin.json carries it.
+  const options={features:await json('plugins/chatgpt/review/plugin-features.json')}
+  assert.ok(chatgpt.extensions['com.openai'].interface.shortDescription.length<=30)
   assert.deepEqual(chatgpt.extensions['com.openai'].review.test_cases,options.features.test_cases)
   const tools=new Set(toolListFor('ChatGPT').map(t=>t.name))
   for(const {test_cases:cases} of Object.values(options)){
@@ -52,10 +53,9 @@ test('the ChatGPT archives: one submission per review option, and the private br
     const script=new URL('scripts/package-plugins.py',root).pathname
     const submissions=execFileSync('python3',[script,'--host','chatgpt','--output',out]).toString().trim().split('\n')
     const {version}=await json('plugins/chatgpt/plugin.json')
-    assert.deepEqual(submissions.map(f=>path.basename(f)),['plugin-features','assistant-workflow'].map(o=>'trialagents-ctis-chatgpt-submission-'+o+'-'+version+'.zip'))
+    assert.deepEqual(submissions.map(f=>path.basename(f)),['plugin-features'].map(o=>'trialagents-ctis-chatgpt-submission-'+o+'-'+version+'.zip'))
     const cases=async f=>JSON.parse(await (await JSZip.loadAsync(await readFile(f))).file('plugin.json').async('string')).extensions['com.openai'].review.test_cases
     assert.deepEqual(await cases(submissions[0]),(await json('plugins/chatgpt/review/plugin-features.json')).test_cases)
-    assert.deepEqual(await cases(submissions[1]),(await json('plugins/chatgpt/review/assistant-workflow.json')).test_cases)
     const submission=submissions[0]
     const browser=execFileSync('python3',[script,'--browser-app-id','asdk_app_ctis_fixture','--output',out]).toString().trim()
     const pub=await JSZip.loadAsync(await readFile(submission)),priv=await JSZip.loadAsync(await readFile(browser))
@@ -137,7 +137,7 @@ test('ChatGPT runs a submission over its own endpoint and is recorded as ChatGPT
 
   // The view: same bundled workspace, ChatGPT's address and metadata.
   const listed=(await rpc('resources/list')).resources
-  assert.deepEqual(listed.map(r=>r.uri),['ui://trialagents-ctis/chatgpt-workspace-v3.html']) // changed by design: a new address for the new view
+  assert.deepEqual(listed.map(r=>r.uri),['ui://trialagents-ctis/chatgpt-workspace-v4.html']) // changed by design: a new address for the new view (v4: December 2026)
   assert.equal((await rpc('resources/read',{uri:'ui://trialagents-ctis/chatgpt-workspace-v2.html'})).contents[0].text,'<html>chatgpt view</html>','v2 still reads')
   assert.equal((await rpc('resources/read',{uri:'ui://trialagents-ctis/chatgpt-workspace-v1.html'})).contents[0].text,'<html>chatgpt view</html>','v1 still reads')
   const view=(await rpc('resources/read',{uri:listed[0].uri})).contents[0]

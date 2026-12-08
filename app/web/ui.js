@@ -23,8 +23,8 @@ export const initials=n=>String(n||'?').split(/\s+/).filter(Boolean).slice(0,2).
 export const plural=(n,one,many=one+'s')=>n+' '+(n===1?one:many)
 
 // BOARD-1: a step cell shows only where the run stands; what a person can do is on the final column.
-export const statusLabel={not_started:'Not started',running:'Running',done:'Done',not_applicable:'Not applicable'}
-export const statusClass={not_started:'waiting',running:'running',done:'done',not_applicable:'na'}
+export const statusLabel={not_started:'Not started',running:'Running',done:'Done',not_applicable:'Not applicable',to_do:'To do'}
+export const statusClass={not_started:'waiting',running:'running',done:'done',not_applicable:'na',to_do:'todo'}
 export const finalLabel={not_started:'Not started',needs_source:'Needs source',running:'Running',paused:'Paused',failed:'Failed',
   ready_for_review:'Ready for review',revision_requested:'Revision requested',revision_running:'Revision running',approved:'Approved',
   to_be_supplied:'Not available',supplied:'Supplied',held_outside:'Held outside',not_required:'Not required'}

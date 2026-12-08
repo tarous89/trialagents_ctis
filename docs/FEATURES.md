@@ -76,8 +76,8 @@ A row opens the document's latest version: the output of its last step. Each ste
 
 - Status, step, language and version.
 - A link such as "4 sources · 4 templates" that opens the sources and templates for this document in a side panel.
-- The version list (v2 (latest), v1, …), **Download** and **Invite**. Choose an earlier version to read it; an owner or editor can **Restore vN** from the bottom bar, as a new version.
-- The actions: **Cancel revision** (while a revision is requested or running; the previous version stays current), **Revise and continue** and **Approve vN**. Once a version is approved, **Download** is the main button at the bottom and **Revise and continue** is secondary.
+- **Versions**, **Download** and **Invite**. Versions opens a panel that slides in over the document: every version, newest first, with the date and who made it, **Approved** (with who approved it and when) or **Not approved**, **Open**, and **Restore** for an earlier version (owner or editor; it becomes a new version). An earlier version opened from the panel can also be restored from the bottom bar.
+- The actions: **Cancel revision** (while a revision is requested or running; the previous version stays current), **Revise** and **Approve vN**. Once a version is approved, **Download** is the main button at the bottom and **Revise and continue** is secondary.
 
 **In the middle:** the Word file itself, shown in the browser from the same file you download. Page breaks are approximate (the page count says so); download the file to see its pages. Missing details (`[[...]]`) are highlighted. A checkpoint, or a version without a Word file, shows its text.
 
@@ -96,7 +96,7 @@ A checkpoint has one **Review** list for its step: checklist results, facts that
 Revise and Approve close the document and return to the plan.
 
 - **Paused** or **Failed**: the tag's tooltip says where the run stopped; ask the assistant to resume.
-- **Revise and continue** (on the final version): asks for a new version, a new run of the whole document from its first step, and then lets the plan carry on. It is available when something is new since the last revision: an answer, a team comment, or a changed source or reference document; the button says how many assistant comments are unanswered. The request is kept in TrialAgents CTIS ("Revision requested"), so the next run in Claude or ChatGPT picks it up first, in this chat or a new one; inside an assistant it also asks the assistant to start. The revision changes only the sections it needs to; everything else stays exactly as it was. An assistant comment it answers closes; a team comment it answers is marked **Addressed in vN** for you to resolve. Comments you add while it runs stay open on the new version.
+- **Revise** (on the final version; called Revise and continue before December 2026): asks for a new version, a new run of the whole document from its first step, and then lets the plan carry on. It is available when something is new since the last revision: an answer, a team comment, or a changed source or reference document; the button says how many assistant comments are unanswered. The request is kept in TrialAgents CTIS ("Revision requested"), so the next run in Claude or ChatGPT picks it up first, in this chat or a new one; inside an assistant it also asks the assistant to start. The revision changes only the sections it needs to; everything else stays exactly as it was. An assistant comment it answers closes; a team comment it answers is marked **Addressed in vN** for you to resolve. Comments you add while it runs stay open on the new version.
 - **Approve vN** (only on the current final version, only for the owner). Open comments do not prevent it: you confirm first, seeing how many blocking comments are open and how many placeholders are left. The approval stays on that version until you approve a newer one.
 - **Download**: a version that is not approved, or still has placeholders, downloads with DRAFT in its file name.
 
@@ -181,3 +181,15 @@ Using the app for your own projects is free. Sharing with other people is part o
 - Drafts an adapted document from its reference even before the reference is approved, and says which version it used in a comment.
 - Checks every quoted source passage, keeps every verified fact unchanged in Style, and compares the key facts across documents.
 - Revises on request, using the comments and the current sources and templates, then continues the plan.
+
+## Steps done by a person (December 2026)
+
+- Every step of the plan says who does it: the assistant (it runs the step) or **a person** (the step needs human intervention, for example a PI signature or a medical review on paper). Edit plan steps asks for it when a step is added (**Done by**, required, no default); only a custom, Team review or Internal guidelines step can be done by a person. Each step shows an **Assistant** or **Person** badge.
+- A new step done by a person is added at the end of the steps. It can be moved afterwards.
+- The assistant never runs a person's step. Once the document's final version is ready, the step's cell shows **To do**; an owner or editor opens the document and clicks **Mark <step> done** in the bottom bar (clicking the done button again marks it not done). The cell then shows **Done** with who marked it and when. A new version needs it done again.
+- A custom step the assistant runs shows the review sidebar it fits: a checklist (its checks, with a label each, join the Checklist tab), Source QC facts (its claims join the Source QC tab) or comments. The plan can set it (`view`); otherwise the assistant chooses.
+
+## Inside Claude and ChatGPT: the sidebar (December 2026)
+
+- The sidebar starts hidden (the menu button left of the logo shows it) and closes again once a button in it is clicked, so the page gets the width next to the chat. The browser app keeps it open.
+

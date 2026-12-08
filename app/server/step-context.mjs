@@ -11,7 +11,7 @@ const outputs={
   style:'save_ctis action save_version with the final content and fill (a value for each slot; choices with one of their values). The server writes the Word file and reports required slots left empty.',
   team:'save_ctis action save_version with a review summary as content and findings for each point a person must act on.',
   guide:'save_ctis action save_version with the content checked against the internal guidelines, and findings for deviations.',
-  custom:'save_ctis action save_version with the result of the step as content, and findings for what needs a person.'
+  custom:'save_ctis action save_version with the result of the step as content, and findings for what needs a person. Choose the review sidebar that fits the step (the step\'s view, when the plan set one): checks with an id and a label each for a checklist, claims for facts checked against sources (Source QC), or only findings for comments.'
 }
 
 const threadSql=`SELECT t.number,t.kind,t.category,t.severity,t.version_n,t.anchor,t.text,t.actor_name,t.source,
@@ -133,7 +133,7 @@ export async function stepContext({q,project,board,catalog,deliverable,revise=fa
     ...(doc.code==='B1_cover-letter'?{not_required:notRequiredOf(board,doc.id)}:{}),
     planning:{part1_scope:project.planning?.part1_scope??null,reference_package:project.planning?.reference_package??null,format_choice:project.planning?.format_choice??null},
     reference,
-    step:{id:step.id,type:step.type,name:step.name,instruction:step.instruction,index:idx+1,of:info.steps.length},
+    step:{id:step.id,type:step.type,name:step.name,instruction:step.instruction,index:idx+1,of:info.steps.length,...(step.type==='custom'&&step.review_view?{view:step.review_view}:{})},
     status:status.status,base,earlier_issues:earlier,...(revise?{revise:true}:{}),
     instructions:workflow,
     // A revision answers comments on the current version: the content template's full text (up to 80 KB for a consent
