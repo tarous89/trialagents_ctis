@@ -206,7 +206,7 @@ diff --git a/proxy.ts b/proxy.ts
 index 5a077d7..4134f22 100644
 --- a/proxy.ts
 +++ b/proxy.ts
-@@ -55,6 +55,16 @@ export function proxy(request: NextRequest) {
+@@ -55,6 +55,26 @@ export function proxy(request: NextRequest) {
      const url=request.nextUrl.clone();url.pathname="/pipeline-app";return NextResponse.rewrite(url);
    }
  
@@ -218,6 +218,16 @@ index 5a077d7..4134f22 100644
 +  if(hostname==="ctis.trialagents.com" && /^\/(app(\/.*)?|projects\/?|project\/.+|new\/?|settings\/?|templates\/?|template-generator\/?|render\/?)$/.test(pathname)){
 +    const url=request.nextUrl.clone();url.protocol="https:";url.hostname="ctis.trialagents.com";url.port="";url.pathname="/";url.search="";
 +    return NextResponse.redirect(url,308);
++  }
++  // Its public pages have short addresses, as Outsource's: /about, /connectors, /support, /privacy and /terms.
++  const ctisInfo=hostname==="ctis.trialagents.com"&&/^\/(about|connectors|support|privacy|terms)\/?$/.exec(pathname);
++  if(ctisInfo){
++    const url=request.nextUrl.clone();url.pathname="/ctis-info/"+ctisInfo[1];return NextResponse.rewrite(url);
++  }
++  // The older addresses (/ctis-info/<section>, linked from plugins already installed) move to the short ones.
++  const ctisOldInfo=hostname==="ctis.trialagents.com"&&/^\/ctis-info\/(about|connectors|support|privacy|terms)\/?$/.exec(pathname);
++  if(ctisOldInfo){
++    const url=request.nextUrl.clone();url.pathname="/"+ctisOldInfo[1];return NextResponse.redirect(url,308);
 +  }
 +
    if (pathname === "/payment-test" || pathname === "/payment-test/") {
