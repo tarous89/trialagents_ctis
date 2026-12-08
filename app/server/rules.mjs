@@ -20,6 +20,8 @@ export const sectionId=z.string().regex(/^[A-Za-z0-9_.-]{1,40}$/,'must be a shor
 export const stepTypes={draft:'DR',checklist:'CL',qc:'QC',style:'ST',team:'TR',guide:'IG',custom:'CS'}
 export const stepNames={draft:'Draft',checklist:'Checklist',qc:'Source QC',style:'Style',team:'Team review',guide:'Internal guidelines',custom:'Custom step'}
 export const defaultSteps=['draft','checklist','qc','style']
+// December 2026: steps a person can do (performer 'person'), and the review sidebars a custom assistant step can use.
+export const personStepTypes=['custom','team','guide'],stepViews=['comments','checklist','qc']
 
 // Documents CTIS publishes in a version 'for publication' (EMA/194159/2023 Annex I v2.2, Table II): the protocol, its
 // synopsis and patient-facing documents (D1, D4), the SmPC (E2), recruitment arrangements and material (K1, K2) and
@@ -106,7 +108,11 @@ export const inputs={
       population:text(60).default(''),based_on:documentId.optional(),supplied:z.boolean().default(false),redact:z.boolean().optional(),not_required:text(500).nullable().optional(),
       source_rule:z.enum(['supplied','generate','generate_if_missing','check_applicability']).optional()})).max(300),
     planning:planning.optional(),
-    steps:z.array(z.strictObject({id:stepId.optional(),type:z.enum(Object.keys(stepTypes)),name:text(100).optional(),instruction:text(4000).default(''),paused:z.boolean().default(false)})).min(1).max(20),
+    steps:z.array(z.strictObject({id:stepId.optional(),type:z.enum(Object.keys(stepTypes)),name:text(100).optional(),instruction:text(4000).default(''),paused:z.boolean().default(false),
+      // Who does the step: the assistant (it runs it) or a person (done on the final version, marked done in the view). Only
+      // custom, team review and internal guideline steps can be done by a person. view: the review sidebar of a custom step.
+      performer:z.enum(['assistant','person']).default('assistant'),view:z.enum(stepViews).optional()})
+      .refine(s=>s.performer!=='person'||personStepTypes.includes(s.type),{message:'Only a custom, team review or internal guidelines step can be done by a person'})).min(1).max(20),
     not_applicable:z.array(z.strictObject({document:documentId,step:stepId})).max(3000).default([])
   }),
   'version.save':z.strictObject({
@@ -118,7 +124,7 @@ export const inputs={
     note:text(1000).default(''), facts:factSheet.optional(),
     // Checklist results, kept apart from the document text.
     // source_qc: a fact-comparison item left to the Source QC step.
-    checks:z.array(z.strictObject({id:text(60).min(1),result:z.enum(['passed','fixed','finding','not_applicable','source_qc']),note:text(1000).default(''),section:sectionId.optional()})).max(500).default([])
+    checks:z.array(z.strictObject({id:text(60).min(1),label:text(300).optional(),result:z.enum(['passed','fixed','finding','not_applicable','source_qc']),note:text(1000).default(''),section:sectionId.optional()})).max(500).default([])
   }).refine(v=>!(v.content&&v.changes),'send either content or changes, not both'),
   // A supplied document's file: uploaded here, a stored source, or confirmed as held outside TrialAgents CTIS.
   'document.supply':z.strictObject({document:documentId,resource:uuid.optional(),
@@ -143,6 +149,8 @@ export const inputs={
   'redaction.read':z.strictObject({document:documentId,n:z.int().positive().optional(),file:z.boolean().optional()}),
   'redaction.comment':z.strictObject({document:documentId,n:z.int().positive(),text:text(4000).min(1),quote:text(2000).optional()}),
   'version.restore':z.strictObject({deliverable,n:z.int().positive(),base:z.int().positive()}),
+  // December 2026: a person marks a step done by a person (performer 'person') done, or not done, on the final version.
+  'step.signoff':z.strictObject({document:documentId,step:stepId,done:z.boolean().default(true),note:text(500).default('')}),
   // file: the version's Word file comes with the read (VIEW-1, PERF-1: one request opens the document).
   'deliverable.read':z.strictObject({deliverable,n:z.int().positive().optional(),resources:z.boolean().optional(),known:z.int().positive().optional(),file:z.boolean().optional(),facts:z.boolean().optional()}),
   'document.resources':z.strictObject({document:documentId}),

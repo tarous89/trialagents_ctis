@@ -4,7 +4,7 @@ import {check,parse,inputs,splitDeliverable,stepTypes,stepNames,uuid,planFilenam
 import {redactDocx,redactPdf,redactContent} from './redact.mjs'
 import {projectAccess,requireOwner,requireEdit,requireComment,teamActive} from './access.mjs'
 import {loadBoard,visibleBoard,effectiveResources} from './board.mjs'
-import {cell,documentStatuses,finalStatus,nextStep,canApprove,orderedDocuments,issueCount,flaggedCount,blockingCount,openRevision,referenceOf,referenceDecided,inReferencePackage,applicableSteps,redactionStatus,deviationStatus,awaitingFile,needsRedaction,sourceMatches,isRedactedName,runInfo,runState,generated,suppliedFile,APPROVED} from './status.mjs'
+import {cell,documentStatuses,finalStatus,nextStep,canApprove,orderedDocuments,issueCount,flaggedCount,blockingCount,openRevision,referenceOf,referenceDecided,inReferencePackage,applicableSteps,redactionStatus,deviationStatus,awaitingFile,needsRedaction,sourceMatches,isRedactedName,runInfo,runState,generated,suppliedFile,personSteps,signoffOf,APPROVED} from './status.mjs'
 import {applyChanges} from './content.mjs'
 import {attachUpload,attachText,searchPassages,snippet,storeFile,readFile as readStoredFile,extractText,textState,readableNote,sourceStates,receipt,sha256,kindOf,MAX_FILE_BYTES} from './sources.mjs'
 import {currentCatalog,catalogFile,submissionNote} from './catalog.mjs'
@@ -135,6 +135,14 @@ async function autoSupply(c){
   }
   return done
 }
+
+// December 2026: the review sidebar of a custom step the assistant runs, and its checklist (from labelled checks).
+function customView(step,version){
+  if(step?.review_view)return step.review_view
+  if(version?.checks?.length)return 'checklist'
+  return version?.claims?.length?'qc':'comments'
+}
+const customChecklist=checks=>(checks??[]).map(x=>({id:x.id,text:x.label??x.id,result:x.result,...(x.note?{note:x.note}:{}),...(x.section?{section:x.section}:{})}))
 
 function planView(c,board,cat=null){
   const a=c.access,b=visibleBoard(board,a)
@@ -513,6 +521,11 @@ const ops={
       else{let k=1;while(reserved.has('CS'+k))k++;id='CS'+k;reserved.add(id)}
       check(!taken.has(id),'Step '+id+' appears twice');taken.add(id);resolved.push({...s,id})
     }
+    // December 2026: a new step done by a person goes at the end of the plan (after every step the assistant runs); it is
+    // done on the final version. It can be moved afterwards. view only applies to a custom step the assistant runs.
+    const isNew=s=>!existing.some(e=>e.id===s.id&&!e.removed_at)
+    resolved.sort((a,b)=>(a.performer==='person'&&isNew(a))-(b.performer==='person'&&isNew(b)))
+    for(const s of resolved)if(s.performer==='person'||s.type!=='custom')delete s.view
     const docIds=new Set()
     for(const d of documents){
       check(!docIds.has(d.id),'Document '+d.id+' appears twice');docIds.add(d.id)
@@ -560,9 +573,10 @@ const ops={
     const na=not_applicable.map(x=>{check(docIds.has(x.document)&&stepOf.has(x.step),'Not applicable cell '+x.document+'-'+x.step+' is not in the plan');return {document:x.document,step:stepOf.get(x.step)}})
     const before=await q('SELECT id FROM ctis.document WHERE project_id=$1 AND removed_at IS NULL',[pid])
     for(const [i,s] of resolved.entries())
-      await q(`INSERT INTO ctis.step(project_id,id,type,name,instruction,position,paused) VALUES($1,$2,$3,$4,$5,$6,$7)
-        ON CONFLICT(project_id,id) DO UPDATE SET type=EXCLUDED.type,name=EXCLUDED.name,instruction=EXCLUDED.instruction,position=EXCLUDED.position,paused=EXCLUDED.paused,removed_at=NULL`,
-        [pid,s.id,s.type,s.name||stepNames[s.type],s.instruction,i,s.paused])
+      await q(`INSERT INTO ctis.step(project_id,id,type,name,instruction,position,paused,performer,review_view) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)
+        ON CONFLICT(project_id,id) DO UPDATE SET type=EXCLUDED.type,name=EXCLUDED.name,instruction=EXCLUDED.instruction,position=EXCLUDED.position,paused=EXCLUDED.paused,
+          performer=EXCLUDED.performer,review_view=EXCLUDED.review_view,removed_at=NULL`,
+        [pid,s.id,s.type,s.name||stepNames[s.type],s.instruction,i,s.paused,s.performer??'assistant',s.view??null])
     await q('UPDATE ctis.step SET removed_at=now() WHERE project_id=$1 AND removed_at IS NULL AND NOT (id=ANY($2))',[pid,[...taken]])
     for(const [i,d] of documents.entries())
       await q(`INSERT INTO ctis.document(project_id,id,name,part,country,language,variant,code,filename,position,catalog,population,based_on,supplied,redact,not_required,source_rule) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$18)
@@ -680,10 +694,15 @@ const ops={
     // PERF-1: facts: false (the view) leaves a version's facts out unless it is a Source QC checkpoint; the Source QC tab
     // reads them with version.facts when it opens.
     const stepType=board.steps.find(x=>x.id===step)?.type
-    if(version&&c.input.facts===false&&stepType!=='qc'){delete version.claims;delete version.facts}
+    const stepRow=board.steps.find(x=>x.id===step)
+    // December 2026: a custom step the assistant runs shows the sidebar it chose (stored as review_view, or else what the
+    // version holds: labelled checks a checklist, claims Source QC facts, otherwise comments).
+    const view=stepRow?.type==='custom'&&version?customView(stepRow,version):null
+    if(view)version.view=view
+    if(version&&c.input.facts===false&&stepType!=='qc'&&view!=='qc'){delete version.claims;delete version.facts}
     const status=documentStatuses(board,doc).find(x=>x.step===step)
     // A Checklist step shows the checklist itself: every item of the content template with its result.
-    const stepRow=board.steps.find(x=>x.id===step)
+    if(view==='checklist')version.checklist=customChecklist(version.checks)
     if(version&&stepRow?.type==='checklist'){
       const cat=await currentCatalog(c.q)
       version.checklist=checklistView(cat.contentTemplate(board.documents.find(x=>x.id===doc)),version.checks,cat.workflow('checklist'))
@@ -711,15 +730,28 @@ const ops={
     if(isFinal&&n&&shownRun){
       const made=await c.q('SELECT step_id,n FROM ctis.version WHERE project_id=$1 AND document_id=$2 AND run=$3 ORDER BY n',[pid,doc,shownRun])
       run_steps=info.steps.filter(id=>c.access.canSeeStep(doc,id)).map(id=>{const st=board.steps.find(x=>x.id===id);return {deliverable:doc+'-'+id,step:id,type:st?.type,name:st?.name,n:made.filter(x=>x.step_id===id).at(-1)?.n??null}})
-      const cls=run_steps.filter(x=>x.type==='checklist'&&x.n)
+      // A custom step's sidebar: checklist (its labelled checks join the Checklist tab), qc (its facts join Source QC) or comments.
+      for(const x of run_steps.filter(x=>x.type==='custom'&&x.n)){
+        const v=await one(c.q,'SELECT checks,claims FROM ctis.version WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND n=$4',[pid,doc,x.step,x.n])
+        x.view=customView(board.steps.find(st=>st.id===x.step),v);x.checks=v?.checks??[]
+      }
+      const cls=run_steps.filter(x=>(x.type==='checklist'||x.view==='checklist')&&x.n)
       if(cls.length){
         const cat=await currentCatalog(c.q),tpl=cat.contentTemplate(board.documents.find(x=>x.id===doc)),wf=cat.workflow('checklist')
         checklists=[]
-        for(const x of cls){const v=await one(c.q,'SELECT checks FROM ctis.version WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND n=$4',[pid,doc,x.step,x.n])
+        for(const x of cls){
+          if(x.type==='custom'){checklists.push({deliverable:x.deliverable,name:x.name,n:x.n,items:customChecklist(x.checks)});continue}
+          const v=await one(c.q,'SELECT checks FROM ctis.version WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND n=$4',[pid,doc,x.step,x.n])
           checklists.push({deliverable:x.deliverable,name:x.name,n:x.n,items:checklistView(tpl,v?.checks,wf)})}
       }
+      for(const x of run_steps)delete x.checks
     }
-    return {deliverable:c.input.deliverable,document:d,step:s,status,flagged,revision,final:fin,versions,version,threads,threads_scope:isFinal&&n?'document':'step',approve,revise,run_steps,checklists,
+    // December 2026: steps done by a person on the final version shown, and whether this user can mark them done.
+    const canSign=c.access.owner||c.access.projectRole==='editor'
+    const person_steps=isFinal&&n&&shownRun?personSteps(board,doc).map(st=>{const off=signoffOf(board,doc,st.id,shownRun)
+      return {step:st.id,name:st.name,instruction:st.instruction,done:off?{by:off.by,at:off.at,note:off.note||''}:null,
+        can_mark:canSign&&current&&shownRun===info.complete&&!info.inProgress}}):[]
+    return {deliverable:c.input.deliverable,document:d,step:s,status,flagged,revision,final:fin,versions,version,threads,threads_scope:isFinal&&n?'document':'step',approve,revise,run_steps,checklists,person_steps,
       ...(unchanged?{version_unchanged:n}:{}),stamp,
       first_step:applicableSteps(board,doc)[0]?.id===step,redaction:redactionStatus(board,doc),
       role:c.access.role(doc,step),resources:res,can_see_resources:!!c.access.canSeeResources}
@@ -1309,6 +1341,17 @@ const ops={
       run.checkpoints.push({deliverable:d.id+'-'+r.step_id,step:r.step_id,n:r.n,label:'v'+r.run+'·'+label(type(r.step_id)),note:r.note,by:r.actor_name,source:r.source,at:r.created_at,has_file:r.has_file,...(r.restored_from?{restored_from:r.restored_from}:{})})
     }
     for(const r of runs)r.checkpoints.sort((a,b)=>info.steps.indexOf(a.step)-info.steps.indexOf(b.step))
+    // December 2026 (Versions panel): each version's final file, when it was made and by whom, and whether it was approved
+    // (by whom and when). A supplied document's version is its file on the first step.
+    const approvals=await c.q('SELECT step_id,version_n,actor_name,created_at FROM ctis.approval WHERE project_id=$1 AND document_id=$2 ORDER BY id',[c.access.project.id,d.id])
+    const finalStep=d.supplied?info.steps[0]:info.last
+    for(const r of runs){
+      const fin=r.checkpoints.filter(x=>x.step===finalStep).at(-1)
+      if(!fin)continue
+      r.final={deliverable:fin.deliverable,n:fin.n,by:fin.by,source:fin.source,at:fin.at,has_file:fin.has_file,...(fin.restored_from?{restored_from:fin.restored_from}:{})}
+      const ok=approvals.filter(a=>a.step_id===finalStep&&a.version_n===fin.n).at(-1)
+      if(ok)r.approved={by:ok.actor_name,at:ok.created_at}
+    }
     return {document:d.id,name:d.name,current:fileRun!=null?'v'+fileRun:info.complete?'v'+info.complete:null,running:!d.supplied&&info.inProgress?'v'+info.latest:null,runs}
   }},
   // REV-8: Changes since vN, section by section between the final versions of two runs (to: the current one).
@@ -1398,6 +1441,26 @@ const ops={
     await touch(c)
     await audit(c,'final.approved',i.deliverable,{n:i.n,plan_rev:c.access.project.plan_rev,blocking,placeholders})
     return {deliverable:i.deliverable,approved:i.n,blocking,placeholders}
+  }},
+
+  // December 2026: a step done by a person (performer 'person') is marked done, or not done, on the document's latest
+  // complete version, by the owner or an editor, in TrialAgents CTIS only.
+  'step.signoff':{project:true,write:true,people:true,async run(c){
+    check(c.access.owner||c.access.projectRole==='editor','Only the owner or a project editor can mark a step done',403)
+    const i=c.input,board=await loadBoard(c.q,c.access.project),d=board.documents.find(x=>x.id===i.document)
+    check(d&&c.access.canSeeDocument(d.id),'Document '+i.document+' not found',404)
+    const s=personSteps(board,d.id).find(x=>x.id===i.step)
+    check(s,'Step '+i.step+' is not a step done by a person for '+d.id,409)
+    const info=runInfo(board,d.id)
+    check(generated(d)&&info.complete&&!info.inProgress,'Mark '+s.name+' done once the final version is ready',409)
+    const pid=c.access.project.id
+    if(i.done)await c.q(`INSERT INTO ctis.step_signoff(project_id,document_id,step_id,run,actor,actor_name,note) VALUES($1,$2,$3,$4,$5,$6,$7)
+      ON CONFLICT(project_id,document_id,step_id,run) DO UPDATE SET actor=EXCLUDED.actor,actor_name=EXCLUDED.actor_name,note=EXCLUDED.note,at=now()`,
+      [pid,d.id,s.id,info.complete,c.user.id,person(c.user),i.note])
+    else await c.q('DELETE FROM ctis.step_signoff WHERE project_id=$1 AND document_id=$2 AND step_id=$3 AND run=$4',[pid,d.id,s.id,info.complete])
+    await touch(c)
+    await audit(c,i.done?'step.signed_off':'step.signoff_undone',d.id+'-'+s.id,{run:info.complete})
+    return {document:d.id,step:s.id,run:info.complete,done:i.done}
   }},
 
   'resource.record':{write:true,async run(c){

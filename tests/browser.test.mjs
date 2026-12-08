@@ -128,7 +128,10 @@ test('Edit steps adds a column; Download all holds the approved final document',
   const zip=await JSZip.loadAsync(await res.body())
   assert.ok(zip.file('manifest.json'));assert.ok(Object.keys(zip.files).some(n=>n.startsWith('D1_protocol-synopsis_EU_en_v1')))
   assert.ok(zip.file('D1_protocol_EU_en_v1.pdf')&&zip.file('D1_protocol_EU_en_redacted_v1.pdf'),'the final and the redacted protocol')
-  await page.click('[data-edit-steps]');await page.selectOption('#addstep','team');await page.click('[data-step-add]');await page.click('[data-steps-save]')
+  // Changed by design (December 2026): adding a step asks who does it (no default); a step done by a person goes at the end.
+  await page.click('[data-edit-steps]');await page.selectOption('#addstep','team');await page.click('[data-step-add]')
+  assert.equal(await page.locator('#steplist .stepline').count(),4,'a step is not added before Done by is chosen')
+  await page.check('#addwho-assistant');await page.click('[data-step-add]');await page.click('[data-steps-save]')
   await page.waitForFunction(()=>/team review/i.test(document.querySelector('#matrix thead').innerText))
   const heads=await page.locator('#matrix thead th').allInnerTexts()
   assert.deepEqual(heads.slice(0,3).map(h=>h.trim().toLowerCase()),['#','document','language'],'the number column comes first')

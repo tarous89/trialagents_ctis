@@ -1,6 +1,6 @@
 // The deliverable dialog: the document, its review threads, versions, sources, and the workflow actions.
 import {call,write,downloadUrl} from './api.js'
-import {E,$,icon,host,statusLabel,statusClass,categories,tone,languageName,fmtTime,initials,inline,plural,toast,modal,closeModal,drawer,closeDrawer,field,options,formData,askAssistant,docNo,deliverableLabel} from './ui.js'
+import {E,$,icon,host,statusLabel,statusClass,categories,tone,languageName,fmtDate,fmtTime,initials,inline,plural,toast,modal,closeModal,drawer,closeDrawer,field,options,formData,askAssistant,docNo,deliverableLabel} from './ui.js'
 import {nav} from './nav.js'
 import {documentStyleVars} from '../shared/document-style.mjs'
 import {startOpening,mark,finishOpening} from './timing.js'
@@ -198,6 +198,8 @@ const reviewLabel={required:'Input required',comment:'Comment',flagged:'Flagged'
 // A comment card says only how much it matters: Critical (needs an answer), Minor (can wait) or Team (a person's comment).
 const commentLabel={required:'Critical',flagged:'Minor',comment:'Team'}
 const reviewOrder=['required','comment','flagged','passed','other']
+// A Source QC checkpoint, or a custom step whose sidebar shows facts (December 2026: the assistant chooses it).
+const isQcStep=data=>data.step.type==='qc'||data.version?.view==='qc'
 const checkKey=t=>t.key?.startsWith('check-')?t.key.slice(6):null
 // A person's own comment is a Comment; an AI finding, or a thread on a checklist item or fact, goes by its severity.
 const threadLabel=t=>t.kind==='comment'&&!checkKey(t)?'comment':t.severity==='flagged'?'flagged':'required'
@@ -209,19 +211,19 @@ function reviewItems(){
     if(held.has(x.id))continue
     items.push({label:['passed','fixed'].includes(x.result)?'passed':x.result==='finding'?'required':x.result==='not_checked'?'flagged':'other',check:x.id,item:x})
   }
-  if(data.step.type==='qc')(v?.claims??[]).forEach((c,i)=>{
+  if(isQcStep(data))(v?.claims??[]).forEach((c,i)=>{
     if(!held.has('F'+i)&&(c.located===false||c.source?.checked===false))items.push({label:'flagged',check:'F'+i,fact:c,index:i})
   })
   return items
 }
 // The facts on screen: a Source QC checkpoint's own, or on the final version the run's Source QC facts while its tab
 // shows the text preview (VIEW-6; read on demand, PERF-1).
-const factsShown=()=>ctx.data.step.type==='qc'?ctx.data.version?.claims:ctx.preview&&ctx.sideTab==='qc'?ctx.facts?.claims:null
+const factsShown=()=>isQcStep(ctx.data)?ctx.data.version?.claims:ctx.preview&&ctx.sideTab==='qc'?ctx.facts?.claims:null
 // Verified facts are a count with a filter, not one item each.
 const verifiedFacts=v=>(v?.claims??[]).filter(c=>c.located!==false&&c.source?.checked!==false).length
 function reviewList(card){
   const {data}=ctx,v=data.version,items=reviewItems(),count=l=>items.filter(x=>x.label===l).length
-  const facts=data.step.type==='qc'?verifiedFacts(v):0
+  const facts=isQcStep(data)?verifiedFacts(v):0
   const filter=ctx.reviewFilter??'all'
   const chip=(f,label,n,quiet)=>'<button type="button" data-review-filter="'+f+'" class="'+(filter===f?'on':'')+(quiet?' quiet':'')+'" aria-pressed="'+(filter===f)+'">'+label+(n!=null?' <span>'+n+'</span>':'')+'</button>'
   const chips='<div class="reviewfilters" role="group" aria-label="Show">'+chip('all','All',items.length)
@@ -355,7 +357,7 @@ function sidebar(){
   // What to do with the comments, in one line, above them.
   const replied=open.filter(t=>t.kind==='comment'||t.replies.length).length
   const guide=!v||!open.length||!latest?'':'<div class="reviewGuide"><strong>'+plural(open.length,'open comment')+(replied?' · '+replied+' answered':'')+'</strong><span>'
-    +(canEdit?(host==='browser'?'Reply to each comment or resolve it, then click <b>Revise and continue</b> and ask Claude or ChatGPT to continue the plan.':'Reply to each comment or resolve it, then click <b>Revise and continue</b>: '+E(who)+' writes version '+((v.run??v.n)+1)+' and continues the plan.')
+    +(canEdit?(host==='browser'?'Reply to each comment or resolve it, then click <b>Revise</b> and ask Claude or ChatGPT to continue the plan.':'Reply to each comment or resolve it, then click <b>Revise</b>: '+E(who)+' writes version '+((v.run??v.n)+1)+' and continues the plan.')
       :'Reply to each comment. An editor asks for the next version.')+'</span></div>'
   // One Review list in every step; Style adds its Word package above it, Source QC the fact being looked at.
   const head='<div class="railTop"><h3>Review</h3>'+(canComment&&v?'<button type="button" class="btn sm" data-new-thread title="Comment on the whole document">'+icon('message')+' Comment</button>':'')+'</div>'
@@ -382,11 +384,11 @@ const commentFilters=[['open','Open',t=>t.status==='open'],['critical','Critical
   ['minor','Minor',t=>t.status==='open'&&threadLabel(t)==='flagged'],['team','Team',t=>t.status==='open'&&threadLabel(t)==='comment'],
   ['resolved','Resolved',t=>t.status==='resolved']]
 function docSidebar(card,guide,sel){
-  const d=ctx.data,tab=ctx.sideTab??'comments',cl=d.checklists?.[0],qc=(d.run_steps??[]).find(x=>x.type==='qc'&&x.n)
+  const d=ctx.data,tab=ctx.sideTab??'comments',cl=d.checklists?.[0],qc=(d.run_steps??[]).find(x=>(x.type==='qc'||x.view==='qc')&&x.n)
   const open=d.threads.filter(t=>t.status==='open').length
   const tabs=[['comments','Comments',open],...(cl?[['checklist','Checklist',null]]:[]),...(qc?[['qc','Source QC',null]]:[])]
   const head='<div class="sidetabs" role="tablist" aria-label="Review">'+tabs.map(([id,label,n])=>'<button type="button" role="tab" data-side-tab="'+id+'" aria-selected="'+(tab===id)+'" class="'+(tab===id?'on':'')+'">'+label+(n?' <span>'+n+'</span>':'')+'</button>').join('')+'</div>'
-  if(tab==='checklist'&&cl)return head+checklistTab(cl)
+  if(tab==='checklist'&&cl)return head+d.checklists.map(checklistTab).join('')
   if(tab==='qc'&&qc)return head+qcTab(sel)
   const canComment=!!d.role&&!!d.version
   const filter=ctx.commentFilter??'open',test=commentFilters.find(f=>f[0]===filter)?.[2]??commentFilters[0][2]
@@ -428,7 +430,7 @@ function qcTab(sel){
         +(s?.quote?'<q>'+E(s.quote)+'</q>':'')+(c.kind==='source'||c.located===false?'<span class="factstatus'+(c.located===false||s?.checked===false?' warn':'')+'">'+E(factStatus(c))+'</span>':'')+'</li>'}).join('')+'</ul>'
 }
 async function openFacts(){
-  const c=ctx,qc=(c.data.run_steps??[]).find(x=>x.type==='qc'&&x.n);if(!qc)return
+  const c=ctx,qc=(c.data.run_steps??[]).find(x=>(x.type==='qc'||x.view==='qc')&&x.n);if(!qc)return
   const of=c.code+'#'+c.data.version?.n
   if(c.facts?.of!==of){c.facts=null;redrawSidebar()
     const r=await call('version.facts',{project:c.project,input:{deliverable:qc.deliverable,n:qc.n}})
@@ -458,14 +460,14 @@ function reviewActions(){
   if(canEdit&&isLast&&(data.revision||(busy&&f.version)))btns.push('<button type="button" class="btn" data-cancel-revision title="Cancel the revision: v'+(f.run??run)+' stays the current version and anything the revision made stays in History">'+icon('close')+' Cancel revision</button>')
   // Approval is the owner's click on the final version; open comments do not prevent it (RUN-2, REV-1).
   const approvable=role==='owner'&&latest&&isLast&&!busy&&!(f.status==='approved'&&f.version===v.n)
-  // Revise and continue asks for a new run of the whole document from the final version (VER-1): its comments and
+  // Revise ("Revise and continue" before December 2026) asks for a new run of the whole document from the final version (VER-1): its comments and
   // replies go with it. The request is kept on the server, so "Revision requested" holds in any view. REV-2: it is
   // enabled when something is new since the last request, and says how many assistant comments are unanswered.
   if(canEdit&&v&&latest&&isLast&&!supplyStep()&&!busy){
     const who=host==='browser'?'Claude or ChatGPT':window.ctisHost?.name??'the assistant',rv=data.revise,off=!!rv&&!rv.enabled
     btns.push(data.revision?.n===v.n
       ?'<span class="tag good" title="'+E(who)+' revises this first when it next runs the plan">'+icon('check')+' Revision requested</span>'
-      :'<button type="button" class="btn'+(approvable||approvedShown()?'':' primary')+'" data-revise'+(off||ctx.revising?' disabled':'')+' title="'+(off?'Nothing new since the last request: answer a comment, add one, or record a newer source first.':'Ask '+E(who)+' for version '+(run+1)+' from your comments, replies and any changed sources, then continue the plan')+'">'+icon('send')+' Revise and continue'
+      :'<button type="button" class="btn'+(approvable||approvedShown()?'':' primary')+'" data-revise'+(off||ctx.revising?' disabled':'')+' title="'+(off?'Nothing new since the last request: answer a comment, add one, or record a newer source first.':'Ask '+E(who)+' for version '+(run+1)+' from your comments, replies and any changed sources, then continue the plan')+'">'+icon('send')+' Revise'
         +(rv?.unanswered?' <small class="btncount" title="Assistant comments without an answer">'+rv.unanswered+' unanswered</small>':'')+'</button>')
   }
   if(approvable)btns.push('<button type="button" class="btn primary" data-approve="'+v.n+'" title="Approve v'+run+' as the final document'+(f.blocking?' ('+plural(f.blocking,'blocking comment')+' still open)':'')+'">'+icon('check')+' Approve v'+run+'</button>')
@@ -476,6 +478,13 @@ function reviewActions(){
   // Paused and Failed say where the run stopped; the user asks the assistant to resume (there is no Continue button).
   const asker=host==='browser'?'Claude or ChatGPT':window.ctisHost?.name??'the assistant'
   const stopTip=['paused','failed'].includes(f.status)?'Stopped at '+(f.running?(nav.state?.plan?.steps?.find(s=>s.id===f.running.step)?.name??f.running.step)+' of v'+f.running.run:'its last step')+(f.status==='failed'?(f.reason?': '+f.reason:'')+' (refused three times)':', with nothing new for 10 minutes')+'. Ask '+asker+' to resume: it picks the run up there.':''
+  // December 2026: steps done by a person on the final version. Marked done here; the plan shows them To do until then.
+  if(isLast&&latest&&!busy)for(const ps of data.person_steps??[]){
+    const tip=ps.done?'Done by '+(ps.done.by||'a person')+' on '+fmtDate(ps.done.at)+(ps.done.note?': '+ps.done.note:'')+(ps.can_mark?'. Click to mark it not done.':''):(ps.instruction||ps.name+' is done by a person on this version.')
+    if(ps.done)btns.unshift(ps.can_mark?'<button type="button" class="btn sm persondone" data-signoff="'+E(ps.step)+'" data-signoff-done="0" title="'+E(tip)+'">'+icon('check')+' '+E(ps.name)+' done</button>':'<span class="tag good" title="'+E(tip)+'">'+icon('check')+' '+E(ps.name)+' done</span>')
+    else if(ps.can_mark)btns.unshift('<button type="button" class="btn" data-signoff="'+E(ps.step)+'" data-signoff-done="1" title="'+E(tip)+'">'+icon('check')+' Mark '+E(ps.name)+' done</button>')
+    else btns.unshift('<span class="tag" title="'+E(tip)+'">'+E(ps.name)+': to do</span>')
+  }
   if(busy&&isLast)btns.unshift('<span class="tag'+(f.status==='paused'?' pausedtag':'')+(stopTip?' tipcell':'')+'"'+(stopTip?' tabindex="0" data-tip="'+E(stopTip)+'" aria-label="'+E(stopTip)+'"':'')+'>'+E({running:'Running',revision_running:'Revision running',paused:'Paused',failed:'Failed'}[f.status])+(f.running?': v'+f.running.run:'')+'</span>')
   return btns.join('')
 }
@@ -486,10 +495,38 @@ function bottom(){
   return '<div class="readerBottom"><span>'+E(supplyStep()?'Supplied file':isLast?stepOutput[data.step.type]??'':'Checkpoint '+versionLabel()+' · read-only')+'</span>'+carried+'<div class="actions" id="reader-actions">'+reviewActions()+'</div></div>'
 }
 // The versions of this deliverable, newest first: v2, v1 on the final version; v2·draft, … on a checkpoint.
+// December 2026: Versions opens a panel that slides in over the document (as History did): every version, newest first,
+// with when it was made and by whom, whether it was approved (by whom and when), Open, and Restore for an earlier one.
+// A checkpoint of a step before the last keeps the version list (its own versions) in a select.
 function versionPicker(){
-  const {data}=ctx,vs=data.versions;if(vs.length<2||!data.version)return ''
-  const label=x=>'v'+(x.run??x.n)+(data.final.step===data.step.id||supplyStep()?'':'·'+(checkpointNames[data.step.type]??data.step.id.toLowerCase()))+(x.n===vs.at(-1).n?' (latest)':'')
+  const {data}=ctx,vs=data.versions;if(!data.version)return ''
+  if(data.final.step===data.step.id||supplyStep())return '<button type="button" class="btn sm" data-versions title="Every version of this document, approved or not, with dates; open or restore one">'+icon('clock')+' Versions</button>'
+  if(vs.length<2)return ''
+  const label=x=>'v'+(x.run??x.n)+'·'+(checkpointNames[data.step.type]??data.step.id.toLowerCase())+(x.n===vs.at(-1).n?' (latest)':'')
   return '<select class="versionpick" data-version-pick aria-label="Version" title="Open another version">'+[...vs].reverse().map(x=>'<option value="'+x.n+'"'+(x.n===data.version.n?' selected':'')+'>'+E(label(x))+'</option>').join('')+'</select>'
+}
+async function versionsDrawer(){
+  const {data}=ctx,role=data.role,doc=data.document.id
+  const head='<div class="line"><h2>Versions</h2><button type="button" data-close-drawer aria-label="Close">✕</button></div><p class="drawersub">'+E(data.document.name)+' <span class="titlecode">'+E(docNo(doc))+'</span></p>'
+  drawer('<div class="drawerbody">'+head+'<p class="muted">Loading…</p></div>')
+  const h=await call('document.history',{project:ctx.project,input:{document:doc}})
+  if(!ctx||ctx.data.document.id!==doc)return
+  const canRestore=role==='owner'||role==='editor',shown=ctx.data.version?.run
+  const runs=h.runs.filter(r=>r.final)
+  const who=x=>E(x.by||'')+(x.source&&x.source!=='web'?' · '+E(x.source):'')
+  drawer('<div class="drawerbody">'+head
+    +'<p class="note">Every version of this document, newest first. Open one to read it; restore an earlier one to make it the new current version.</p>'
+    +(runs.length?'<ul class="versionlist versionsdrawer">'+runs.map(r=>{const f=r.final,cur=r.version===h.current
+      const tags=[cur?'<span class="vbadge current">Current</span>':'',r.approved?'<span class="vbadge approved">Approved</span>':'<span class="vbadge notapproved">Not approved</span>',
+        r.supplied?'<span class="vbadge">Supplied file</span>':'',r.replaced_by_supplied?'<span class="vbadge">Replaced by the sponsor\'s file</span>':'',r.cancelled?'<span class="vbadge">Cancelled</span>':''].join('')
+      const restore=canRestore&&!cur&&!h.running&&!r.replaced_by_supplied&&!r.cancelled&&!data.document.supplied
+      return '<li class="versionrow'+(r.run===shown?' on':'')+'"><div class="vhead"><strong>'+E(r.version)+'</strong>'+tags+'</div>'
+        +'<dl class="vmeta"><dt>Made</dt><dd>'+fmtTime(f.at)+(f.by?' · '+who(f):'')+(f.restored_from?' · restored from an earlier version':'')+'</dd>'
+        +(r.approved?'<dt>Approved</dt><dd>'+fmtTime(r.approved.at)+(r.approved.by?' · '+E(r.approved.by):'')+'</dd>':'')+'</dl>'
+        +'<div class="rowbtns"><button type="button" class="btn sm" data-goto="'+E(f.deliverable)+'" data-goto-n="'+f.n+'"'+(r.run===shown?' disabled':'')+'>'+(r.run===shown?'Shown':'Open')+'</button>'
+        +(restore?'<button type="button" class="btn sm" data-restore="'+f.n+'" data-restore-deliverable="'+E(f.deliverable)+'" title="Make a new version from '+E(r.version)+'">'+icon('clock')+' Restore</button>':'')+'</div></li>'}).join('')+'</ul>'
+      :'<p class="muted">No finished version yet.</p>')
+    +(h.running?'<p class="note">'+E(h.running)+' is being made now. Restore is available once it is ready.</p>':'')+'</div>')
 }
 const resourcesLabel=res=>res?plural(res.filter(r=>r.category==='source').length,'source')+' · '+plural(res.filter(r=>r.category==='template').length,'template'):'Sources and templates'
 function draw(){
@@ -634,7 +671,7 @@ function findText(root,text,limit=null){
 // A section in the text preview, or its bookmark in the rendered Word file.
 const sectionEl=id=>$('#overlay .para[data-section="'+CSS.escape(id)+'"]')??document.getElementById('_ctis_'+id)
 const changed=async(msg)=>{if(msg)toast(msg);ctx.n=undefined;await load();ctx.onChange?.()}
-// After Continue, Revise and continue or Approve: close the document and show the plan, refreshed.
+// After Continue, Revise or Approve: close the document and show the plan, refreshed.
 function backToPlan(msg){const refresh=ctx?.onChange;if(msg)toast(msg);closeModal();refresh?.()}
 // A thread change answers with the deliverable's threads and status: no second request, and the plan refreshes behind.
 // The plan behind shows only each step's status: it is refreshed only when this change moved it (a new comment, the
@@ -660,7 +697,7 @@ function reviewed(r,msg){
   redrawSidebar();if(moved)ctx.onChange?.()
 }
 // Shown at once, saved behind: the change appears immediately and is replaced by the server's answer.
-// Every such save is tracked until it ends: Revise and continue waits for them (see settled), so the assistant reads
+// Every such save is tracked until it ends: Revise waits for them (see settled), so the assistant reads
 // what the person sees on screen. A reply sent with Enter leaves the drafts at once, before its save finishes.
 const saving=new Set()
 function optimistic(apply,request,msg,adds=false){
@@ -802,9 +839,11 @@ document.addEventListener('click',async e=>{
     if(d.reopen){const key=d.reopen,{deliverable,number}=splitKey(key)
       return await optimistic(ts=>{const t=ts.find(x=>tkey(x)===key);t.status='open'},()=>write('thread.reopen',{project:ctx.project,input:{deliverable,number}}),'Reopened #'+number)}
     // REV-1: the confirmation names the open blocking comments and the placeholders left in the file.
+    if(d.signoff){b.disabled=true;await write('step.signoff',{project:ctx.project,input:{document:ctx.data.document.id,step:d.signoff,done:d.signoffDone==='1'}});return changed(d.signoffDone==='1'?'Marked done':'Marked not done')}
     if(d.approve){if(ctx.data.approve?.n===+d.approve)return approveDialog();await write('approval.create',{project:ctx.project,input:{deliverable:ctx.code,n:+d.approve}});return backToPlan('Final document approved')}
     if(d.approveConfirm){b.disabled=true;await write('approval.create',{project:ctx.project,input:{deliverable:ctx.code,n:+d.approveConfirm}});return backToPlan('v'+(ctx.data.approve?.version??'').replace(/^v/,'')+' approved')}
     if(d.cancelRevision!==undefined){b.disabled=true;await write('revision.cancel',{project:ctx.project,input:{deliverable:ctx.code}});ctx.data.revision=null;return changed('Revision cancelled')}
+    if(d.versions!==undefined)return versionsDrawer()
     if(d.restore){closeDrawer();const code=d.restoreDeliverable??ctx.code
       return write('version.restore',{project:ctx.project,input:{deliverable:code,n:+d.restore}}).then(r=>{ctx.code=code;ctx.n=undefined;changed('Restored as '+('v'+r.run))})}
     if(d.docSources!==undefined)return sourcesDialog()

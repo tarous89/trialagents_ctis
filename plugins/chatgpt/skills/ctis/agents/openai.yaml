@@ -1,6 +1,6 @@
 interface:
   display_name: "TrialAgents CTIS"
-  short_description: "Plan, draft and check CTIS documents"
+  short_description: "Prepare CTIS trial submission"
   default_prompt: "Use $ctis for my TrialAgents CTIS submission."
 dependencies:
   tools:

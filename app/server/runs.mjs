@@ -33,7 +33,7 @@ export function assignRuns(versions,steps){
 }
 
 // The steps that apply to a document, as status.mjs counts them, from rows of ctis.step and ctis.cell_na.
-const applicableIds=(steps,na,documentId)=>steps.filter(s=>!s.paused&&!s.removed_at&&!na.has(documentId+'|'+s.id)).map(s=>s.id)
+const applicableIds=(steps,na,documentId)=>steps.filter(s=>!s.paused&&!s.removed_at&&s.performer!=='person'&&!na.has(documentId+'|'+s.id)).map(s=>s.id)
 
 // VER-7: give every version saved before runs existed its run, then the threads and open revision requests theirs.
 // Safe to run again: only rows whose run is NULL change. Approvals keep pointing at the same (step, n), so at the same

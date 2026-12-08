@@ -81,7 +81,8 @@ test('VIEW-4, VIEW-5, VIEW-6, COM-1, COM-4, REV-1, REV-2: the final version: act
   }
   const below=await page.evaluate(()=>{const b=document.querySelector('#overlay .readerBottom [data-revise]').getBoundingClientRect(),s=document.querySelector('#review-sidebar').getBoundingClientRect();return b.top>=s.bottom-1})
   assert.ok(below,'Revise is below the comments')
-  assert.match(await page.locator('[data-revise]').innerText(),new RegExp('Revise and continue\\s*'+read.revise.unanswered+' unanswered'),'REV-2: the assistant comments without an answer')
+  // Changed by design (December 2026): the button reads Revise (was Revise and continue).
+  assert.match(await page.locator('[data-revise]').innerText(),new RegExp('^\\s*Revise\\s*'+read.revise.unanswered+' unanswered'),'REV-2: the assistant comments without an answer')
   // VIEW-5: Comments, Checklist and Source QC; Comments lists every step's comments, with what the assistant assumed (COM-1).
   assert.deepEqual(await page.locator('#review-sidebar .sidetabs [data-side-tab]').evaluateAll(b=>b.map(x=>x.dataset.sideTab)),['comments','checklist','qc'])
   assert.equal(await page.locator('#review-sidebar .threadcard').count(),open.length)
@@ -122,15 +123,24 @@ test('VIEW-4, VIEW-5, VIEW-6, COM-1, COM-4, REV-1, REV-2: the final version: act
   assert.ok(await page.locator('[data-revise]').isDisabled(),'nothing new since the request')
   assert.match(await page.locator('[data-revise]').getAttribute('title'),/Nothing new/)
   // VIEW-4: the version picker. Changed by design (December 2026): no Changes since vN button (version.compare is
-  // still checked in release3.test.mjs); the versions are the one list.
-  assert.deepEqual(await page.locator('[data-version-pick] option').allInnerTexts(),['v2 (latest)','v1'])
+  // still checked in release3.test.mjs); the versions are the one list. Changed by design (December 2026, second round):
+  // Versions opens a panel sliding in over the document, newest first, each version with its date, whether it is approved,
+  // Open, and Restore for an earlier one.
+  assert.equal(await page.locator('[data-version-pick]').count(),0)
   assert.equal(await page.locator('[data-compare],[data-history-panel]').count(),0)
+  await page.click('[data-versions]');await page.waitForSelector('#drawer .versionsdrawer')
+  const rows=page.locator('#drawer .versionsdrawer .versionrow')
+  assert.deepEqual((await rows.locator('.vhead strong').allInnerTexts()),['v2','v1'])
+  assert.match(await rows.nth(0).innerText(),/Current[\s\S]*Not approved[\s\S]*Made/)
+  assert.match(await rows.nth(1).innerText(),/Made/);assert.equal(await rows.nth(1).locator('[data-restore]').count(),1,'an earlier version can be restored')
+  assert.equal(await rows.nth(0).locator('[data-restore]').count(),0,'not the current one')
+  await page.click('#drawer [data-close-drawer]')
   // A reply makes it new again.
   await page.locator('#review-sidebar .threadcard [data-reply]').first().click()
   await page.locator('[data-reply-form] textarea').first().fill('Use the study nurse.');await page.locator('[data-reply-form] textarea').first().press('Enter')
   await page.waitForFunction(()=>!document.querySelector('[data-revise]').disabled)
-  // The picker opens v1, read-only for approval and revision.
-  await page.selectOption('[data-version-pick]','1');await page.waitForFunction(()=>/v1/.test(document.querySelector('.readertitle').textContent))
+  // The Versions panel opens v1 (Changed by design, December 2026: was the version select), read-only for approval and revision.
+  await page.click('[data-versions]');await page.click('#drawer .versionrow:has-text("v1") [data-goto]');await page.waitForFunction(()=>/v1/.test(document.querySelector('.readertitle').textContent))
   assert.equal(await page.locator('[data-approve],[data-revise]').count(),0)
   // An earlier version is restored from the bottom bar, as a new version.
   assert.match(await page.locator('.readerBottom [data-restore="1"]').innerText(),/Restore v1/)

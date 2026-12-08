@@ -189,11 +189,13 @@ async function planPage(){
   const cell=(d,c)=>{
     if(c.status==='not_applicable')return '<td class="workcell"><span class="state na" title="Not part of the plan for this document">Not applicable</span></td>'
     const label=statusLabel[c.status]??c.status,v=c.status==='done'&&c.run?' <span class="vtag">v'+c.run+'</span>':''
-    const tip=c.status==='not_started'?notStartedTip(d,c):c.status==='running'?who+' is working on this step now.':stepName(c.step)+' of v'+c.run+'. Its checkpoint opens from History in the document.'
+    // December 2026: a step done by a person, on the final version; it is marked done in the document.
+    const tip=c.person?(c.status==='done'?'Done by '+(c.by||'a person')+' on '+fmtDate(c.at)+(c.note?': '+c.note:'')+' (v'+c.run+').':c.status==='to_do'?'Done by a person on v'+c.run+'. Open the document and click Mark '+stepName(c.step)+' done.':'Done by a person once the final version is ready.')
+      :c.status==='not_started'?notStartedTip(d,c):c.status==='running'?who+' is working on this step now.':stepName(c.step)+' of v'+c.run+'. Its checkpoint opens from History in the document.'
     return '<td class="workcell"><span class="stepcell tipcell" tabindex="0" data-step-cell="'+c.deliverable+'" aria-label="'+E(stepName(c.step)+': '+label+(c.run&&c.status==='done'?' v'+c.run:'')+'. '+tip)+'" data-tip="'+E(tip)+'"><span class="state '+statusClass[c.status]+'">'+label+v+'</span></span></td>'
   }
   const notStartedTip=(d,c)=>{
-    const cells=d.cells.filter(x=>x.status!=='not_applicable'),i=cells.indexOf(c),prev=cells[i-1]
+    const cells=d.cells.filter(x=>x.status!=='not_applicable'&&!x.person),i=cells.indexOf(c),prev=cells[i-1]
     if(d.final.status==='needs_source')return 'Needs '+docNo(d.final.source)+', which the sponsor has not supplied yet.'
     if(prev&&prev.status!=='done')return 'Runs after '+stepName(prev.step)+'.'
     if(i===0&&d.reference&&!d.reference.approved)return 'Adapted from '+docNo(d.reference.document)+', which is not approved yet: '+who+' goes ahead with its current version and says so in a comment.'
@@ -330,28 +332,56 @@ function emptyPlanRow(p,cols){
     +(inAssistant?'<button type="button" class="btn primary" data-ask-plan="'+E(prompt)+'">'+icon('play')+' Ask '+who+' to draft the plan</button>':'<button type="button" class="btn" data-copy-prompt="'+E(prompt)+'" title="'+E(prompt)+'">Copy the prompt: Draft the plan</button>')+'</td></tr></tbody>'
 }
 
+// December 2026: every step says who does it. The assistant runs its steps; a step done by a person is done on the final
+// version and marked done in the document. Adding a step asks for it (no default), and a person's step goes at the end.
+const personTypes=['custom','team','guide']
 function stepsDialog(){
-  const plan=state.plan,list=plan.steps.map(s=>({...s}))
-  const draw=()=>{$('#addstep').innerHTML=options(Object.entries(stepCodes).filter(([k])=>k==='custom'||!list.some(s=>s.type===k)));$('#steplist').innerHTML=list.map((s,i)=>'<div class="stepline"><span class="number">'+String(i+1).padStart(2,'0')+'</span><div class="lead"><div class="name">'+E(s.name)+'</div><span class="muted">'+(s.paused?'Paused for every document':s.name!==stepCodes[s.type]?E(stepCodes[s.type]):'')+'</span></div><div class="stepacts">'
+  const plan=state.plan,list=plan.steps.map(s=>({...s,performer:s.performer??'assistant'}))
+  const addable=()=>Object.entries(stepCodes).filter(([k])=>k==='custom'||!list.some(s=>s.type===k))
+  const who=window.ctisHost?.name??(host==='browser'?'Claude or ChatGPT':'the assistant')
+  const badge=s=>'<span class="performer '+(s.performer==='person'?'byperson':'byassistant')+'" title="'+(s.performer==='person'?'Done by a person on the final version, then marked done in the document':'Run by '+E(who))+'">'+(s.performer==='person'?'Person':'Assistant')+'</span>'
+  const draw=()=>{$('#addstep').innerHTML=options(addable());syncWho();$('#steplist').innerHTML=list.map((s,i)=>'<div class="stepline"><span class="number">'+String(i+1).padStart(2,'0')+'</span><div class="lead"><div class="name">'+E(s.name)+' '+badge(s)+'</div><span class="muted">'+(s.paused?'Paused for every document':s.name!==stepCodes[s.type]?E(stepCodes[s.type]):'')+'</span></div><div class="stepacts">'
     +'<button type="button" class="iconbtn" data-step-move="'+i+'|-1" aria-label="Move up" title="Move up"'+(i?'':' disabled')+'>'+icon('up')+'</button><button type="button" class="iconbtn" data-step-move="'+i+'|1" aria-label="Move down" title="Move down"'+(i<list.length-1?'':' disabled')+'>'+icon('down')+'</button>'
     +'<button type="button" class="iconbtn" data-step-pause="'+i+'" title="'+(s.paused?'Resume':'Pause')+' this step for every document" aria-label="'+(s.paused?'Resume':'Pause')+'">'+icon(s.paused?'play':'skip')+'</button><button type="button" class="iconbtn" data-step-remove="'+i+'" title="Remove from the plan" aria-label="Remove"'+(list.length>1?'':' disabled')+'>'+icon('minus')+'</button></div></div>').join('')}
+  // Only a custom, team review or internal guidelines step can be done by a person.
+  const syncWho=()=>{const t=$('#addstep')?.value,ok=personTypes.includes(t),p=$('#addwho-person');if(!p)return
+    p.disabled=!ok;if(!ok&&p.checked){p.checked=false}
+    $('#addwho-hint').textContent=ok?'A step done by a person is added at the end and is marked done in the document.':'Only a custom, team review or internal guidelines step can be done by a person.'}
   modal('<div class="modalhead"><div><h2 id="overlaytitle">Edit plan steps</h2></div><button type="button" class="iconbtn" data-close aria-label="Close">'+icon('close')+'</button></div>'
-    +'<div class="modalbody pad"><p class="note">The steps every document goes through, in order: Draft (structure and what is missing), Checklist (completeness), Source QC (every fact against its source), Style (the Word package).</p><div id="steplist"></div>'
-    +'<div class="rowbtns"><label class="field">Add a step<select id="addstep">'+options(Object.entries(stepCodes).filter(([k])=>k==='custom'||!list.some(s=>s.type===k)))+'</select></label><button type="button" class="btn" data-step-add>Add</button></div>'
+    +'<div class="modalbody pad"><p class="note">The steps every document goes through, in order: Draft (structure and what is missing), Checklist (completeness), Source QC (every fact against its source), Style (the Word package). Each step is run by '+E(who)+' or done by a person.</p><div id="steplist"></div>'
+    +'<fieldset class="addstep"><legend>Add a step</legend><div class="gearform">'
+    +'<label class="field">Step<select id="addstep">'+options(addable())+'</select></label>'
+    +'<label class="field">Name <span class="muted">(optional)</span><input id="addname" maxlength="100" placeholder="For example: Medical review"></label>'
+    +'<label class="field">What to do <span class="muted">(optional)</span><textarea id="addinstr" rows="2" maxlength="4000"></textarea></label>'
+    +'<div class="field" role="radiogroup" aria-labelledby="addwho-label"><span id="addwho-label">Done by <span class="req">(required)</span></span>'
+    +'<label class="radio"><input type="radio" name="addwho" value="assistant" id="addwho-assistant"> '+E(who)+'</label>'
+    +'<label class="radio"><input type="radio" name="addwho" value="person" id="addwho-person"> A person (needs human intervention)</label>'
+    +'<p class="hint" id="addwho-hint"></p></div>'
+    +'<div class="rowbtns"><button type="button" class="btn" data-step-add>Add</button></div></div></fieldset>'
     +'<div class="rowbtns"><button type="button" class="btn primary" data-steps-save>Save steps</button><button type="button" class="btn" data-close>Cancel</button></div></div>')
   draw()
+  $('#addstep').onchange=syncWho
   $('#dialog-content').onclick=async e=>{
     const b=e.target.closest('button');if(!b)return
     if(b.dataset.stepMove){const [i,d]=b.dataset.stepMove.split('|').map(Number);[list[i],list[i+d]]=[list[i+d],list[i]];draw()}
     if(b.dataset.stepPause!==undefined){list[+b.dataset.stepPause].paused=!list[+b.dataset.stepPause].paused;draw()}
     if(b.dataset.stepRemove!==undefined){list.splice(+b.dataset.stepRemove,1);draw()}
-    if(b.hasAttribute('data-step-add')){const type=$('#addstep').value,at=type==='checklist'&&list.some(s=>s.type==='qc')?list.findIndex(s=>s.type==='qc'):list.findIndex(s=>s.type==='style');list.splice(at<0?list.length:at,0,{type,name:stepCodes[type],instruction:'',paused:false});draw()}
+    if(b.hasAttribute('data-step-add')){
+      const type=$('#addstep').value,performer=$('#dialog-content').querySelector('input[name=addwho]:checked')?.value
+      if(!performer){toast('Choose who does this step: '+who+' or a person');$('#addwho-assistant').focus();return}
+      const step={type,name:$('#addname').value.trim()||stepCodes[type],instruction:$('#addinstr').value.trim(),paused:false,performer}
+      // A person's step goes at the end; an assistant step goes before Style (a Checklist before Source QC), as before.
+      const at=performer==='person'?list.length:type==='checklist'&&list.some(s=>s.type==='qc')?list.findIndex(s=>s.type==='qc'):list.findIndex(s=>s.type==='style')
+      list.splice(at<0?list.length:at,0,step)
+      $('#addname').value='';$('#addinstr').value='';for(const r of $('#dialog-content').querySelectorAll('input[name=addwho]'))r.checked=false
+      draw()
+    }
     if(b.hasAttribute('data-steps-save')){
-      const na=plan.documents.flatMap(d=>d.cells.filter(c=>c.status==='not_applicable'&&!plan.steps.find(s=>s.id===c.step)?.paused).map(c=>({document:d.id,step:c.step}))).filter(x=>list.some(s=>s.id===x.step))
+      const na=plan.documents.flatMap(d=>d.cells.filter(c=>c.status==='not_applicable'&&!plan.steps.find(s=>s.id===c.step)?.paused&&plan.steps.find(s=>s.id===c.step)?.performer!=='person').map(c=>({document:d.id,step:c.step}))).filter(x=>list.some(s=>s.id===x.step))
       await write('plan.save',{project:plan.project.id,revision:plan.project.revision,input:{
         documents:plan.documents.map(d=>({id:d.id,name:d.name,part:d.part,country:d.country,language:d.language,variant:d.variant,code:d.code,filename:d.filename,catalog:d.catalog??{},
           population:d.population??'',...(d.based_on?{based_on:d.based_on}:{}),supplied:!!d.supplied,...(d.redact!==null&&d.redact!==undefined?{redact:d.redact}:{})})),
-        steps:list.map(s=>({...(s.id?{id:s.id}:{}),type:s.type,name:s.name,instruction:s.instruction??'',paused:!!s.paused})),not_applicable:na}}).then(()=>{closeModal();toast('Steps saved');render()},err=>toast(err.message))
+        steps:list.map(s=>({...(s.id?{id:s.id}:{}),type:s.type,name:s.name,instruction:s.instruction??'',paused:!!s.paused,performer:s.performer??'assistant',...(s.review_view&&s.performer!=='person'&&s.type==='custom'?{view:s.review_view}:{})})),not_applicable:na}}).then(()=>{closeModal();toast('Steps saved');render()},err=>toast(err.message))
     }
   }
 }
@@ -382,6 +412,8 @@ document.addEventListener('click',async e=>{
   try{
     if(d.onlyAssistant!==undefined){e.preventDefault();toast('Available in Claude or ChatGPT');return}
     if(b.classList.contains('sidebar-toggle')){setSidebar($('#rail').hidden);return}
+    // December 2026: inside Claude and ChatGPT the sidebar closes once a button in it is clicked, to give the page the width.
+    if(host!=='browser'&&b.closest('#rail')&&!$('#rail').hidden)setSidebar(false)
     if(d.tab){if(d.filterProject)state.filters[d.tab]={project:d.filterProject};return go(d.tab)}
     if(d.project)return go('plan',{project:d.project})
     if(d.cell)return go('plan',{project:state.project,deliverable:d.cell})

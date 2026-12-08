@@ -5,6 +5,8 @@ import {publishedByDefault} from './rules.mjs'
 
 // Step cells (BOARD-1): not applicable, not started, running (the step a live run works on), done.
 export const NOT_APPLICABLE='not_applicable',NOT_STARTED='not_started',RUNNING='running',DONE='done'
+// A step done by a person (performer 'person'), once the final version is ready and until a person marks it done.
+export const TO_DO='to_do'
 // The final column of a generated document; supplied and not required documents have their own (finalStatus).
 export const APPROVED='approved',READY_FOR_REVIEW='ready_for_review',REVISION_REQUESTED='revision_requested',
   REVISION_RUNNING='revision_running',PAUSED='paused',FAILED='failed',NEEDS_SOURCE='needs_source',
@@ -20,9 +22,17 @@ export const cell=(document,step)=>document+'|'+step
 //  issues:   cell -> open blocking threads (input_required)   flagged: cell -> open non-blocking threads
 //  approvals: document -> [{step, n}] oldest first    revisions: [{document, step, n, run}] open requests, oldest first
 
+// The steps the assistant runs on a document. A step done by a person (December 2026) is not run: it is done on the final
+// version and marked done in the view (personSteps, ctis.step_signoff).
+export const byPerson=s=>s?.performer==='person'
 export function applicableSteps(board,documentId){
-  return board.steps.filter(s=>!s.paused&&!board.na.has(cell(documentId,s.id)))
+  return board.steps.filter(s=>!s.paused&&!byPerson(s)&&!board.na.has(cell(documentId,s.id)))
 }
+export function personSteps(board,documentId){
+  return board.steps.filter(s=>!s.paused&&byPerson(s)&&!board.na.has(cell(documentId,s.id)))
+}
+// Who marked a person's step done on a run, if anyone: {by, at, note}.
+export const signoffOf=(board,documentId,stepId,run)=>run?board.signoffs?.get(cell(documentId,stepId))?.find(x=>x.run===run)??null:null
 const docOf=(board,id)=>board.documents.find(d=>d.id===id)
 // The run of one step version.
 export const runOf=(board,documentId,step,n)=>board.versions?.get(documentId)?.find(v=>v.step===step&&v.n===n)?.run??null
@@ -125,8 +135,16 @@ export function outdatedBy(board,documentId,info=runInfo(board,documentId)){
 // Status of every step of one document, in plan order (BOARD-1).
 export function documentStatuses(board,documentId){
   const d=docOf(board,documentId),info=runInfo(board,documentId),st=runState(board,documentId,info)
-  const applicable=new Set(info.steps)
+  const applicable=new Set(info.steps),people=new Set(personSteps(board,documentId).map(s=>s.id))
   return board.steps.map(s=>{
+    // A step done by a person: on a generated document's latest complete version, To do until a person marks it done.
+    if(people.has(s.id)){
+      const base={step:s.id,version:null,run:null,person:true}
+      if(!generated(d))return {...base,status:NOT_APPLICABLE}
+      const off=info.complete&&!info.inProgress?signoffOf(board,documentId,s.id,info.complete):null
+      if(off)return {...base,run:info.complete,status:DONE,by:off.by,at:off.at,...(off.note?{note:off.note}:{})}
+      return {...base,status:info.complete&&!info.inProgress?TO_DO:NOT_STARTED,...(info.complete?{run:info.complete}:{})}
+    }
     const cur=board.cancelled?.get(documentId)?info.shown.get(s.id):board.current.get(cell(documentId,s.id))
     const base={step:s.id,version:cur?.n??null,run:cur?.run??null,...(referenceChanged(board,documentId,s.id)?{referenceChanged:true}:{})}
     if(!applicable.has(s.id)||d?.not_required)return {...base,status:NOT_APPLICABLE}
