@@ -178,28 +178,46 @@ test('a shared file that is a plan document is recognised: the full file and the
   const plan=await call('save_ctis',{action:'save_plan',request_id:randomUUID(),project:p,revision:0,steps:[{type:'draft'},{type:'checklist'}],
     documents:[{id:'D01',name:'Protocol',part:'I',country:'EU',language:'en',code:'D1_protocol',filename:'EX3_D1_protocol_EU_en',supplied:true},
       {id:'D02',name:'Investigator’s brochure',part:'I',country:'EU',language:'en',code:'E1_IB',filename:'EX3_E1_IB_EU_en',supplied:true}]}).catch(async e=>{throw e})
-  assert.match(plan.next_hint,/D01 \(Protocol\) ← source .* \(a redacted version\)/,'the plan save points at the stored redacted protocol')
-  assert.doesNotMatch(plan.next_hint,/D02 \(Investigator/,'nothing matches the IB')
+  // Changed by design (December 2026): the plan save takes the stored protocol for D01 on its own: no held_outside step.
+  assert.deepEqual(plan.supplied_from_sources.map(x=>[x.document,x.file,!!x.redacted]),[['D01','D1_Protocol_2025-521792-31_EX3_redacted.txt',true]])
+  const redSource=plan.supplied_from_sources[0].source
   let read=await run(owner,{op:'project.read',project:p,input:{}})
-  const d1=read.documents.find(d=>d.id==='D01')
-  assert.equal(d1.to_be_supplied,true);assert.equal(d1.suggested_source.redacted,true)
-  // Supplied as the redacted version, the full version held by the sponsor: no longer waiting, no redaction needed.
-  const s=await call('save_ctis',{action:'supply_document',request_id:randomUUID(),project:p,document:'D01',held_outside:true,redacted_resource:d1.suggested_source.resource})
-  assert.equal(s.redacted.file,'D1_Protocol_2025-521792-31_EX3_redacted.txt')
-  read=await run(owner,{op:'project.read',project:p,input:{}})
   const after=read.documents.find(d=>d.id==='D01')
   assert.ok(!after.to_be_supplied,'no longer to be supplied');assert.ok(!after.suggested_source)
+  assert.equal(after.final.status,'supplied');assert.equal(after.cells[0].supplied.in_sources,true,'shown as In sources');assert.equal(after.cells[0].supplied.held_outside,false)
   assert.equal(after.redaction.status,'done');assert.equal(after.redaction.supplied,true)
+  assert.ok(!read.documents.find(d=>d.id==='D02').final.status.startsWith('supplied'),'nothing matches the IB')
   const file=await run(owner,{op:'redaction.file',project:p,input:{document:'D01'}})
   assert.match(Buffer.from(file.content_base64,'base64').toString(),/\[redacted\]/)
-  // A full IB shared later is recognised by its type and supplied from the stored source.
+  // A full IB shared later is recognised by its type and taken from the stored source.
   const ib=await call('save_ctis',{action:'record_resource',request_id:randomUUID(),project:p,category:'source',name:'IB edition 7',type:'Investigator’s brochure',version:'7',
     file_name:'IB_v7.txt',file_base64:b64('Investigator brochure edition 7.')})
-  assert.match(ib.next_hint,/D02 \(Investigator’s brochure\) ← source/)
-  await call('save_ctis',{action:'supply_document',request_id:randomUUID(),project:p,document:'D02',resource:ib.resource})
+  assert.deepEqual(ib.supplied_from_sources.map(x=>[x.document,!!x.redacted]),[['D02',false]])
   read=await run(owner,{op:'project.read',project:p,input:{}})
   assert.ok(!read.documents.find(d=>d.id==='D02').to_be_supplied)
+  const d1={suggested_source:{resource:redSource}}
   // A redacted version for a document CTIS does not publish is refused.
   const r=await invoke('save_ctis',{action:'supply_document',request_id:randomUUID(),project:p,document:'D02',redacted_resource:d1.suggested_source.resource},req=>run(owner,req,'Claude'))
   assert.ok(r.isError);assert.match(r.content[0].text,/not published/)
+})
+
+test('a protocol a person uploads under Sources fills the plan row on its own: In sources, not Not available',async()=>{
+  const call=(op,input={},p)=>run(owner,{op,...(p?{project:p}:{}),input,requestId:randomUUID()},'web')
+  const p=(await call('project.create',{code:'EX-5',name:'EX-5',countries:['DE']})).project.id
+  const revision=(await run(owner,{op:'project.read',project:p,input:{}})).project.revision
+  await run(owner,{op:'plan.save',project:p,revision,requestId:randomUUID(),input:{steps:[{type:'draft'},{type:'checklist'}],documents:[
+    {id:'D01',name:'Protocol',part:'I',country:'EU',language:'en',code:'D1_protocol',filename:'D1_protocol_EU_en',supplied:true},
+    {id:'D02',name:'IMPD – quality',part:'I',country:'EU',language:'en',code:'G1_IMPD-Q',filename:'G1_IMPD-Q_EU_en',supplied:true}]}},'web')
+  let read=await run(owner,{op:'project.read',project:p,input:{}})
+  assert.equal(read.documents.find(d=>d.id==='D01').final.status,'to_be_supplied')
+  // The source is recorded by name first (as the Sources page does), then its file is uploaded.
+  const src=await call('resource.record',{category:'source',name:'EX-5 protocol',type:'Protocol',version:'2.0'},p)
+  read=await run(owner,{op:'project.read',project:p,input:{}})
+  assert.equal(read.documents.find(d=>d.id==='D01').final.status,'to_be_supplied','a source without a file supplies nothing')
+  const up=await run(owner,{op:'resource.upload',input:{resource:src.resource,name:'EX-5_protocol_v2.txt',mime:'text/plain',content_base64:Buffer.from('Protocol EX-5 version 2.0.').toString('base64')},requestId:randomUUID()},'web')
+  assert.deepEqual(up.supplied_from_sources.map(x=>x.document),['D01'])
+  read=await run(owner,{op:'project.read',project:p,input:{}})
+  const d1=read.documents.find(d=>d.id==='D01')
+  assert.equal(d1.final.status,'supplied');assert.deepEqual(d1.cells[0].supplied,{held_outside:false,name:'EX-5_protocol_v2.txt',in_sources:true})
+  assert.equal(read.documents.find(d=>d.id==='D02').final.status,'to_be_supplied','the IMPD still waits')
 })

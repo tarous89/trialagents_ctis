@@ -47,8 +47,10 @@ test('Claude runs a submission over MCP: plan, loop, block, resume in a new conv
     const listed=(await rpc('resources/list')).resources[0],read=(await rpc('resources/read',{uri:listed.uri})).contents[0]
     assert.equal(listed.mimeType,'text/html;profile=mcp-app');assert.equal(read.text,'<html><head></head><body>workspace</body></html>')
     for(const meta of [listed._meta,read._meta])assert.deepEqual(meta.ui,{domain:expected,csp:{connectDomains:[],resourceDomains:[]}})
-    // Changed by design (December 2026): v4, so Claude reads the new view instead of the one it kept under v3.
-    assert.equal(listed.uri,'ui://trialagents-ctis/claude-workspace-v4.html','an address never served with another domain')
+    // Changed by design (December 2026): v5 (versions list, Critical/Minor/Team, side-panel text), so Claude reads the new
+    // view instead of the one it kept under v4.
+    assert.equal(listed.uri,'ui://trialagents-ctis/claude-workspace-v5.html','an address never served with another domain')
+    assert.equal((await rpc('resources/read',{uri:'ui://trialagents-ctis/claude-workspace-v4.html'})).contents[0].text,read.text,'v4 still reads')
     assert.equal((await rpc('resources/read',{uri:'ui://trialagents-ctis/claude-workspace-v3.html'})).contents[0].text,read.text,'v3 still reads')
     const old=(await rpc('resources/read',{uri:'ui://trialagents-ctis/claude-workspace-v1.html'})).contents[0]
     assert.equal(old.uri,'ui://trialagents-ctis/claude-workspace-v1.html');assert.equal(old.text,read.text,'conversations holding the old address still get the view')

@@ -1455,7 +1455,7 @@ main#app{min-height:0;margin-block:0;align-self:stretch;overflow-y:auto;overflow
 .ctis .docline:hover .numcell,.docline:hover.ctis .numcell{background:#eaf3ed}
 .ctis .numcell+.doccell,.numcell.ctis+.doccell{padding-left:10px!important}
 /* A stored source that looks like this document's file: one click uses it. */
-.ctis .docnote.suggest,.docnote.suggest.ctis{display:inline-block;margin-top:4px;border:1px dashed #9cc7b0;border-radius:5px;background:#f2f9f4;color:#14644e;font:500 .72rem/1.3 inherit;padding:2px 7px;cursor:pointer;text-align:left;max-width:100%;overflow-wrap:anywhere}
+.ctis .docnote.suggest,.docnote.suggest.ctis{display:inline-block;margin-top:4px;border:1px dashed #9cc7b0;border-radius:5px;background:#f2f9f4;color:#14644e;font-weight:500;font-size:.72rem;line-height:1.3;font-family:inherit;padding:2px 7px;cursor:pointer;text-align:left;max-width:100%;overflow-wrap:anywhere}
 .ctis .docnote.suggest:hover,.docnote.suggest.ctis:hover{background:#e3f2e8;border-style:solid}
 /* Scanned sources without readable text (registry.js) */
 .pl .textstate.warn{color:#9a3412!important}
@@ -1491,7 +1491,7 @@ main#app{min-height:0;margin-block:0;align-self:stretch;overflow-y:auto;overflow
 ::highlight(ctis-comment){background-color:#ffe6a3}
 /* The step's own view next to the comments (reader.js): Checklist, Sources (Source QC), Package (Style). */
 .ctis .paneltabs{display:flex;gap:2px;background:#eef2ef;border-radius:9px;padding:3px}
-.ctis .paneltabs button{border:0;background:transparent;border-radius:7px;padding:6px 11px;font:600 .88rem/1.2 inherit;color:#56665c;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+.ctis .paneltabs button{border:0;background:transparent;border-radius:7px;padding:6px 11px;font-weight:600;font-size:.88rem;line-height:1.2;font-family:inherit;color:#56665c;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
 .ctis .paneltabs button[aria-selected="true"]{background:#fff;color:#16241b;box-shadow:0 1px 2px #14231a1a}
 .ctis .paneltabs button span{font-size:.74rem;background:#dde6e0;border-radius:999px;padding:1px 7px;color:#33463a}
 .ctis .stepsummary{display:flex;flex-wrap:wrap;gap:5px;margin:12px 0 8px}
@@ -1502,7 +1502,7 @@ main#app{min-height:0;margin-block:0;align-self:stretch;overflow-y:auto;overflow
 .ctis .sumchip.r-source_qc{background:#efe9fb;color:#5b3c99}
 .ctis .sumchip.k-user{background:#e3eefc;color:#234f8f}
 .ctis .segmented{display:inline-flex;border:1px solid #d5ded8;border-radius:8px;overflow:hidden;margin:4px 0 8px}
-.ctis .segmented button{border:0;background:#fff;padding:5px 10px;font:500 .8rem/1.2 inherit;color:#56665c;cursor:pointer}
+.ctis .segmented button{border:0;background:#fff;padding:5px 10px;font-weight:500;font-size:.8rem;line-height:1.2;font-family:inherit;color:#56665c;cursor:pointer}
 .ctis .segmented button.on{background:#16241b;color:#fff}
 .ctis .checklist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
 .ctis .checkitem{display:grid;grid-template-columns:auto 1fr;gap:4px 9px;align-items:start;padding:9px 10px;border:1px solid #e1e7e3;border-radius:8px;background:#fff;font-size:.86rem;line-height:1.45}
@@ -1554,7 +1554,7 @@ main#app{min-height:0;margin-block:0;align-self:stretch;overflow-y:auto;overflow
 .ctis .flagnote svg{width:13px;height:13px}
 /* The Review list: one list per step, filtered by label. */
 .ctis .reviewfilters{display:flex;flex-wrap:wrap;gap:5px;margin:10px 0 8px}
-.ctis .reviewfilters button{border:1px solid #d5ded8;background:#fff;border-radius:999px;padding:4px 10px;font:500 .8rem/1.2 inherit;color:#3b4d41;cursor:pointer;display:inline-flex;align-items:center;gap:5px}
+.ctis .reviewfilters button{border:1px solid #d5ded8;background:#fff;border-radius:999px;padding:4px 10px;font-weight:500;font-size:.8rem;line-height:1.2;font-family:inherit;color:#3b4d41;cursor:pointer;display:inline-flex;align-items:center;gap:5px}
 .ctis .reviewfilters button span{font-size:.72rem;background:#eef2ef;border-radius:999px;padding:0 6px;color:#33463a}
 .ctis .reviewfilters button.on{background:#16241b;border-color:#16241b;color:#fff}
 .ctis .reviewfilters button.on span{background:#ffffff33;color:#fff}
@@ -1646,13 +1646,13 @@ main#app{min-height:0;margin-block:0;align-self:stretch;overflow-y:auto;overflow
 .ctis .readerToolbar .actions{flex-wrap:wrap}
 .ctis .readeractions{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;margin-left:6px;padding-left:8px;border-left:1px solid var(--line)}
 .ctis .readeractions:empty{display:none}
-.ctis .versionpick{font:500 .8rem/1.2 inherit;border:1px solid #d5ded8;border-radius:7px;padding:5px 8px;background:#fff;color:var(--ink)}
+.ctis .versionpick{font-weight:500;font-size:.8rem;line-height:1.2;font-family:inherit;border:1px solid #d5ded8;border-radius:7px;padding:5px 8px;background:#fff;color:var(--ink)}
 .ctis .btn.on{background:#16241b;border-color:#16241b;color:#fff}
 .ctis .btn .btncount{font-size:.72rem;font-weight:500;border-radius:999px;padding:1px 7px;background:#ffffff33;margin-left:3px}
 .ctis .btn:not(.primary) .btncount{background:#eef2ef;color:#33463a}
 .ctis .btn[disabled]{opacity:.55;cursor:not-allowed}
 .ctis .sidetabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin:-4px 0 10px}
-.ctis .sidetabs button{border:0;background:none;padding:8px 10px 9px;font:600 .86rem/1.2 inherit;color:var(--mut);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px;display:inline-flex;gap:5px;align-items:center}
+.ctis .sidetabs button{border:0;background:none;padding:8px 10px 9px;font-weight:600;font-size:.86rem;line-height:1.2;font-family:inherit;color:var(--mut);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px;display:inline-flex;gap:5px;align-items:center}
 .ctis .sidetabs button span{font-size:.72rem;background:#eef2ef;border-radius:999px;padding:0 6px;color:#33463a}
 .ctis .sidetabs button.on{color:var(--ink);border-bottom-color:#16241b}
 .ctis .checklisttab,.ctis .factlist{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:7px}
@@ -1696,3 +1696,47 @@ main#app{min-height:0;margin-block:0;align-self:stretch;overflow-y:auto;overflow
 .ctis .outlang,.outlang.ctis{font-weight:400}
 .ctis .state.done,.ctis .state.running,.ctis .state.waiting,.ctis .fn .finalstate,.ctis .finalstate,.ctis .stepcell .state{font-weight:450}
 .ctis .fn .finalstate.draftstate{background:transparent;color:#53645a;padding-left:0;padding-right:0;font-weight:450}
+/* Statuses are labels, not buttons: only the document and file names open a document. */
+.ctis tr.openrow .state,.ctis tr.openrow .finalstate,.ctis tr.openrow .stepcell{cursor:default}
+.ctis .fnopen{display:block;background:none;border:0;padding:0;margin:0;text-align:left;color:inherit;font:inherit;cursor:pointer;width:100%}
+.ctis .fnopen:hover .fnametxt,.ctis .fnopen:focus-visible .fnametxt{text-decoration:underline}
+
+/* Side panels (the review sidebar and every drawer: Sources and templates, a source's details, a project's details) share
+   one text scale, the one Settings uses for its content: 14px body, 12.5px small text, 15px section headings, 17px panel
+   titles. Tabs and buttons never wrap inside a word; most people use the workspace next to the chat, so panels are narrow. */
+.ctis .reviewSidebar,.pl #drawer{font-size:14px;line-height:1.45}
+.ctis .reviewSidebar .railTop h3{font-size:16px;font-weight:600;letter-spacing:-.01em}
+.ctis .reviewSidebar .railTitle h4,.ctis .reviewSidebar h4{font-size:14px}
+.ctis .sidetabs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+.ctis .sidetabs::-webkit-scrollbar{display:none}
+.ctis .sidetabs button{font-size:13.5px;font-weight:500;padding:7px 8px 8px;white-space:nowrap;flex:0 0 auto;overflow-wrap:normal}
+.ctis .sidetabs button span{font-size:11.5px}
+.ctis .reviewSidebar .reviewGuide{font-size:12.5px}
+.ctis .reviewSidebar .reviewGuide strong{font-size:13px}
+.ctis .reviewSidebar .reviewfilters button{font-size:12.5px;padding:3px 9px;white-space:nowrap}
+.ctis .reviewSidebar .threadcard{padding:12px 12px 8px}
+.ctis .reviewSidebar .threadcard p,.ctis .reviewSidebar .reply p{font-size:14px;line-height:1.45}
+.ctis .reviewSidebar .threadcard .threadHead b{font-size:13.5px}
+.ctis .reviewSidebar .threadKind,.ctis .reviewSidebar .threadFoot,.ctis .reviewSidebar .threadcard .reply b,.ctis .reviewSidebar .assumed,.ctis .reviewSidebar small{font-size:12.5px}
+.ctis .reviewSidebar .anchorQuote{font-size:12.5px}
+.ctis .reviewSidebar .btn,.ctis .reviewSidebar .textbtn{font-size:12.5px;white-space:nowrap}
+.ctis .reviewSidebar .threadacts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.ctis .reviewSidebar .factcard{font-size:13px}
+.ctis .reviewSidebar .factcard strong{font-size:12.5px}
+.ctis .reviewSidebar .factcard .passage p{font-size:12.5px}
+.ctis .reviewSidebar .stepsummary span,.ctis .reviewSidebar .stepsummary button{font-size:12px}
+.ctis .reviewSidebar .checkrow,.ctis .reviewSidebar .reviewitem{font-size:13.5px}
+/* A passage quoted in Source QC reads as running text, not a column of single words. */
+.ctis .reviewSidebar .factcard .passage{display:block;overflow-wrap:break-word;word-break:normal}
+.ctis .reviewSidebar .factcard .passage table,.ctis .reviewSidebar .factcard .passage td{display:block;width:auto}
+.pl #drawer .line>h2{font-size:17px;line-height:1.35}
+.pl #drawer .drawersub,.pl #drawer .note,.pl #drawer .hint,.pl #drawer small{font-size:12.5px}
+.pl #drawer .drawerh,.pl #drawer h3{font-size:15px;font-weight:600}
+.pl #drawer .reslist li,.pl #drawer p,.pl #drawer label,.pl #drawer input,.pl #drawer select,.pl #drawer textarea{font-size:14px}
+.pl #drawer .textbtn,.pl #drawer .btn,.pl #drawer button{font-size:13px}
+.pl #drawer .reslist li{gap:8px}
+.pl #drawer .resadd{display:flex;flex-wrap:wrap;gap:8px}
+.pl #drawer .resadd select{flex:1 1 180px;min-width:0}
+/* Comment cards take their colour from how much they matter: Critical, Minor, Team. */
+.ctis .threadcard.r-required.finding{--tone:#aa3643;--tint:#ffe7e9}
+.ctis .threadcard.r-flagged.finding{--tone:#925900;--tint:#fff1cf}

@@ -60,7 +60,9 @@ test('ChatGPT: an attached redacted protocol is stored and is the redacted versi
   assert.equal(rec.stored,true,'stored, so every step can search and quote it')
   assert.deepEqual(fetched,['https://files.oaiusercontent.com/redirect','https://files.oaiusercontent.com/protocol'])
   assert.match(rec.next_hint,/provisional code TRIAL-1/);assert.match(rec.next_hint,/update_project/)
-  assert.match(rec.next_hint,/D01 \(Protocol\) ← source .* \(a redacted version\)/)
+  // Changed by design (December 2026): a source that clearly matches a supplied document is taken by the server on its own,
+  // as the document's file and, named redacted, as its redacted version too; never held outside.
+  assert.deepEqual(rec.supplied_from_sources?.map(x=>[x.document,!!x.redacted]),[['D01',true]])
   const found=ok(await call('ctis_read_sources',{workspace_context,project,query:'non-small cell lung cancer'}))
   assert.ok(JSON.stringify(found).includes('non-small cell'),'the protocol text is searchable')
 

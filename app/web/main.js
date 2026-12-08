@@ -216,7 +216,7 @@ async function planPage(){
     return c?c.deliverable:null
   }
   const final=d=>{
-    const s=d.final,label=finalLabel[s.status]??s.status,run=s.run??s.version,given=d.supplied?d.cells[0]?.supplied:null
+    const s=d.final,inSources=s.status==='supplied'&&d.supplied&&d.cells[0]?.supplied?.in_sources,label=inSources?'In sources':finalLabel[s.status]??s.status,run=s.run??s.version,given=d.supplied?d.cells[0]?.supplied:null
     const name=given?.name&&!given.held_outside?given.name:d.filename+(run?'_v'+run:'')+(s.ext??(steps.find(x=>x.id===s.step)?.type==='style'?'.docx':''))
     const notes=[]
     if(s.status==='ready_for_review'&&s.open)notes.push(plural(s.open,'open comment')+(s.blocking?' · '+s.blocking+' blocking':''))
@@ -229,7 +229,7 @@ async function planPage(){
     // Paused and Failed say where the run stopped; the user asks the assistant to resume (no Continue button).
     const stopTip=['paused','failed'].includes(s.status)?'Stopped at '+(s.running?stepName(s.running.step)+(s.running.run?' of v'+s.running.run:''):'its last step')+(s.status==='failed'?(s.reason?': '+s.reason:'')+' (refused three times)':', with nothing new for 10 minutes')+'. Ask '+asker+' to resume: it picks the run up there.':''
     const supplyTip=s.status==='to_be_supplied'?'The sponsor has not supplied this document yet. '+sponsorTip:''
-    const tip=stopTip||supplyTip
+    const tip=stopTip||supplyTip||(inSources?'Taken from the project\'s sources: the sponsor\'s file, used as it is.':'')
     const state='<span class="finalstate '+(finalClass[s.status]??'')+(s.status==='approved'?' isready':'')+(tip?' tipcell':'')+'"'+(tip?' data-tip="'+E(tip)+'"':'')+'>'+label+(s.status==='approved'&&run?' v'+run:'')+'</span>'
     const sub=notes.map(n=>'<small class="finalnote">'+n+'</small>').join('')
     // Not drafted yet: a plain "Draft" with the file name it will have; nothing to open.
@@ -237,7 +237,9 @@ async function planPage(){
     const open=latest(d)
     if(!open||['to_be_supplied','not_required'].includes(s.status))
       return '<td class="lastcol finalcol"><span class="fn"'+(tip?' tabindex="0" aria-label="'+E(label+'. '+tip)+'"':'')+'>'+state+(s.step&&s.status!=='not_required'&&s.status!=='to_be_supplied'?'<span class="fnametxt">'+E(name).replace(/_/g,'_<wbr>')+'</span>':'')+sub+'</span></td>'
-    return '<td class="lastcol finalcol"><button type="button" class="fn" data-cell="'+open+'" aria-label="'+d.id+' · '+label+(run?' · v'+run:'')+(tip?'. '+E(tip):'')+'">'+state+(given?.held_outside||s.status==='held_outside'?'<small class="finalnote">Kept by the sponsor</small>':run?'<span class="fnametxt">'+E(name).replace(/_/g,'_<wbr>')+'</span>':'')+sub+'</button></td>'
+    // The status is a label; the file name (or "Kept by the sponsor") opens the document.
+    const opener=given?.held_outside||s.status==='held_outside'?'Kept by the sponsor':run||given?.name?name:'Open'
+    return '<td class="lastcol finalcol"><span class="fn"'+(tip?' tabindex="0"':'')+'>'+state+'<button type="button" class="fnopen" data-cell="'+open+'" aria-label="Open '+E(d.id+' · '+d.name)+' · '+label+(run?' · v'+run:'')+'">'+(opener===name?'<span class="fnametxt">'+E(name).replace(/_/g,'_<wbr>')+'</span>':'<small class="finalnote">'+E(opener)+'</small>')+'</button>'+sub+'</span></td>'
   }
   // Redacted documents for publication: made from the approved final version only (docs/TECHNICAL.md §12).
   const redacted=d=>{
@@ -414,7 +416,8 @@ document.addEventListener('click',async e=>{
   }catch(err){toast(err.message)}
 })
 document.addEventListener('click',e=>{
-  if(e.defaultPrevented||e.target.closest('button,a,input,select,textarea,label'))return
+  // A status (Done, Ready for review, …) only says where a document is: clicking it opens nothing.
+  if(e.defaultPrevented||e.target.closest('button,a,input,select,textarea,label,.state,.finalstate,.stepcell,.tag'))return
   const row=e.target.closest('tr[data-row]');if(row&&state.project)go('plan',{project:state.project,deliverable:row.dataset.row})
 })
 document.addEventListener('change',e=>{
