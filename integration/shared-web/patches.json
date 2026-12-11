@@ -1,0 +1,21 @@
+{
+  "_comment": "For each patch, one line per file that only the patch adds. scripts/stage-app.mjs takes a patch as already applied when git apply --reverse matches it, or, once the shared files have changed since (Outsource and Feasibility extended the same lines), when every one of these lines is in its file. Keep one entry per file the patch changes (tests/stage-app.test.mjs checks it).",
+  "host.patch": {
+    "app/api/stripe/webhook/route.ts": "ctisWebhook(event)",
+    "app/auth/page.tsx": "setCtisLogin(window.location.hostname===\"ctis.trialagents.com\")",
+    "app/components/AccountSettings.tsx": "function ctisAccount()",
+    "app/lib/oauth-account-lock.ts": "resource===ctisResource()",
+    "app/lib/oauth-config.ts": "export function ctisResource(",
+    "app/lib/oauth-validation.ts": "[ctisResource()",
+    "app/oauth/authorize/route.ts": "function ctisWording(",
+    "next.config.ts": "\"@napi-rs/canvas\"",
+    "proxy.ts": "url.pathname=\"/ctis-app\"",
+    "tests/oauth-journey.test.mjs": "'@/app/lib/ctis-resource'"
+  },
+  "chatgpt.patch": {
+    "app/lib/oauth-account-lock.ts": "resource===ctisResource(true)",
+    "app/lib/oauth-config.ts": "'/ctis/chatgpt'",
+    "app/lib/oauth-validation.ts": "ctisResource(true)",
+    "app/oauth/authorize/route.ts": "[ctisResource(),ctisResource(true)]"
+  }
+}

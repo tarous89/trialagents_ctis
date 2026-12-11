@@ -13,9 +13,18 @@ const host=path.resolve(target),src=path.join(root,'integration/shared-web'),lib
 execFileSync(process.execPath,[path.join(root,'scripts/build.mjs')],{stdio:'inherit'})
 // chatgpt.patch adds the ChatGPT audience (/ctis/chatgpt) to the lines host.patch adds; a checkout that already has
 // host.patch (the shared web main branch) takes only chatgpt.patch.
+// A patch is already applied when it matches in reverse, or, once the shared files have changed since (Outsource and
+// Feasibility extended the same lines), when the checkout has every line patches.json names for it. Otherwise it is
+// applied; where it no longer applies, staging stops and names the files that lack it.
+const marks=JSON.parse(await readFile(path.join(src,'patches.json'),'utf8'))
 for(const patch of ['host.patch','chatgpt.patch']){
   const apply=(...args)=>execFileSync('git',['-C',host,'apply',...args,path.join(src,patch)],{stdio:'pipe'})
-  try{apply('--reverse','--check');console.log(patch+' already applied')}catch{apply('--check');apply();console.log(patch+' applied')}
+  try{apply('--reverse','--check');console.log(patch+' already applied');continue}catch{}
+  const missing=[]
+  for(const [file,line] of Object.entries(marks[patch]))if(!(await readFile(path.join(host,file),'utf8').catch(()=>'')).includes(line))missing.push(file)
+  if(!missing.length){console.log(patch+' already applied (the shared files have changed since)');continue}
+  try{apply('--check')}catch(e){throw new Error(patch+' does not apply, and '+missing.join(', ')+' lack'+(missing.length===1?'s':'')+' it. Bring it up to date with the shared web main branch.\n'+String(e.stderr))}
+  apply();console.log(patch+' applied')
 }
 await cp(path.join(src,'app'),path.join(host,'app'),{recursive:true})
 await rm(lib,{recursive:true,force:true})
