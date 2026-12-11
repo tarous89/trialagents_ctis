@@ -203,8 +203,11 @@ test(assistant+' shows the workspace, runs app-only requests and sends workflow 
     assert.equal(await frame.locator('.sidebar-toggle').getAttribute('aria-expanded'),'false')
     await frame.locator('[data-settings-section="Team"]').click()
     assert.equal(await clickLink(frame.locator('[data-manage-team]')),'https://ctis.trialagents.com/?tab=settings&section=Team')
+    // OpenAI app review (5.1-5.2): no plan offer, price or checkout in ChatGPT; Billing opens in the TrialAgents app.
     await frame.locator('[data-settings-section="Billing"]').click()
-    assert.equal(await clickLink(frame.locator('[data-upgrade]')),checkoutUrl)
+    assert.equal(await frame.locator('[data-upgrade],[data-billing-portal]').count(),0)
+    assert.doesNotMatch(await frame.locator('.settings-sections').innerText(),/€|Upgrade|Team plan|subscription/i)
+    assert.equal(await clickLink(frame.locator('[data-open-account="billing"]')),'https://ctis.trialagents.com/?tab=settings&section=Billing')
   }
   assert.deepEqual(appOrigin,[]);assert.deepEqual(errors,[])
 })

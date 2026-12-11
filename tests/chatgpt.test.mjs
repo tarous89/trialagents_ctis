@@ -155,7 +155,7 @@ test('ChatGPT runs a submission over its own endpoint and is recorded as ChatGPT
   for(const m of [listed[0]._meta,view._meta]){
     assert.deepEqual(m.ui,{domain:'https://ctis.trialagents.com',csp:{connectDomains:[],resourceDomains:[]}})
     assert.equal(m['openai/widgetDomain'],'https://ctis.trialagents.com')
-    assert.deepEqual(m['openai/widgetCSP'],{connect_domains:[],resource_domains:[],redirect_domains:['https://ctis.trialagents.com','https://checkout.stripe.com','https://billing.stripe.com']})
+    assert.deepEqual(m['openai/widgetCSP'],{connect_domains:[],resource_domains:[],redirect_domains:['https://ctis.trialagents.com']})
     assert.deepEqual(m['openai/ui'],{preferredDisplayMode:'fullscreen',availableDisplayModes:['fullscreen']})
   }
   await assert.rejects(rpc('resources/read',{uri:'ui://trialagents-ctis/claude-workspace-v3.html'}),'ChatGPT does not serve Claude’s view')
@@ -189,9 +189,12 @@ test('ChatGPT runs a submission over its own endpoint and is recorded as ChatGPT
     const refused=await rpc('tools/call',{name:'ctis_workspace_read',arguments:{request}})
     assert.ok(refused.isError,request.op);assert.equal(refused.structuredContent.status,403);assert.match(refused.content[0].text,/not a read/)
   }
+  // OpenAI app review (5.1-5.2): the ChatGPT workspace starts no checkout and opens no billing portal.
   for(const op of ['billing.checkout','billing.portal']){
     const response=await rpc('tools/call',{name:'ctis_workspace_request',arguments:{request:{op,requestId:randomUUID()}}})
-    assert.equal(response.structuredContent.result.url,(await billing[op.split('.')[1]]()).url)
+    assert.ok(response.isError,op);assert.equal(response.structuredContent.status,403)
+    assert.match(response.content[0].text,/managed in your TrialAgents account/)
+    assert.doesNotMatch(JSON.stringify(response),/stripe\.com/)
     assert.equal(sources.at(-1),'ChatGPT workspace')
   }
   const override=await rpc('tools/call',{name:'ctis_create_project',arguments:{action:'save_plan',workspace_context:opened.workspace_context,code:'X',name:'X',request_id:randomUUID()},...session})

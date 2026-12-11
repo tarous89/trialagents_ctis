@@ -51,6 +51,8 @@ const sections_={
       +'</tbody></table></div>'+(logState.before?'<p class="pad"><button type="button" class="textbtn" data-logs-more>Show earlier activity</button></p>':''))
   },
   async Billing(state){
+    // ChatGPT shows no plan offer, price or checkout (OpenAI app review, 5.1-5.2): billing is managed in the app.
+    if(host==='chatgpt')return panel('Billing','<div class="pad"><p>Your plan and billing are managed in your TrialAgents account.</p><button type="button" data-open-account="billing">Open Billing in TrialAgents</button></div>')
     const a=state.account,returned=new URLSearchParams(location.search).get('checkout')==='done'
     if(a.team)return '<section class="combined-billing-card panel"><div class="pad"><p><span class="tag good">Active</span></p><strong>TrialAgents CTIS Team · Monthly subscription</strong><p>€49 per month · Unlimited people to share with</p>'
       +(a.paid_until?'<p class="muted">Paid through '+fmtDate(a.paid_until)+'</p>':'')+(a.billing.customer?'<button type="button" data-billing-portal>Manage billing</button> <output></output>':'')+'</div></section>'
@@ -88,7 +90,7 @@ export function mountAccountFrame(){
 export async function settingsEvents(b,state){
   const d=b.dataset
   if(d.manageTeam!==undefined){await window.ctisHost.openLink('https://ctis.trialagents.com/?tab=settings&section=Team');return true}
-  if(d.openAccount){await window.ctisHost.openLink('https://ctis.trialagents.com/?tab=settings&section='+(d.openAccount==='support'?'Support':'Personal'));return true}
+  if(d.openAccount){await window.ctisHost.openLink('https://ctis.trialagents.com/?tab=settings&section='+({support:'Support',billing:'Billing'}[d.openAccount]||'Personal'));return true}
   if(d.upgrade!==undefined||d.billingPortal!==undefined){
     const out=b.parentElement.querySelector('output')
     try{

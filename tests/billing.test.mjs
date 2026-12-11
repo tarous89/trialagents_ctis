@@ -48,6 +48,8 @@ after(()=>pg.close())
 test('checkout: one customer, one open session, the €49 monthly price; never from an assistant',async()=>{
   await assert.rejects(w(owner,'share.create',{email:reviewer.email,scope:'project',role:'commenter'}),e=>e.status===402)
   await assert.rejects(w(owner,'billing.checkout',{},{},'Claude'),e=>e.status===403)
+  // OpenAI app review (5.1-5.2): nothing is bought or managed from the ChatGPT workspace.
+  for(const op of ['billing.checkout','billing.portal'])await assert.rejects(w(owner,op,{},{},'ChatGPT workspace'),e=>e.status===403&&/managed in your TrialAgents account/.test(e.message))
   const first=await w(owner,'billing.checkout')
   assert.match(first.url,/^https:\/\/checkout\.stripe\.com\//)
   assert.deepEqual(stripe.s.prices.map(p=>[p.currency,p.unit_amount,p.lookup_key]),[['eur',4900,'trialagents_ctis_team_eur_49_monthly_v1']])
