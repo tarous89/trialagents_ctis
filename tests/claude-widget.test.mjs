@@ -161,7 +161,12 @@ test(assistant+' shows the workspace, runs app-only requests and sends workflow 
   assert.deepEqual(ops,['thread.reply','comment.create','comment.edit','thread.resolve'])
   // What to do, above the comments; Revise says exactly what to call. Changed by design (December 2026): the button reads
   // Revise (was Revise and continue).
-  if(assistant==='ChatGPT')assert.equal(await clickLink(frame.locator('[data-invite]')),'https://ctis.trialagents.com/?project='+ids.ex101+'&deliverable=D04-ST&action=invite')
+  // Changed by design (round 14): in ChatGPT, Invite opens Settings → Team in the app, and the view shows nothing.
+  if(assistant==='ChatGPT'){
+    const message=await frame.locator('#toast').innerText()
+    assert.equal(await clickLink(frame.locator('[data-invite]')),'https://ctis.trialagents.com/?tab=settings&section=Team')
+    assert.equal(await frame.locator('#inviteform').count(),0);assert.equal(await frame.locator('#toast').innerText(),message,'no new message')
+  }
   const revise=frame.locator('[data-revise]')
   assert.ok(!(await revise.isDisabled()))
   assert.match(await frame.locator('.reviewGuide').innerText(),/open comment.*click Revise\b/s)

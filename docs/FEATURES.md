@@ -239,4 +239,5 @@ Using the app for your own projects is free. Sharing with other people is part o
 
 - Inside ChatGPT, Settings → Billing shows no plan offer, price or checkout. It says that plans and billing are managed in the TrialAgents account, with one button, Open Billing in TrialAgents, which opens `ctis.trialagents.com/?tab=settings&section=Billing`. The browser app and Claude are unchanged.
 - The server refuses `billing.checkout` and `billing.portal` from the ChatGPT workspace (403), and the ChatGPT view no longer lists the Stripe domains among its redirect domains.
+- Inside ChatGPT, Invite on a deliverable opens Settings → Team in the TrialAgents app in a new tab, as Manage team in TrialAgents does, and the view shows no dialog or message.
 - The ChatGPT skill says that plans and billing are managed in the TrialAgents account, not in ChatGPT. ChatGPT plugin 0.1.36.
