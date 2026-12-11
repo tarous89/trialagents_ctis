@@ -234,3 +234,9 @@ Using the app for your own projects is free. Sharing with other people is part o
 - `get_ctis_step` only reads. Marking the run Running and resuming a Failed run moved to a new save, `start_run` (ChatGPT `ctis_start_run`): the assistant calls it once when the user says to start, continue or resume (`resume: true`), then reads each step with `get_ctis_step`.
 - Recording a source adds only: a source already recorded (same name and version, or the same file) gets a file or text it still lacks, and nothing it has is replaced; the result lists what was left `unchanged`. Replacing a source's file or text is `complete_resource`, which ChatGPT now marks as destructive (it asks before it runs).
 - ChatGPT plugin 0.1.35, Claude plugin 0.1.28 (skill wording).
+
+## Round 14 (December 2026): no purchase flow in ChatGPT (OpenAI review 5.1-5.2)
+
+- Inside ChatGPT, Settings → Billing shows no plan offer, price or checkout. It says that plans and billing are managed in the TrialAgents account, with one button, Open Billing in TrialAgents, which opens `ctis.trialagents.com/?tab=settings&section=Billing`. The browser app and Claude are unchanged.
+- The server refuses `billing.checkout` and `billing.portal` from the ChatGPT workspace (403), and the ChatGPT view no longer lists the Stripe domains among its redirect domains.
+- The ChatGPT skill says that plans and billing are managed in the TrialAgents account, not in ChatGPT. ChatGPT plugin 0.1.36.

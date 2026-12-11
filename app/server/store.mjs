@@ -28,6 +28,9 @@ const one=async(q,sql,p)=>(await q(sql,p))[0]
 // Assistants act for a person, but some actions are for people only (docs/MCP.md §3).
 export const assistantSource=s=>s==='Claude'||s==='ChatGPT'
 const assistantSources=['Claude','ChatGPT']
+// ChatGPT and its workspace start no purchase (OpenAI app review, 5.1-5.2): billing is managed in the browser app.
+const chatgptSource=s=>String(s??'').startsWith('ChatGPT')
+const billingInApp='Billing is managed in your TrialAgents account at https://ctis.trialagents.com/?tab=settings&section=Billing'
 // A thread a person resolved (in the browser or the assistant's workspace view), not the system or an assistant answering it.
 // Activity that changes neither the plan nor a status: the workspace does not redraw for it (workspace.stamp).
 const quietActions=['comment.edited','reply.edited','thread.replied','request.failed','reference.use','resource.recorded',
@@ -1655,6 +1658,7 @@ const ops={
   }},
   // Team plan: Stripe Checkout and the customer portal. People only; the URL opens in the browser.
   'billing.checkout':{write:true,people:true,input:empty,async run(c){
+    check(!chatgptSource(c.source),billingInApp,403)
     check(c.services.billing,'Billing is unavailable',503)
     const a=await one(c.q,'SELECT * FROM ctis.account WHERE user_id=$1 FOR UPDATE',[c.user.id])
     const r=await c.services.billing.checkout(c.q,a,c.user)
@@ -1662,6 +1666,7 @@ const ops={
     return r
   }},
   'billing.portal':{people:true,input:empty,async run(c){
+    check(!chatgptSource(c.source),billingInApp,403)
     check(c.services.billing,'Billing is unavailable',503)
     return c.services.billing.portal(c.q,await one(c.q,'SELECT * FROM ctis.account WHERE user_id=$1',[c.user.id]))
   }},

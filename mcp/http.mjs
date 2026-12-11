@@ -15,7 +15,7 @@ const assistantFor=audience=>new URL(audience).pathname==='/ctis/chatgpt'?'ChatG
 // ChatGPT shows the same bundled view, which makes no requests either. Its domain is the app origin (as Pipeline's
 // ChatGPT view uses pipeline.trialagents.com); links from the view open the app there without a warning.
 export const chatgptWidgetMeta={ui:{domain:origin,csp:{connectDomains:[],resourceDomains:[]}},'openai/widgetDomain':origin,
-  'openai/widgetCSP':{connect_domains:[],resource_domains:[],redirect_domains:[origin,'https://checkout.stripe.com','https://billing.stripe.com']},
+  'openai/widgetCSP':{connect_domains:[],resource_domains:[],redirect_domains:[origin]},
   'openai/ui':{preferredDisplayMode:'fullscreen',availableDisplayModes:['fullscreen']}}
 const viewFor=audience=>assistantFor(audience)==='ChatGPT'
   ?{uri:chatgptWidgetUri,accepted:[chatgptWidgetUri,...legacyChatgptWidgetUris],meta:chatgptWidgetMeta}
