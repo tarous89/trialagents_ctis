@@ -761,6 +761,7 @@ function approveDialog(){
     +'</ul>'+(a.placeholders?'<p class="note">While a placeholder is left, the downloaded file says DRAFT in its name.</p>':'')
     +'<div class="rowbtns"><button type="button" class="btn primary" data-approve-confirm="'+a.n+'">'+icon('check')+' Approve '+E(a.version)+'</button><button type="button" class="btn" data-back-reader>Cancel</button></div></div>',{drawer:true})
 }
+const teamPage='https://ctis.trialagents.com/?tab=settings&section=Team'
 function inviteDialog(){
   const {data}=ctx,doc=data.document
   modal('<div class="modalhead"><div><h2 id="overlaytitle">Invite</h2></div><button type="button" class="iconbtn" data-back-reader aria-label="Back">'+icon('close')+'</button></div>'
@@ -869,10 +870,8 @@ document.addEventListener('click',async e=>{
       ctx.data.resources=null;return sourcesDialog()
     }
     if(d.invite!==undefined){
-      if(host==='chatgpt'){
-        const query=new URLSearchParams({project:ctx.project,deliverable:ctx.code,action:'invite'})
-        return await window.ctisHost.openLink('https://ctis.trialagents.com/?'+query)
-      }
+      // In ChatGPT, Invite opens Settings → Team in the TrialAgents app, in a new tab, with no message in the view.
+      if(host==='chatgpt')return await window.ctisHost.openLink(teamPage)
       return inviteDialog()
     }
     if(d.revise!==undefined){
