@@ -23,6 +23,11 @@ test('Projects: own and shared projects; new projects start in an assistant',asy
   await page.click('[data-new-project]')
   assert.match(await text('#overlay'),/Start a project in your assistant/)
   assert.equal(await page.locator('#overlay a.btn').count(),2)
+  const listing='https://chatgpt.com/plugins/plugin_asdk_app_6b1882e00ca48191a6ce0adde48d9b89'
+  for(const selector of ['#overlay a.btn','#assistant-actions a']){
+    assert.equal(await page.locator(selector).filter({hasText:'ChatGPT'}).getAttribute('href'),listing)
+    assert.equal(await page.locator(selector).filter({hasText:'Claude'}).getAttribute('href'),'https://ctis.trialagents.com/connectors#claude')
+  }
   await page.keyboard.press('Escape')
   assert.match(await page.locator('#assistant-actions').innerText(),/Open in Claude[\s\S]*Open in ChatGPT/)
 })

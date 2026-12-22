@@ -13,7 +13,8 @@ test('public pages use short URLs and the shared sections',async()=>{
   for(const id of ['about','connectors','support','privacy','terms'])assert.match(s,new RegExp('\\n  '+id+': \\{'))
   for(const h of ['Before you connect','Connect ChatGPT','Connect Claude','Try it in a conversation','Access and troubleshooting',
     'Who handles your information','What we process and why','Who receives information','How long information is kept','Your choices and rights'])assert.ok(s.includes(h+'</h2>'),h)
-  assert.match(s,/id="claude"/);assert.match(s,/id="chatgpt"/) // the app links to connectors#claude and #chatgpt
+  assert.match(s,/id="claude"/);assert.match(s,/id="chatgpt"/)
+  assert.ok(s.includes('href="https://chatgpt.com/plugins/plugin_asdk_app_6b1882e00ca48191a6ce0adde48d9b89"'))
   assert.match(s,/Draft, Checklist, Source QC and Style/)
 })
 
