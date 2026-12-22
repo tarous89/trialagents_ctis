@@ -10,7 +10,7 @@ import {settingsPage,settingsEvents,settingsSubmit,mountAccountFrame} from './se
 import {nav} from './nav.js'
 
 export const state={view:'projects',project:null,deliverable:null,section:'Personal',filters:{},account:null,plan:null}
-const assistantUrl={Claude:'https://ctis.trialagents.com/connectors#claude',ChatGPT:'https://ctis.trialagents.com/connectors#chatgpt'}
+const assistantUrl={Claude:'https://ctis.trialagents.com/connectors#claude',ChatGPT:'https://chatgpt.com/plugins/plugin_asdk_app_6b1882e00ca48191a6ce0adde48d9b89'}
 const stepCodes={draft:'Draft',checklist:'Checklist',qc:'Source QC',style:'Style',team:'Team review',guide:'Internal guidelines',custom:'Custom step'}
 
 // ---------- navigation ----------
